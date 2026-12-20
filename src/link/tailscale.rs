@@ -39,15 +39,19 @@ pub fn archive(board: &str) -> (String, &'static str) {
     (format!("https://pkgs.tailscale.com/stable/tailscale_{VERSION}_{arch}.tgz"), if arch == "arm64" { SHA256_ARM64 } else { SHA256_ARM })
 }
 
+// each test's own: a test runs on a thread of its own (tokio's current-thread runtime), so one test's archive is never
+// another's
 #[cfg(test)]
-static PRELOADED: crate::sync::Mutex<Option<Vec<u8>>> = crate::sync::Mutex::new(None);
+thread_local! {
+    static PRELOADED: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}
 
 /// The pinned archive for a board, checked against its pinned sha256, with that sum. Never kept here after it is
 /// sent: it is fetched again for the next install.
 pub async fn fetch(board: &str) -> Result<(Vec<u8>, &'static str), String> {
     let (url, sum) = archive(board);
     #[cfg(test)]
-    if let Some(data) = PRELOADED.lock().clone() {
+    if let Some(data) = PRELOADED.with(|p| p.borrow().clone()) {
         let s = if sha256(&data) == SHA256_ARM { SHA256_ARM } else { SHA256_ARM64 };
         return Ok((data, s));
     }
@@ -87,7 +91,7 @@ pub async fn fetch(board: &str) -> Result<(Vec<u8>, &'static str), String> {
 /// of the board it is sent to.
 #[cfg(test)]
 pub fn preload(data: &[u8]) {
-    *PRELOADED.lock() = Some(data.to_vec());
+    PRELOADED.with(|p| *p.borrow_mut() = Some(data.to_vec()));
 }
 
 /// What the tablet's `tailscale-setup state` line says: never what was asked.
