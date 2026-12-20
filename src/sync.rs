@@ -57,6 +57,18 @@ impl<T: ?Sized> RwLock<T> {
     }
 }
 
+/// Runs `work`, which blocks (files, the database, hashing), so that the async workers go on answering other requests
+/// meanwhile: on a worker of the multi-threaded runtime the worker hands its other tasks on for the time it takes
+/// (`tokio::task::block_in_place`). Elsewhere (a blocking thread, a test's single-threaded runtime, no runtime) it just
+/// runs. It may borrow, unlike `spawn_blocking`; the task it is called from waits for it as for any call.
+pub fn off_worker<T>(work: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == RuntimeFlavor::MultiThread => tokio::task::block_in_place(work),
+        _ => work(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,6 +95,38 @@ mod tests {
         let mut found = Vec::new();
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
         assert!(found.is_empty(), "use crate::sync's Mutex and RwLock:\n{}", found.join("\n"));
+    }
+
+    /// Blocking work on one worker of a two-worker runtime leaves the other tasks running; on a single-threaded
+    /// runtime and on a blocking thread it simply runs.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn blocking_work_leaves_the_workers_free() {
+        let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = ticks.clone();
+        let ticker = tokio::spawn(async move {
+            for _ in 0..20 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        let local = [1, 2, 3];
+        // two blocking calls at once would hold both workers without off_worker
+        let (a, b) = tokio::join!(
+            tokio::spawn(async { off_worker(|| std::thread::sleep(std::time::Duration::from_millis(400))) }),
+            tokio::spawn(async { off_worker(|| std::thread::sleep(std::time::Duration::from_millis(400))) })
+        );
+        a.unwrap();
+        b.unwrap();
+        assert!(ticks.load(std::sync::atomic::Ordering::SeqCst) >= 10, "the other task went on");
+        ticker.await.unwrap();
+        assert_eq!(off_worker(|| local.len()), 3, "it may borrow");
+        assert_eq!(off_worker(|| off_worker(|| 4)), 4, "one inside another");
+        assert_eq!(tokio::task::spawn_blocking(|| off_worker(|| 5)).await.unwrap(), 5);
+    }
+
+    #[tokio::test]
+    async fn on_a_single_threaded_runtime_it_just_runs() {
+        assert_eq!(off_worker(|| 7), 7);
     }
 
     #[test]

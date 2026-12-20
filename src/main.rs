@@ -27,6 +27,7 @@ mod queue;
 #[cfg(test)]
 mod real_services;
 mod s3;
+mod s3_backup;
 mod smb;
 mod search;
 mod state;
@@ -80,9 +81,34 @@ async fn shutdown_signal() {
     tracing::info!("Stopping the service...");
 }
 
+/// The file in the data folder that the running server holds locked.
+const LOCK_FILE: &str = "rmfakecloud.lock";
+
+/// One server per data folder: its queue, its runners, its tablet links and pairing codes live in its memory, so a
+/// second server on the same folder would run each tablet action and each Obsidian pass twice. The lock is the
+/// operating system's (`flock` on Linux), so it goes with the process, also when it is killed. A file system that
+/// cannot lock is logged and does not stop the start.
+fn hold_data_folder(dir: &std::path::Path) -> Result<Option<std::fs::File>> {
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create the data folder {}", dir.display()))?;
+    let path = dir.join(LOCK_FILE);
+    let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path).with_context(|| format!("cannot open {}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!(
+            "another rmfakecloud-rs server is already running on the data folder {}: stop it before starting this one (two servers on one folder would run each tablet action twice)",
+            dir.display()
+        ),
+        Err(std::fs::TryLockError::Error(e)) => {
+            tracing::warn!("the data folder {} cannot be locked ({e}): make sure no other server runs on it", dir.display());
+            Ok(None)
+        }
+    }
+}
+
 async fn run(cfg: Arc<config::Config>) -> Result<()> {
     cfg.verify();
     tracing::info!("Version: {VERSION}");
+    let _held = hold_data_folder(&cfg.data_dir)?;
     if cfg.cloud_host != config::DEFAULT_HOST {
         tracing::info!("STORAGE_URL (Cloud URL): {}", cfg.storage_url);
         tracing::info!("(Cloud HOST): {}", cfg.cloud_host);
@@ -197,6 +223,19 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// A second server on a data folder is refused with a plain message while the first runs, and starts once it is
+    /// gone.
+    #[test]
+    fn one_server_per_data_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = super::hold_data_folder(dir.path()).unwrap();
+        assert!(first.is_some());
+        let second = super::hold_data_folder(dir.path()).unwrap_err().to_string();
+        assert!(second.starts_with("another rmfakecloud-rs server is already running on the data folder"), "{second}");
+        drop(first);
+        assert!(super::hold_data_folder(dir.path()).unwrap().is_some());
+    }
+
     use super::*;
     use std::time::{Duration, Instant};
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};

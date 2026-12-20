@@ -310,6 +310,7 @@ class ApiServices {
   version() { return this.getJson("version"); }
   // the server's own update check (an admin's)
   updates() { return this.getJson("admin/updates"); }
+  backup() { return this.getJson("admin/backup"); }
   checkUpdates() { return this.sendJson("POST", "admin/updates/check"); }
   autoUpdates(auto) { return this.sendJson("PUT", "admin/updates", { auto }); }
   sendJson(method, path, body) {

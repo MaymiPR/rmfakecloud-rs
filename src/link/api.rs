@@ -1328,7 +1328,11 @@ async fn act(State(app): State<S>, ConnectInfo(addr): ConnectInfo<std::net::Sock
         anyway: !q.anyway.is_empty() && q.anyway == action,
         later: q.later,
     };
-    match run_action(&app, &device, &action, &ask).await {
+    // in a task of its own: a page that goes away (reloaded, closed, a phone asleep) does not cut the action off
+    // halfway, and it ends on the timeline either way
+    let (to, id, name) = (app.clone(), device.clone(), action.clone());
+    let ran = tokio::spawn(async move { run_action(&to, &id, &name, &ask).await }).await.unwrap_or_else(|e| Err(LinkError::Failed(format!("the action stopped: {e}"))));
+    match ran {
         Ok(result) => Json(result).into_response(),
         Err(LinkError::Refused(e)) if e == NOT_AN_ACTION => (StatusCode::NOT_FOUND, Json(json!({"error": NOT_AN_ACTION}))).into_response(),
         Err(e) => failed(&e),
@@ -1575,6 +1579,34 @@ mod tests {
         alice.is_admin = false;
         app.st.update_user(&alice).unwrap();
         assert!(still_yours(&app, "alice", &new).unwrap_err().contains("no longer an administrator"));
+    }
+
+    /// A press whose page goes away before the action ends (a reload, a closed tab): the action still ends, and
+    /// says how on the tablet's timeline.
+    #[tokio::test]
+    async fn an_action_ends_on_the_timeline_after_its_page_went_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::for_tests();
+        cfg.data_dir = dir.path().to_path_buf();
+        let app = crate::api::App::new(std::sync::Arc::new(cfg)).unwrap();
+        let mut user = crate::user::User::new("alice", "CHANGE_ME").unwrap();
+        user.is_admin = true;
+        app.st.update_user(&user).unwrap();
+        let device = app.links.create("alice").unwrap();
+        let mut info = app.links.info(&device).unwrap();
+        info.linked = true;
+        app.links.save(&device, &info).unwrap();
+        // a read of the tablet holds it, so the press waits before it reaches the tablet
+        let held = app.links.hold_as(&device, &format!("{} the tablet", super::super::READ)).unwrap();
+        let admin = Admin(crate::api::Web { uid: "alice".into(), browser_id: "b".into(), admin: true, sync15: true });
+        let addr: SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let press = act(State(app.clone()), ConnectInfo(addr), admin, HeaderMap::new(), Path((device.clone(), "install-tailscale".into())), Query(ActQuery::default()));
+        // the page goes away while the press waits
+        assert!(tokio::time::timeout(Duration::from_millis(200), press).await.is_err());
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        drop(held);
+        let t = app.links.timeline(&device);
+        assert!(t.iter().any(|e| e.title == "Installing Tailscale did not work" && e.cause.contains("runs on this tablet now")), "{t:?}");
     }
 
     /// A link over Tailscale that waits for the approval: its state says so with the approval link, a second press
