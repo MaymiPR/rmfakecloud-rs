@@ -490,6 +490,17 @@ with zipfile.ZipFile(buf, "w") as z:
     z.writestr(pic + ".thumbnails/p1.png", png(234, 312, 40))
     z.writestr(pic + ".thumbnails/p2.png", png(234, 312, 220))
 page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": "With a first page.rmdoc", "mimeType": "application/zip", "buffer": buf.getvalue()}})
+# a sync 1.5 tablet uploads no pictures: a notebook's first page is drawn by the server, and a PDF without a stored
+# picture is not asked for
+with open(os.path.join(os.path.dirname(__file__), "..", "fixtures", "rm6", "writing_tools.rm"), "rb") as f:
+    ink = f.read()
+for doc_id, name, kind in (("5e5e5e5e-0000-4000-8000-00000000e2f2", "Drawn on the server", "notebook"), ("5e5e5e5e-0000-4000-8000-00000000e2f3", "A PDF with no picture", "pdf")):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(doc_id + ".metadata", '{"visibleName": "%s", "type": "DocumentType", "parent": ""}' % name)
+        z.writestr(doc_id + ".content", '{"fileType": "%s", "formatVersion": 2, "cPages": {"pages": [{"id": "p1", "idx": {"value": "ba"}}]}}' % kind)
+        z.writestr(doc_id + "/p1.rm", ink)
+    page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": name + ".rmdoc", "mimeType": "application/zip", "buffer": buf.getvalue()}})
 asked = []
 page.on("request", lambda r: asked.append(r.url) if "/thumbnail" in r.url else None)
 page.goto(base + "/documents")
@@ -501,8 +512,12 @@ check(tile("With a first page") == picture and round(picture["width"]) == 36 and
 shade = page.evaluate("""() => { const i = [...document.querySelectorAll('.doc-row')].find(r => r.textContent.includes('With a first page')).querySelector('.k-pic');
   const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(5, 5, 1, 1).data[0] }""")
 check(shade == 40, "the picture is of the first page by its place, not by its file name: %s" % shade)
-check(page.locator(".doc-row:not(:has-text('With a first page')) .k-pic").count() == 0 and asked and all(pic in u for u in asked),
-      "a document the tablet made no picture of is not asked for and keeps its tile: %s" % asked)
+page.wait_for_selector(".doc-row:has-text('Drawn on the server') .k-pic.on", timeout=15000)
+drawn = page.request.get(base + "/ui/api/documents/5e5e5e5e-0000-4000-8000-00000000e2f2/thumbnail")
+check(drawn.ok and drawn.headers["content-type"] == "image/svg+xml" and "<path" in drawn.text(),
+      "a notebook without a stored picture shows its first page drawn by the server")
+check(page.locator(".doc-row", has_text="A PDF with no picture").first.locator(".k-pic").count() == 0 and not any("00000000e2f3" in u for u in asked),
+      "a PDF without a stored picture is not asked for and keeps its tile: %s" % asked)
 page.route("**/thumbnail*", lambda r: r.fulfill(status=404, body=""))
 page.reload()
 page.wait_for_selector(".doc-row:has-text('With a first page')", timeout=15000)
@@ -510,4 +525,5 @@ page.wait_for_timeout(500)
 check(page.locator(".doc-row", has_text="With a first page").first.locator(".k-pic").count() == 0 and tile("With a first page")["height"] == 44,
       "a picture that fails leaves the plain tile")
 page.unroute("**/thumbnail*")
-page.request.patch(base + "/ui/api/documents/" + pic + "/parent", headers=OWN_PAGE, data={"parent": "trash"})
+for doc_id in (pic, "5e5e5e5e-0000-4000-8000-00000000e2f2", "5e5e5e5e-0000-4000-8000-00000000e2f3"):
+    page.request.patch(base + "/ui/api/documents/" + doc_id + "/parent", headers=OWN_PAGE, data={"parent": "trash"})
