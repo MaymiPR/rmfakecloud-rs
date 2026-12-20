@@ -882,8 +882,7 @@ page.wait_for_timeout(300)
 tab_edge_320 = page.evaluate("() => Math.max(...[...document.querySelectorAll('.tablet-tabs a')].map((a) => a.getBoundingClientRect().right))")
 check(tab_edge_320 <= 320, "at 320 px, the smallest phones, the five tabs still fit: the last ends at %s px" % tab_edge_320)
 page.set_viewport_size({"width": 1280, "height": 800})
-# in a list every state sits in one column at the right edge and every row's buttons end at one line left of it, on the
-# row's middle
+# in a list every row's buttons end at one line, the right edge, with the row's state left of them, on the row's middle
 page.wait_for_timeout(300)
 lines = page.evaluate("""() => [...document.querySelectorAll('.tools-tab .k-group')].map((g) => {
   const at = (sel) => [...g.querySelectorAll(':scope > .k-row > ' + sel)].map((e) => e.getBoundingClientRect());
@@ -891,8 +890,8 @@ lines = page.evaluate("""() => [...document.querySelectorAll('.tools-tab .k-grou
   const mid = (sel) => [...g.querySelectorAll(':scope > .k-row > ' + sel)].map((e) => Math.abs((e.getBoundingClientRect().top + e.getBoundingClientRect().bottom) / 2 - (row(e).top + row(e).bottom) / 2));
   return { st: [...new Set(at('.m').map((r) => Math.round(r.right)))], x: [...new Set(at('.x').map((r) => Math.round(r.right)))], off: Math.max(0, ...mid('.x'), ...mid('.m')) };
 })""")
-check(all(len(g["st"]) <= 1 and len(g["x"]) <= 1 and g["off"] <= 2 for g in lines) and any(g["st"] for g in lines),
-      "Tools' states line up at one right edge per list, its buttons at one line left of them, all centred: %s" % lines)
+check(all(len(g["x"]) <= 1 and g["off"] <= 2 for g in lines) and any(g["x"] for g in lines) and any(g["st"] for g in lines),
+      "Tools' buttons end at one right edge per list, the states left of them, all centred: %s" % lines)
 # the health check: one press reads the tablet and changes nothing on it; a tablet busy with another action says so and
 # is not asked again by itself; each problem's fix opens the folder whose row asks for it, and runs nothing
 health_asks = []
@@ -1016,17 +1015,16 @@ page.locator("dialog[open]").get_by_role("button", name="Reset").click()
 TOOLS_ROW("Sleep screen").locator(".k-status", has_text="Default").wait_for(timeout=10000)
 check(acted[-1] == ("POST", device + "/actions/sleep-screen-reset") and tmarks("Sleep screen") == ["Default"] and "Reset" not in tbuttons("Sleep screen"),
       "Reset puts the tablet's own back: the state word Default, and only Choose: %s %s" % (acted[-1:], tbuttons("Sleep screen")))
-# one grid for every Tools row: the state words start in one column, and a row with no state word ends its buttons
-# and switches at the row's right edge, in line with the arrow of the folder's head
+# every Tools row ends at one line, the row's right edge under the arrow of the folder's head: its buttons or switch,
+# with the state word left of them, or the state word alone
 open_folder("On the tablet")
 edges = page.evaluate("""() => { const g = document.querySelector('.tools-tab .k-foldg.open');
   const inner = (el) => Math.round(el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
   return [inner(g.querySelector(':scope > .k-foldg-head')), ...[...g.querySelectorAll(':scope > .k-foldg-rows > .k-row')].map((r) => {
     const x = r.querySelector(':scope > .x'), m = r.querySelector(':scope > .m');
-    return [m ? null : Math.round(x.getBoundingClientRect().right), m ? Math.round(m.getBoundingClientRect().left) : null]; })]; }""")
-last_ends = {e[0] for e in edges[1:] if e[0] is not None}
-starts = {e[1] for e in edges[1:] if e[1] is not None}
-check(last_ends == {edges[0]} and len(starts) <= 1, "On the tablet: a row's controls end flush at its right edge, under the head's arrow, and the state words start at one line: %s" % edges)
+    return [Math.round((x || m).getBoundingClientRect().right), x && m ? Math.round(m.getBoundingClientRect().right) <= Math.round(x.getBoundingClientRect().left) && m.getBoundingClientRect().top < x.getBoundingClientRect().bottom && m.getBoundingClientRect().bottom > x.getBoundingClientRect().top : true]; })]; }""")
+last_ends = {e[0] for e in edges[1:]}
+check(last_ends == {edges[0]} and all(e[1] for e in edges[1:]), "On the tablet: every row's buttons end at its right edge, under the head's arrow, the state word left of them on the same line: %s" % edges)
 for r in ["**/actions/stock-start", "**/actions/rebuild-hashtable", "**/actions/sleep-screen-reset", "**/sleep-screen"]:
     page.unroute(r)
 shot("tablet-interface")

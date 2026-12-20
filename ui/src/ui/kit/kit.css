@@ -281,6 +281,18 @@ textarea.k-input { height: auto; min-height: 80px; padding: 10px 12px; resize: v
 @media (min-width: 701px) { .k-row:not(:has(> .m)):not(:has(> .k-chev)) > .x { grid-column: 4 / -1; } }
 @media (max-width: 700px) { .k-row.keep:not(:has(> .m)):not(:has(> .k-chev)) > .x { grid-column: 4 / -1; } }
 .k-foldg > .k-foldg-rows .k-row:not(:has(> .k-chev)) { --k-cv: 0px; }
+/* In a row with a state word and buttons the buttons are last, at the edge, and the word sits left of them: the
+   buttons of a group make the straight line, the words need not */
+@media (min-width: 701px) {
+  .k-row:has(> .x):has(> .m):not(:has(> .k-chev)) { --k-st: auto; }
+  .k-row:has(> .x):has(> .m):not(:has(> .k-chev)) > .m { grid-column: 4; grid-row: 1; }
+  .k-row:has(> .x):has(> .m):not(:has(> .k-chev)) > .x { grid-column: 5 / -1; grid-row: 1; justify-self: end; }
+}
+@media (max-width: 700px) {
+  .k-row.keep:has(> .x):has(> .m):not(:has(> .k-chev)) { --k-st: auto; }
+  .k-row.keep:has(> .x):has(> .m):not(:has(> .k-chev)) > .m { grid-column: 4; grid-row: 1; }
+  .k-row.keep:has(> .x):has(> .m):not(:has(> .k-chev)) > .x { grid-column: 5 / -1; grid-row: 1; justify-self: end; }
+}
 /* A strip of tabs is one line: it scrolls sideways only when its tabs do not fit, and never shows a scrollbar or its
    arrows. Its rule under the tabs is drawn inside it, so no tab reaches below the strip */
 [role="tablist"], .tablet-tabs, .doc-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
