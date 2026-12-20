@@ -77,6 +77,10 @@ check(split.locator(".k-pane .k-facts dt").first.inner_text() == "Version" and s
 split.get_by_role("checkbox", name="Choose Bookmarks").check()
 split.get_by_role("checkbox", name="Choose Calendar pages").check()
 check(split.locator(".k-selbar b").inner_text() == "2 chosen", "the selection bar counts what is chosen")
+page.emulate_media(color_scheme="dark")
+check(page.evaluate("""() => { const [r, g, b] = getComputedStyle(document.querySelector('.k-selbar')).backgroundColor.match(/\\d+/g).map(Number);
+    return r + g + b < 300; }"""), "in the dark look the selection bar is dark too")
+page.emulate_media(color_scheme="light")
 lead_first = split.locator(".k-row").first.evaluate("(r) => r.firstElementChild.className === 'lead' && !!r.firstElementChild.querySelector('.k-check')")
 check(lead_first, "a row to choose from has its check box first, before the name")
 split.locator(".k-selbar").get_by_role("button", name="Clear").click()

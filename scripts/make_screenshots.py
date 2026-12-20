@@ -256,7 +256,7 @@ def shoot(page):
 
     row("Quarterly report").locator("input[type=checkbox]").check()
     row("Reading list").locator("input[type=checkbox]").check()
-    page.locator(".k-selbar").get_by_role("button", name="Download").click()
+    page.locator(".docs-bar").get_by_role("button", name="Download").click()
     page.locator("dialog").get_by_role("button", name="PDF").wait_for()
     page.wait_for_timeout(300)
     save(page, "download.png")
