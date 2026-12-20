@@ -17,6 +17,14 @@ check(codes == [] and page.locator("output").count() == 0 and page.locator(".way
 page.get_by_role("button", name="Pair with a code").click()
 page.wait_for_function("() => /^[a-z]{8}$/.test(document.querySelector('output')?.innerText || '')", timeout=15000)
 check(len(codes) == 1, "opening Pair with a code makes a code: %s" % codes)
+# the server says events were dropped (reload): one may have been a pairing, so the next code shows
+page.evaluate("() => window.dispatchEvent(new CustomEvent('rmfakecloud:changed', {detail: {kind: 'reload', missed: 2}}))")
+for _ in range(50):
+    if len(codes) >= 2:
+        break
+    page.wait_for_timeout(100)
+check(len(codes) == 2, "dropped events (reload) make a new code, as a pairing does: %s" % codes)
+page.wait_for_function("() => /^[a-z]{8}$/.test(document.querySelector('output')?.innerText || '')", timeout=15000)
 page.remove_listener("request", note_newcode)
 shown = page.inner_text("output")
 page.context.grant_permissions(["clipboard-read", "clipboard-write"])
@@ -54,6 +62,19 @@ check(page.locator(".device-row .s").count() == 0 and page.locator(".device-row 
 check(page.get_by_role("button", name="Unpair").count() == 0 and page.get_by_role("button", name="Link").count() == 0, "the list itself has no actions")
 check(page.locator("[title]").count() == 0, "no browser tooltips on Devices")
 check("Everything paired" not in page.inner_text("main"), "Devices and apps is its name alone, with no sentence under it")
+# dropped events (reload) read the tablets' links again, as a pairing does: a missed pairing shows its link
+link_reads = []
+def note_links(r):
+    if re.search(r"/ui/api/tablets(\?.*)?$", r.url) and r.method == "GET":
+        link_reads.append(r.url)
+page.on("request", note_links)
+page.evaluate("() => window.dispatchEvent(new CustomEvent('rmfakecloud:changed', {detail: {kind: 'reload', missed: 1}}))")
+for _ in range(50):
+    if link_reads:
+        break
+    page.wait_for_timeout(100)
+page.remove_listener("request", note_links)
+check(len(link_reads) >= 1, "dropped events (reload) read the tablets' links again on Devices: %s" % link_reads)
 labels = [t.strip() for t in page.locator(".devices-page .k-label").all_inner_texts()]
 check("APPS" in [l.upper() for l in labels] and page.locator(".device-row", has_text="desktop").count() == 1, "an app is listed under Apps: %s" % labels)
 check(page.locator(".device-row", has_text="desktop").locator(".k-status", has_text="Connected").locator(".k-dot.ok").count() == 1, "a device that synced just now is Connected, in green")
