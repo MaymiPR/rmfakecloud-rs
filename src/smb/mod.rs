@@ -26,7 +26,8 @@ use serde_json::json;
 use smb2::{ClientConfig, SmbClient, Tree};
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -480,7 +481,7 @@ fn checks() -> &'static Mutex<HashMap<String, Checked>> {
 
 /// The last check or use of the integration `id`, while the server runs.
 pub fn last_check(id: &str) -> Option<Checked> {
-    checks().lock().unwrap().get(id).cloned()
+    checks().lock().get(id).cloned()
 }
 
 /// Notes how a use of the integration `id` by the reMarkable went.
@@ -489,7 +490,7 @@ pub fn note<T>(id: &str, r: &Result<T, Failure>) {
         Ok(_) => Checked::ok("Working.".into()),
         Err(f) => Checked::failed(f),
     };
-    checks().lock().unwrap().insert(id.to_string(), c);
+    checks().lock().insert(id.to_string(), c);
 }
 
 /// Checks the settings of an integration before they are saved: the parts the owner must fill in.
@@ -549,7 +550,7 @@ async fn test_connection(State(app): State<S>, web: Web, body: Bytes) -> Respons
         Err(e) => Checked::failed(&e),
     };
     if !id.is_empty() {
-        checks().lock().unwrap().insert(id, checked.clone());
+        checks().lock().insert(id, checked.clone());
     }
     tracing::info!("[ui] {} tested a NAS connection: {}", web.uid, if checked.ok { "it works" } else { checked.message.as_str() });
     Json(json!(checked)).into_response()
@@ -563,7 +564,7 @@ pub async fn check_saved(user: &crate::user::User, id: &str) -> Option<Checked> 
         Ok(s) => s.with_reach(crate::integrations::net::Reach::of(user)).check().await,
         Err(e) => Checked::failed(&e),
     };
-    checks().lock().unwrap().insert(cfg.id.clone(), checked.clone());
+    checks().lock().insert(cfg.id.clone(), checked.clone());
     Some(checked)
 }
 

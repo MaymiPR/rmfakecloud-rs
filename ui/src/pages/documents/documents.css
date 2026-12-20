@@ -5,7 +5,6 @@
 .docs > .crumbs { margin: 0 0 var(--s-3); font-size: var(--fs-md); }
 .docs-busy { margin-bottom: var(--s-3); }
 .docs-all { display: flex; align-items: center; flex: none; padding-left: var(--s-4); }
-.docs-count { color: var(--c-muted); font-size: var(--fs-sm); }
 /* the list: kit rows, a document on the kit's paper thumb, a folder on its folder thumb */
 .docs-list { overflow: visible; }
 .docs-list .doc-row:hover { background: var(--c-hover); }
@@ -41,16 +40,28 @@
    text tokens. */
 .docs-bar { margin-bottom: var(--s-2); background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-line); border-radius: var(--r-sm); }
 .docs-bar-top { display: flex; align-items: center; }
-.docs-bar-acts { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; gap: 2px; min-height: 44px; padding: 4px var(--s-2); overflow: hidden; }
-.docs-bar .docs-bar-btn { flex: none; border-radius: var(--r-sm); padding: 0 10px; color: var(--c-text); }
+.docs-bar-acts { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; gap: 0; min-height: 44px; padding: 4px var(--s-1); overflow: hidden; }
+.docs-bar .docs-bar-btn { flex: none; border-radius: var(--r-sm); padding: 0 8px; color: var(--c-text); }
 .docs-bar .docs-bar-btn.danger { color: var(--c-bad); }
 .docs-bar .docs-bar-btn:disabled { opacity: 0.4; }
 .docs-bar .docs-bar-btn .icon-svg { color: var(--c-muted); }
 .docs-bar .docs-bar-btn.danger .icon-svg { color: inherit; }
 .docs-bar .menu-wrap { flex: none; }
-.docs-bar-sizer { position: absolute; top: 0; left: 0; display: flex; gap: 2px; visibility: hidden; pointer-events: none; }
-.docs-bar-tools { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; padding: 4px var(--s-2) 4px var(--s-4); border-top: 1px solid var(--c-line); }
-.docs-bar-space { flex: 1; }
+.docs-bar .docs-bar-btn.docs-bar-more { width: 36px; padding: 0; justify-content: center; }
+.docs-bar-sizer { position: absolute; top: 0; left: 0; display: flex; gap: 0; visibility: hidden; pointer-events: none; }
+/* the order at the bar's right end: it never folds, the actions fold into More before it */
+.docs-bar-end { flex: none; display: flex; align-items: center; gap: var(--s-1); padding-right: var(--s-2); }
+/* under the list: how many, or how many are chosen with Clear */
+.docs-foot { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; margin: var(--s-2) var(--s-4) 0; color: var(--c-muted); font-size: var(--fs-sm); }
 /* the reader's line: the bar's buttons with no box, at the right of the name */
 .docs-bar.bare { margin: 0; background: none; border: 0; flex: 1; min-width: 0; }
 .docs-bar.bare .docs-bar-acts { justify-content: flex-end; padding: 0; min-height: 36px; }
+/* on a phone the reader's line keeps Download as its icon, beside the name and the page turner */
+@media (max-width: 480px) {
+  .docs-bar.bare .docs-bar-lbl { display: none; }
+  .docs-bar.bare { flex: none; }
+  .reader-head h1 { flex: 1 1 0; max-width: none; }
+}
+
+/* Activity: what a mail server said when an email was not sent, folded under its row */
+.activity-why { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-sm) / 1.4 var(--font-mono); color: var(--c-muted); }

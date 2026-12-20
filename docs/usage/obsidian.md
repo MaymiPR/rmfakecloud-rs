@@ -56,7 +56,7 @@ deletes or disconnects asks first.
 | Folders | The vault folders to send and the reMarkable folders to bring in (a folder follows its parent until you choose for it), and **Vault under Import files** |
 | reMarkable | The notes' text size, and whether handwriting comes back into the note |
 | Obsidian Vault | Whether edits in the vault change the reMarkable, whether typed pages get an image, and the reMarkable's list numbers |
-| File management | When a note changes in both places: always ask; join and ask about the rest; or join and let the reMarkable or the vault win. What happens when a copy is deleted: keep the original, bring the copy back, or delete the original too. Removals go to the trash, or **Delete for good**. **Keep handwriting**, off unless you switch it on: off, a removed note's notebook, or its document that is written on, follows the rule for removals like the note; on, it moves to `Obsidian/Archive` on the reMarkable instead. What is there already stays. What no longer syncs, with **Sync again**; the vault's trash with **Restore**, and **Empty** |
+| File management | When a note changes in both places: always ask; join and ask about the rest; or join and let the reMarkable or the vault win. What happens when a copy is deleted: keep the original, restore the copy, or delete the original too. **When a note is removed**: **To Trash**, or **Delete for good**, which asks first. **Keep handwriting**, off unless you switch it on: off, a removed note's notebook, or its document that is written on, follows the rule for removals like the note; on, it moves to `Obsidian/Archive` on the reMarkable instead. What is there already stays. What no longer syncs, with **Sync again**; the vault's trash with **Restore**, and **Empty** |
 | Advanced | The database; an address called after every good sync, at most once a minute (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example); **Recent activity**; **Disconnect**. The database and that address may be in the server's own network only for an administrator's account, or when `RM_OUTBOUND_ALLOW` names the host ([CONFIGURATION.md](../CONFIGURATION.md)) |
 
 Every setting is written to the rmObsidian plugin's settings file in the vault (`reMarkable/rmObsidian settings.json`),
@@ -221,8 +221,8 @@ for the PDF.
 
 rmObsidian's patch for reMarkable software 3.29.1 (it needs [xovi](https://github.com/asivery/xovi) with
 qt-resource-rebuilder) adds **Convert to notebook** and **Convert to PDF** under **More** for a held document, with
-**Send to vault as PDF** and **Send to vault as PNG**; **Archive to server** is this server's Home cloud patch's, which
-the menu entry needs (**Tablet**, its **Tools** tab, **Link to this server**, **Home cloud patches**). It asks this server, at your address
+**Send to vault as PDF** and **Send to vault as PNG**; **Archive to server** is this server's rmfakecloud-rs patch's, which
+the menu entry needs (**Tablet**, its **Tools** tab, **Link to this server**, **rmfakecloud-rs patches**). It asks this server, at your address
 followed by `/obsidian`. With several documents selected, the entries take all of them: the server is asked for one
 document after the other, and one notice at the end counts them and gives the reason for any that did not go. The
 convert entries show when every selected document is of one kind.
@@ -287,9 +287,9 @@ reMarkable:
 - in Obsidian with the rmObsidian plugin, **Archive on the server** in a note's right-click menu or the command
   palette, for a sent note or a note made from a notebook;
 - on the reMarkable, **Archive to server** under **More**, for the held document or every selected one: it is
-  this server's Home cloud patch's ([below](#the-home-cloud-panel-on-the-remarkable)), and asks this server at
+  this server's rmfakecloud-rs patch's ([below](#the-rmfakecloud-rs-panel-on-the-remarkable)), and asks this server at
   `/api/v1/archive` with the tablet's token. A menu entry of rmObsidian's from before has its own, which asks at
-  `/obsidian/api/archive` with the switch's token; the Home cloud patch then hides its own.
+  `/obsidian/api/archive` with the switch's token; the rmfakecloud-rs patch then hides its own.
 
 The note it came from or went to stays in the vault and no longer syncs; it is listed under **File management**, **No longer
 synced**, where **Sync again** sends a new copy.
@@ -297,7 +297,7 @@ synced**, where **Sync again** sends a new copy.
 ## Status and pause for the reMarkable
 
 Two more addresses answer a patch on the reMarkable, such as a panel in its cloud settings. Each takes the tablet's
-token of the Home cloud patch, or the switch's token, as `Authorization: Bearer <token>`:
+token of the rmfakecloud-rs patch, or the switch's token, as `Authorization: Bearer <token>`:
 
 - `GET /api/v1/status` (also `/obsidian/api/status`) answers `{"ok": true, "version": "..."}` to anyone, and nothing
   about an account. With a token, for an account with a vault, it adds `"paused"`: whether **Pause everything** is
@@ -340,24 +340,24 @@ it next wakes:
 A vault the server cannot read, for example after the passphrase changed, is refused with the reason, such as
 "cannot decrypt: wrong passphrase, or damaged data".
 
-## The Home cloud panel on the reMarkable
+## The rmfakecloud-rs panel on the reMarkable
 
 [`tablet/homecloud-3.29.qmd`](../../tablet/homecloud-3.29.qmd) changes the reMarkable's **Settings**, **Cloud**,
 for software 3.29.1 with [xovi](https://github.com/asivery/xovi) and its qt-resource-rebuilder, and adds **Archive to
 server** under **More** for held documents. It needs no Obsidian piece on the tablet. The page reads:
 
-1. **Home cloud**: the reMarkable's own **Cloud connection** panel under this name, its **Check sync** button
+1. **rmfakecloud-rs**: the reMarkable's own **Cloud connection** panel under this name, its **Check sync** button
    labelled **Sync now**. What the button does and the sync result it shows stay the reMarkable's. Its description
-   is this server's line: `rmfakecloud: online (1.1.0, 450659f)` with the version and the commit the image was built
-   from, `rmfakecloud: syncing (...)` while the reMarkable syncs, or that the server refused the token, cannot be
-   reached (`offline`) or answered with an error.
-2. **Obsidian sync**: how the account's Obsidian sync stands, for example `LiveSync: connected, last sync 2 min
-   ago`. The state is `connected`, `syncing` (a pass is running), `paused`, `the last sync failed`, `cannot reach
-   the database` or `starting`; the last sync is the last pass that finished without an error since the server
+   is this server's line: `rmfakecloud-rs: connected (1.1.0, 450659f)` with the version and the commit the image was
+   built from, `rmfakecloud-rs: syncing (...)` while the reMarkable syncs, `repair it from the server's Tools` when the
+   server refused the tablet's token, `offline` when it cannot be reached, or `failed`.
+2. **Obsidian sync**: how the account's Obsidian sync stands, for example `Obsidian: connected, last sync 2 min
+   ago`. The state is `connected`, `syncing` (a pass is running), `paused`, `failed` (the last pass), `cannot reach
+   the vault` or `starting`; the last sync is the last pass that finished without an error since the server
    started, within the hour as minutes ago, else as a clock time. The switch is on while the sync runs and off while
    it is paused: it is **Pause everything**.
 3. **Paprika sync**: how the account's [Paprika](paprika.md) sync stands, for example `Paprika: connected, last
-   sync 2 min ago`; also `syncing`, `cannot reach Paprika`, that Paprika refused the login or asked for fewer
+   sync 2 min ago`; also `syncing`, `cannot reach Paprika`, `sign in again on the server` when Paprika refused the login, that it asked for fewer
    requests, or `starting`. It has no switch.
 
 The page and **Archive to server** read the address and the tablet's token from

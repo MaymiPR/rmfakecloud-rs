@@ -28,11 +28,11 @@ pub struct NetView {
 }
 
 /// `RM_HOME_NETWORKS`, as the server started with it.
-static LISTED: std::sync::RwLock<Vec<(IpAddr, u8)>> = std::sync::RwLock::new(Vec::new());
+static LISTED: crate::sync::RwLock<Vec<(IpAddr, u8)>> = crate::sync::RwLock::new(Vec::new());
 
 /// Keeps `RM_HOME_NETWORKS` for the checks: called once as the server starts.
 pub fn set_listed(nets: Vec<(IpAddr, u8)>) {
-    *LISTED.write().unwrap() = nets;
+    *LISTED.write() = nets;
 }
 
 /// How far the address check went, said to the owner.
@@ -135,7 +135,7 @@ pub fn net_view() -> NetView {
     let v6 = std::fs::read_to_string("/proc/net/ipv6_route").unwrap_or_default();
     let onlink = v4.map(|t| onlink_v4(&t).into_iter().chain(onlink_v6(&v6)).collect());
     let container = ["/.dockerenv", "/run/.containerenv"].iter().any(|p| std::path::Path::new(p).exists());
-    NetView { onlink, container, listed: LISTED.read().unwrap().clone() }
+    NetView { onlink, container, listed: LISTED.read().clone() }
 }
 
 /// Check 1 for an address, with what this server sees now.

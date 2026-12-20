@@ -1,7 +1,8 @@
 # Build and release: builds the image ghcr.io/maymipr/rmfakecloud-rs for amd64 and arm64, checks that each one starts
 # and answers, and publishes it with a build provenance attestation.
-# Trigger: CI finishing green on main (publishes latest and sha-<commit>), a pushed tag that is a version with a
-# leading v (publishes the image under that tag, for example v1.2.0), and by hand (builds and checks, publishes nothing).
+# Trigger: CI finishing green on main (publishes edge and sha-<commit>, the development channel), a pushed tag that is
+# a version with a leading v (publishes the image under that tag, for example v1.2.0, and moves latest to it unless
+# it is a pre-release such as v1.2.0-rc.1), and by hand (builds and checks, publishes nothing).
 # Runners: ubuntu-24.04; ubuntu-24.04-arm for the arm64 image, so neither image is built under emulation.
 # Does not: publish from main when CI failed, publish a tag that differs from the version in Cargo.toml, cancel a
 # running release, or use a secret other than the run's own token. Docker is driven by its command line: no
@@ -59,18 +60,20 @@ jobs:
         run: |
           sha="$(git rev-parse HEAD)"
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)"
-          # when the commit was made: tells one latest image from the next in the web ui
+          # when the commit was made: tells one edge image from the next in the web ui
           built="$(git show -s --format=%cI HEAD)"
           channel=""
           case "$EVENT" in
-            workflow_run) tags="latest sha-${sha:0:7}"; publish=true; channel=latest ;;
+            workflow_run) tags="edge sha-${sha:0:7}"; publish=true; channel=edge ;;
             push)
               # the tag is the version in Cargo.toml with a leading v; a pre-release adds its part after a hyphen
               tagged="${GITHUB_REF_NAME%%-*}"
               if [ "$tagged" != "v$version" ]; then
                 echo "::error::the tag $GITHUB_REF_NAME is not v and the version in Cargo.toml (v$version)"; exit 1
               fi
-              tags="$GITHUB_REF_NAME"; publish=true ;;
+              tags="$GITHUB_REF_NAME"; publish=true
+              # latest is the newest release: a pre-release has its own tag only
+              case "$GITHUB_REF_NAME" in *-*) ;; *) tags="$tags latest" ;; esac ;;
             *) tags="check"; publish=false ;;
           esac
           {

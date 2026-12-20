@@ -5,7 +5,7 @@
 //! (scripts/check_client_pins.sh checks that they agree).
 
 use super::proxy::sha256;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 /// rmObsidian's menu entry for the software 3.29: its file, the commit it is fetched at, and its sha256.
@@ -39,7 +39,7 @@ static FETCHED: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// The download at `url`, checked against `sum`.
 async fn fetch(what: &str, url: String, sum: &str) -> Result<Vec<u8>, String> {
-    if let Some((_, data)) = FETCHED.lock().unwrap().iter().find(|(u, _)| *u == url) {
+    if let Some((_, data)) = FETCHED.lock().iter().find(|(u, _)| *u == url) {
         return Ok(data.clone());
     }
     let got = async {
@@ -56,7 +56,7 @@ async fn fetch(what: &str, url: String, sum: &str) -> Result<Vec<u8>, String> {
         tracing::warn!("{what}: the download does not match its pinned sha256");
         return Err(format!("the downloaded {what} does not match its pinned checksum, so it was not used"));
     }
-    FETCHED.lock().unwrap().push((url, got.to_vec()));
+    FETCHED.lock().push((url, got.to_vec()));
     Ok(got.to_vec())
 }
 
@@ -85,7 +85,7 @@ pub async fn rmobsidian() -> Result<Vec<u8>, String> {
 /// rmPaprika's app at its release: each file of the app with its sha256.
 pub async fn rmpaprika_app() -> Result<Vec<AppFile>, String> {
     #[cfg(test)]
-    if let Some(app) = APP_STAND_IN.lock().unwrap().clone() {
+    if let Some(app) = APP_STAND_IN.lock().clone() {
         return Ok(app);
     }
     let zip = fetch("rmPaprika's app", rmpaprika_url(), RMPAPRIKA_ZIP_SHA256).await?;
@@ -136,8 +136,8 @@ static APP_STAND_IN: Mutex<Option<Vec<AppFile>>> = Mutex::new(None);
 /// Downloads as if they had been fetched before: the tests.
 #[cfg(test)]
 pub fn preload(entry: &[u8]) {
-    FETCHED.lock().unwrap().push((rmobsidian_url(), entry.to_vec()));
-    *APP_STAND_IN.lock().unwrap() = Some(RMPAPRIKA_APP.iter().map(|(name, sum)| (*name, format!("made up {name}").into_bytes(), *sum)).collect());
+    FETCHED.lock().push((rmobsidian_url(), entry.to_vec()));
+    *APP_STAND_IN.lock() = Some(RMPAPRIKA_APP.iter().map(|(name, sum)| (*name, format!("made up {name}").into_bytes(), *sum)).collect());
 }
 
 #[cfg(test)]

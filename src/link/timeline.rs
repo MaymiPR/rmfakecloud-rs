@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 pub fn routes() -> Router<S> {
     Router::new().route("/ui/api/tablets/{device}/events", get(events))
@@ -206,7 +206,7 @@ impl Links {
         if !valid_device(device) || self.info(device).is_none() {
             return;
         }
-        let _w = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+        let _w = WRITING.lock();
         self.timeline_add(device, &event, false);
     }
 
@@ -217,7 +217,7 @@ impl Links {
             return;
         }
         let changed = changed();
-        let _w = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+        let _w = WRITING.lock();
         let now = Utc::now();
         let last = self.timeline(device).pop();
         let recent = last.filter(|e| e.kind == "sync" && DateTime::parse_from_rfc3339(&e.at).is_ok_and(|t| (now - t.with_timezone(&Utc)).num_seconds() < SYNC_TOGETHER));
@@ -239,9 +239,9 @@ impl Links {
         }
     }
 
-    /// A backup or a put back ended.
+    /// A backup or a restore ended. Its kind stays "putBack", as stored timelines carry it.
     pub fn note_job(&self, device: &str, kind: &str, ended: &Result<String, LinkError>) {
-        let (k, done, doing) = if kind == "restore" { ("putBack", "Put back", "Putting back") } else { ("backup", "Backed up", "Backing up") };
+        let (k, done, doing) = if kind == "restore" { ("putBack", "Restored", "Restoring") } else { ("backup", "Backed up", "Backing up") };
         let event = match ended {
             Ok(said) => Event::new(k, done, if said.is_empty() || said == "done" { "You started it from Backups.".to_string() } else { format!("You started it from Backups: {said}.") }, "ok"),
             Err(e) => Event::new("error", format!("{doing} did not work"), e.to_string(), "bad"),

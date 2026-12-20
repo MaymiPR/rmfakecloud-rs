@@ -8,7 +8,7 @@
 
 use super::proxy::sha256;
 use crate::integrations::net;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 /// One tool: its program's name (also the first word of its lines), its repository, its release, and its sha256 for
@@ -66,7 +66,7 @@ impl Tool {
 
     /// The build for `arch`, downloaded from its release through the outbound guard and checked against `sum`.
     pub async fn fetch(&self, arch: &str, sum: &'static str) -> Result<Vec<u8>, String> {
-        if let Some((_, data)) = FETCHED.lock().unwrap().iter().find(|(s, _)| *s == sum) {
+        if let Some((_, data)) = FETCHED.lock().iter().find(|(s, _)| *s == sum) {
             return Ok(data.clone());
         }
         let url = self.url(arch);
@@ -95,7 +95,7 @@ impl Tool {
             tracing::warn!("{} {} {arch}: the download does not match its pinned sha256", self.repository, self.version);
             return Err(format!("the downloaded {} does not match its pinned checksum, so it was not used", self.repository));
         }
-        FETCHED.lock().unwrap().push((sum, got.clone()));
+        FETCHED.lock().push((sum, got.clone()));
         Ok(got)
     }
 }
@@ -106,7 +106,7 @@ static FETCHED: Mutex<Vec<(&'static str, Vec<u8>)>> = Mutex::new(Vec::new());
 /// A build as if it had been fetched before: the tests, which reach no network.
 #[cfg(test)]
 pub fn preload(sum: &'static str, data: &[u8]) {
-    FETCHED.lock().unwrap().push((sum, data.to_vec()));
+    FETCHED.lock().push((sum, data.to_vec()));
 }
 
 /// Whether the dotted version `have` is older than `than`, by each number in turn (`1.0.0` < `1.0.1` < `1.1`,

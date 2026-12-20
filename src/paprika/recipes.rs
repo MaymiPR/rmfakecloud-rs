@@ -72,7 +72,7 @@ impl Library {
     /// The library kept in `dir`; an empty one when there is none or it cannot be read.
     pub fn load(dir: &Path) -> Library {
         let file = dir.join("recipes.json");
-        let data = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let data = crate::kept::load_or_default(&file);
         Library { file, dir: dir.to_path_buf(), data, generation: 1, failed: None, indexed_at: 0.0 }
     }
 

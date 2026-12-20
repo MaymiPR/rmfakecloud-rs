@@ -3,7 +3,7 @@
 //! Everything it writes on the tablet is under /home/root.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 /// Where the image holds the program, built for the tablet's processor.
 pub const PROGRAM: &str = "/tablet/rm-convert";
@@ -21,13 +21,13 @@ static AT: Mutex<Option<PathBuf>> = Mutex::new(None);
 static SUM: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
 
 fn path() -> PathBuf {
-    AT.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_else(|| PROGRAM.into())
+    AT.lock().clone().unwrap_or_else(|| PROGRAM.into())
 }
 
 #[cfg(test)]
 pub fn set_program(at: Option<PathBuf>) {
-    *AT.lock().unwrap_or_else(|p| p.into_inner()) = at;
-    *SUM.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    *AT.lock() = at;
+    *SUM.lock() = None;
 }
 
 /// The program, when this server's image has it.
@@ -38,7 +38,7 @@ pub fn program() -> Option<Vec<u8>> {
 /// The program's sha256, when this server has it.
 pub fn sum() -> Option<String> {
     let at = path();
-    let mut kept = SUM.lock().unwrap_or_else(|p| p.into_inner());
+    let mut kept = SUM.lock();
     if let Some((p, s)) = kept.as_ref() {
         if *p == at {
             return Some(s.clone());

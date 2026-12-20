@@ -69,7 +69,7 @@ original Go server stays in the repository as the reference: every change is che
 - **Mods.** Vellum's mods for a linked tablet, in Discover, Installed and Upgrades, with what an install,
   upgrade or removal brings or takes with it shown first; the package list is used only when Vellum's signature checks
   out ([remarkable/tablet-link.md](docs/remarkable/tablet-link.md#vellum)).
-- **Home cloud on the reMarkable.** The reMarkable's cloud settings become a Home cloud page with **Sync now**, the
+- **rmfakecloud-rs on the reMarkable.** The reMarkable's cloud settings become an rmfakecloud-rs panel with **Sync now**, the
   server's state and the Obsidian and Paprika syncs; **Archive to server** sits in the More menu.
 - **Obsidian.** Notes of an Obsidian vault arrive on the reMarkable as PDFs, notebooks come back as notes with their
   handwriting, and edits go both ways, with the vault synced by Self-hosted LiveSync. On the reMarkable, any PDF or
@@ -112,8 +112,8 @@ You need a machine with Docker that is always on, an HTTPS address for it, and S
    from a computer instead, and a pairing code ([remarkable/setup.md](docs/remarkable/setup.md)).
 
 The image `ghcr.io/maymipr/rmfakecloud-rs` runs on amd64 and arm64, a Raspberry Pi included. A release is its tag,
-for example `v1.2.0`; `latest` follows every change to the project. Coming from the original
-server: change the image name and keep your data folder and `JWT_SECRET_KEY`.
+for example `v1.2.0`, and `latest` is the newest release; `edge` follows every change to the project, for development.
+Coming from the original server: change the image name and keep your data folder and `JWT_SECRET_KEY`.
 
 ## Usage
 
@@ -205,7 +205,9 @@ Settings are environment variables, in `.env` beside `compose.yml`. The ones eve
 | `RM_TRUST_PROXY` | `1` behind a reverse proxy, so the log shows real addresses; `RM_TRUSTED_PROXIES` names the proxy when it does not connect from this machine itself (another container's own address, or the network's gateway for a proxy on the host) |
 
 Email, handwriting conversion, screen sharing, events for other programs and a live backup to S3-compatible storage
-are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md). The backup holds the whole data folder, encrypted, when a
+passphrase is set; without one it holds only the documents and the accounts, whose profiles keep the passwords of
+their connected storage in clear.
 
 ## Documentation
 
@@ -214,8 +216,9 @@ are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 | [INSTALL.md](docs/INSTALL.md) | Every install step with its check, updating, backups, moving from the original server |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every setting, the command line, the data folder |
 | [remarkable/setup.md](docs/remarkable/setup.md), [desktop-client.md](docs/remarkable/desktop-client.md), [tablet-link.md](docs/remarkable/tablet-link.md) | Pointing a reMarkable or the desktop app at the server; the tablet link |
+| [remarkable/firmware-update.md](docs/remarkable/firmware-update.md) | What to do when reMarkable ships a new software version |
 | [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | A reMarkable that does not sync, one link at a time |
-| [install/](docs/install) | nginx, Apache, fail2ban, Helm, access from outside your network |
+| [install/](docs/install) | nginx, Apache, fail2ban, access from outside your network |
 | [usage/](docs/usage) | Accounts and their files, integrations, Obsidian, sync 1.5, passcode reset, the browser extension |
 | [RENDERING.md](docs/RENDERING.md), [RUST-SERVER.md](docs/RUST-SERVER.md) | How notebooks are drawn; the Rust server and its differences from the original |
 

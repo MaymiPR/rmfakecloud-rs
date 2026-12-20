@@ -359,19 +359,19 @@ impl Fake {
 
     /// The start guard lets `n` writing actions through, then holds them back saying `said` on stdout.
     fn guard_after(&self, n: usize, said: &str) {
-        *self.guard.lock().unwrap() = Some((n, said.to_string()));
+        *self.guard.lock() = Some((n, said.to_string()));
     }
 
     fn answer(&self, action: &str, arg: &str) -> Output {
-        self.calls.lock().unwrap().push(format!("{action} {arg}"));
-        let have: Vec<(String, String)> = self.have.lock().unwrap().clone();
+        self.calls.lock().push(format!("{action} {arg}"));
+        let have: Vec<(String, String)> = self.have.lock().clone();
         let pairs: Vec<(&str, &str)> = have.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-        let world: Vec<String> = self.world.lock().unwrap().clone();
+        let world: Vec<String> = self.world.lock().clone();
         let ok = |lines: &str, code: i32| Output { code: Some(0), data: Vec::new(), stdout: format!("{lines}homecloud-link vellum {action} {arg} code={code} ui=running\n"), stderr: String::new() };
         let p = packages();
         let w = World::new(&p, "3.29.1.0", MOVE, &installed(&pairs), &world);
         if action != tablet::STATE {
-            if let Some((left, said)) = self.guard.lock().unwrap().as_mut() {
+            if let Some((left, said)) = self.guard.lock().as_mut() {
                 if *left == 0 {
                     return Output {
                         code: Some(4),
@@ -393,13 +393,13 @@ impl Fake {
                 if !plan.problems.is_empty() {
                     return ok("ERROR: unable to select packages\n", 1);
                 }
-                let mut h = self.have.lock().unwrap();
+                let mut h = self.have.lock();
                 for s in &plan.steps {
                     h.retain(|(n, _)| n != &s.name);
                     h.push((s.name.clone(), s.to.clone()));
                 }
                 if action == tablet::ADD {
-                    self.world.lock().unwrap().push(arg.to_string());
+                    self.world.lock().push(arg.to_string());
                 }
                 ok(&format!("(1/{0}) Installing {arg}\nOK: {0} packages\n", plan.steps.len()), 0)
             }
@@ -409,16 +409,16 @@ impl Fake {
                 if let Some(n) = names.iter().find(|n| w.remove(n).steps.iter().any(|s| !names.contains(&s.name.as_str()))) {
                     return ok(&format!("ERROR: {n} is still needed\n"), 1);
                 }
-                self.have.lock().unwrap().retain(|(n, _)| !names.contains(&n.as_str()));
-                self.world.lock().unwrap().retain(|n| !names.contains(&n.as_str()));
+                self.have.lock().retain(|(n, _)| !names.contains(&n.as_str()));
+                self.world.lock().retain(|n| !names.contains(&n.as_str()));
                 ok(&format!("(1/{}) Purging {}\n", names.len(), names[0]), 0)
             }
             tablet::DEL => {
                 if !w.remove(arg).steps.last().is_some_and(|s| s.name == arg) || w.remove(arg).steps.len() > 1 {
                     return ok(&format!("ERROR: {arg} is still needed\n"), 1);
                 }
-                self.have.lock().unwrap().retain(|(n, _)| n != arg);
-                self.world.lock().unwrap().retain(|n| n != arg);
+                self.have.lock().retain(|(n, _)| n != arg);
+                self.world.lock().retain(|n| n != arg);
                 ok(&format!("(1/1) Purging {arg}\n"), 0)
             }
             _ => Output { code: Some(2), data: Vec::new(), stdout: String::new(), stderr: "homecloud-link: not an action of the link".into() },
@@ -441,7 +441,7 @@ fn manager_of(fake: Arc<Fake>, joined: bool) -> (Arc<Manager>, tempdir::Dir) {
             if !joined && arg.contains(',') {
                 return Err(LinkError::Outdated);
             }
-            let slow = *fake.slow.lock().unwrap();
+            let slow = *fake.slow.lock();
             if action != tablet::STATE && slow > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(slow)).await;
             }
@@ -486,7 +486,7 @@ async fn an_install_runs_one_named_action_and_says_what_changed() {
     assert_eq!(r["restart"], true);
     assert_eq!(r["ui"], "running");
     assert_eq!(r["changed"].as_array().unwrap().len(), 4);
-    let calls = fake.calls.lock().unwrap().clone();
+    let calls = fake.calls.lock().clone();
     assert_eq!(calls.iter().filter(|c| !c.starts_with(tablet::STATE)).collect::<Vec<_>>(), ["vellum-add appload"]);
     // what the tablet has is kept, and counts its upgrades
     let kept = m.tablet("dev1").unwrap();
@@ -500,7 +500,7 @@ async fn a_removal_runs_one_action_per_package_in_order() {
     let (m, _dir) = manager(fake.clone());
     let r = m.act("dev1", "remove", "xovi-extensions").await.unwrap();
     assert_eq!(r["ok"], true, "{r}");
-    let calls: Vec<String> = fake.calls.lock().unwrap().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect();
+    let calls: Vec<String> = fake.calls.lock().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect();
     assert_eq!(calls, ["vellum-del appload,qt-resource-rebuilder,xovi-extensions"], "one action, dependants first");
     assert!(m.tablet("dev1").unwrap().installed.contains_key("xovi"));
 }
@@ -513,13 +513,13 @@ async fn several_removals_are_one_plan_and_run_in_order() {
     assert_eq!(steps(&plan), ["remove appload 0.6.0-r2", "remove tripletap 1.1.1-r1"]);
     let r = m.act("dev1", "remove", "appload,tripletap").await.unwrap();
     assert_eq!(r["ok"], true, "{r}");
-    let calls: Vec<String> = fake.calls.lock().unwrap().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect();
+    let calls: Vec<String> = fake.calls.lock().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect();
     assert_eq!(calls, ["vellum-del appload,tripletap"]);
     // an older dispatcher: one action each, in the plan's order
     let fake = Fake::new(&appload_stack(), &["vellum", "mount-utils", "appload", "tripletap"]);
     let (m, _dir2) = manager_of(fake.clone(), false);
     assert_eq!(m.act("dev1", "remove", "appload,tripletap").await.unwrap()["ok"], true);
-    let calls: Vec<String> = fake.calls.lock().unwrap().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect();
+    let calls: Vec<String> = fake.calls.lock().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect();
     assert_eq!(calls, ["vellum-del appload", "vellum-del tripletap"]);
     // a problem of one stops them all
     let (plan, _) = m.plan("dev1", "remove", "xovi,vellum").await.unwrap();
@@ -615,7 +615,7 @@ async fn a_queued_action_runs_once_the_guard_lets_it_and_can_be_cancelled() {
     let r = result.expect("the queued action ran");
     assert_eq!((r["ok"].as_bool(), r["names"].clone()), (Some(true), json!(["appload"])), "{r}");
     assert!(m.queued("dev1").is_none() && m.take_queue_result("dev1").is_none(), "the result is said once");
-    let dels: Vec<String> = fake.calls.lock().unwrap().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect();
+    let dels: Vec<String> = fake.calls.lock().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect();
     assert_eq!(dels, ["vellum-del appload"]);
     // held back again: it waits again, with what is left
     fake.guard_after(0, "homecloud-link starts count=2 clear-in=1\n");
@@ -646,7 +646,7 @@ async fn until(f: impl Fn() -> bool) -> bool {
 }
 
 fn dels(fake: &Fake) -> Vec<String> {
-    fake.calls.lock().unwrap().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect()
+    fake.calls.lock().iter().filter(|c| c.starts_with(tablet::DEL)).cloned().collect()
 }
 
 #[tokio::test]
@@ -670,7 +670,7 @@ async fn a_queued_action_is_checked_again_when_it_comes_due() {
 async fn a_cancel_while_a_try_runs_stops_what_comes_after_it() {
     let fake = Fake::new(&appload_stack(), &["vellum", "mount-utils", "appload", "tripletap"]);
     fake.guard_after(0, "homecloud-link starts count=2 clear-in=1\n");
-    *fake.slow.lock().unwrap() = 800;
+    *fake.slow.lock() = 800;
     let (m, _dir) = manager(fake.clone());
     m.queue("dev1", "remove", vec!["appload".into()], 1, "owner").unwrap();
     assert!(until(|| m.queued("dev1").is_some_and(|q| q.running)).await, "the try runs, and stays listed as running");
@@ -686,7 +686,7 @@ async fn a_cancel_while_a_try_runs_stops_what_comes_after_it() {
 async fn a_newer_request_is_never_overwritten_by_an_older_retry() {
     let fake = Fake::new(&appload_stack(), &["vellum", "mount-utils", "appload", "tripletap"]);
     fake.guard_after(0, "homecloud-link starts count=2 clear-in=1\n");
-    *fake.slow.lock().unwrap() = 800;
+    *fake.slow.lock() = 800;
     let (m, _dir) = manager(fake.clone());
     m.queue("dev1", "remove", vec!["appload".into()], 1, "owner").unwrap();
     assert!(until(|| m.queued("dev1").is_some_and(|q| q.running)).await);
@@ -719,7 +719,7 @@ async fn a_refused_plan_runs_nothing() {
     assert_eq!(m.act("dev1", "add", "framebuffer-spy").await.unwrap_err(), "framebuffer-spy needs software before 3.29; the tablet has 3.29.1.0");
     assert!(m.act("dev1", "add", "bad;name").await.is_err());
     assert!(m.act("dev1", "fly", "xovi").await.is_err());
-    assert!(fake.calls.lock().unwrap().iter().all(|c| c.starts_with(tablet::STATE)));
+    assert!(fake.calls.lock().iter().all(|c| c.starts_with(tablet::STATE)));
 }
 
 #[tokio::test]

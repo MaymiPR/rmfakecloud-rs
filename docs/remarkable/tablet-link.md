@@ -151,7 +151,7 @@ sending it anything:
   and its Tailscale address for at most 10 seconds. When the tablet answers with its pinned host key, Forget is
   refused (409) and **Unlink** and **Unpair** apply, as they reach it. Nothing is signed in to and nothing is sent: the
   connection ends after the key exchange. Another host key at its address is another device, so it is forgotten.
-- **What goes here:** the link (its key, its address and pinned host key, its token for the Home cloud page), the
+- **What goes here:** the link (its key, its address and pinned host key, its token for the rmfakecloud-rs panel), the
   actions waiting in the queue for it, and the last read. With **Unpair it too**, the
   pairing goes as **Unpair** takes it: its device token and every user token made from it are revoked, and what it has
   open is closed.
@@ -170,7 +170,7 @@ tabs, each with its own address: **Overview** (what needs you; six cards, each p
 while it does not answer, **Unpair**; then the **Log**), **Mods** (the mods of Vellum and this server's own pieces, see
 [integrations.md](../usage/integrations.md#mods)), **Backups**, **reMarkable OS** (**Partition A** and **Partition B**, one **Running**, one **Standby**, a
 newer version with **Install**, **Other versions** in a fold, and **Updates from reMarkable**) and **Tools**. **Tools**
-has four groups: **Link to this server** (**Syncing** with **Sync now**, **Reconnect**, the **Home cloud patches** and
+has four groups: **Link to this server** (**Syncing** with **Sync now**, **Reconnect**, the **rmfakecloud-rs patches** and
 the **Cloud proxy**), **Server packages** (each package with its own button, and **Update all**), **On
 the tablet** (**Keep awake** when rmKeepAwake is installed, **Sleep screen**, **Default** or **Custom**, with **Reset** and **Choose**, **Configuration**,
 **File Browser**, **Screen share**) and **When something is off** (**reMarkable UI** with **Restart**, **Mods** with
@@ -219,7 +219,7 @@ Each action first says what it reads and writes, and runs only once that is conf
 | **Re-enable** (Tools, the system partition mods) | Runs `vellum reenable` under the guard after an OS update, then says `vellum reenable status` |
 | **Debug** (Tools, xovi-extensions) | Runs xovi's `debug` start for 30 seconds with the interface stopped, shows its last 200 lines, then starts the interface with the mods |
 | **Uninstall** (Tools, Vellum) | Runs `vellum self uninstall -y`, or with **Remove the mods too** `vellum self uninstall --all -y`. Runs only on the owner's confirmed press, whose button names what goes |
-| **Install patches** | Writes this server's two interface patches (the Home cloud page with **Archive to server**, and pairing) into `/home/root/xovi/exthome/qt-resource-rebuilder/` and their own settings into `/home/root/.config/homecloud/config.qml` (0600): this server's address and a new token for the tablet, then asks whether to restart the interface, which loads them. The token is good for the Home cloud page and **Archive to server** only; the server keeps only its sha256, the one before stops working, it stops working when the tablet is removed from the account, and **Unlink** deletes the file |
+| **Install patches** | Writes this server's two interface patches (the rmfakecloud-rs panel with **Archive to server**, and pairing) into `/home/root/xovi/exthome/qt-resource-rebuilder/` and their own settings into `/home/root/.config/homecloud/config.qml` (0600): this server's address and a new token for the tablet, then asks whether to restart the interface, which loads them. The token is good for the rmfakecloud-rs panel and **Archive to server** only; the server keeps only its sha256, the one before stops working, it stops working when the tablet is removed from the account, and **Unlink** deletes the file |
 | **Fetch fonts** (**Settings**, **Users and server**, **Fonts and templates**, **From a tablet**) | Reads the tablet's interface (`/usr/bin/xochitl`, about 25 MB) into memory, takes the fonts out of its Qt resources and keeps each one typed text uses in this server's fonts folder, as **Users and server**, **Fonts and templates** does; the program itself is never written or logged. A program whose resources are laid out otherwise is refused. Nothing on the tablet changes |
 | **Fetch templates** (the same place) | Reads the tablet's page templates (`/usr/share/remarkable/templates/*.template`) and keeps each valid one in this server's templates folder, as **Users and server**, **Fonts and templates** does. Nothing on the tablet changes |
 | **Install triple-tap** (Interface, **Extras**) | Installs [rmTripletap](https://github.com/MaymiPR/rmTripletap) 1.0.0: pressing the power button three times starts xovi again, so the mods come back. Its pinned build (below) is sent to the tablet, and its own `install` copies itself to `/home/root/xovi-tripletap/xovi-tripletap`, writes `/etc/systemd/system/xovi-tripletap.service` and the link that enables it, and starts the service; on a tablet with the shell [xovi-tripletap](https://github.com/rmitchellscott/xovi-tripletap) its service takes the shell one's place. After a software update took its service, **Update** runs its own `repair` instead. It never stops the interface, so nothing restarts. The tablet's page shows its version once installed |
@@ -313,7 +313,7 @@ the tablet**; a page whose user has no linked tablet says to link one in **Setti
 
 | Action | What it does |
 |---|---|
-| **rmObsidian patches** (Obsidian, its status block) | Writes [rmObsidian](https://github.com/MaymiPR/rmObsidian)'s menu entry at its pinned commit into `/home/root/xovi/exthome/qt-resource-rebuilder/rmobsidian-3.29.qmd`, and its `config.qml` (this server's address and a new token) into `/home/root/.config/rmobsidian/`, removes the two icons its older version used there, then restarts the interface through xovi's start. It needs this server's Home cloud patch, whose **Archive to server** it leaves to it: without it the action asks for **Install patches** first |
+| **rmObsidian patches** (Obsidian, its status block) | Writes [rmObsidian](https://github.com/MaymiPR/rmObsidian)'s menu entry at its pinned commit into `/home/root/xovi/exthome/qt-resource-rebuilder/rmobsidian-3.29.qmd`, and its `config.qml` (this server's address and a new token) into `/home/root/.config/rmobsidian/`, removes the two icons its older version used there, then restarts the interface through xovi's start. It needs this server's rmfakecloud-rs patch, whose **Archive to server** it leaves to it: without it the action asks for **Install patches** first |
 | **rmPaprika app** (Paprika, **The app on the reMarkable**) | Writes [rmPaprika](https://github.com/MaymiPR/rmPaprika)'s sidebar entry when its release has one, its app from its pinned release into `/home/root/xovi/exthome/appload/rmpaprika/` where AppLoad is installed, and its `config.qml` with a new token into `/home/root/.config/rmpaprika/`, then restarts the interface through xovi's start. From software 3.29.1 on, where the sidebar entry opens the app, the AppLoad copy is not written, and one already there is moved into `/home/root/.homecloud/backup/appload-rmpaprika/` (dispatcher 58), so the tablet shows the app once |
 
 Their files are downloaded when they are installed, from the owner's own repositories at the pins in
@@ -321,7 +321,7 @@ Their files are downloaded when they are installed, from the owner's own reposit
 only at its one place under `/home/root/`. The new token works once the tablet has its `config.qml`, and the one
 before stops working then.
 
-Every read also checks each client's `config.qml` (the Home cloud page's, the **rmObsidian patches**' and the **rmPaprika
+Every read also checks each client's `config.qml` (the rmfakecloud-rs panel's, the **rmObsidian patches**' and the **rmPaprika
 app**'s): the tablet says the address in it and the sha256 of its token, never the token, and the server compares them
 with the token it keeps. The row then says **Connected** in green, or **Token refused** (or **Old address**) in red
 with **Repair**. **Repair** writes that `config.qml` again with a new token, restarts the interface so the client
@@ -401,7 +401,7 @@ installed and new version, then runs one action per piece with `?later=true`, wh
 restarting the interface, and the last one without it, which restarts it once. A piece that is not installed is never
 installed by it. Triple-tap never restarts the interface, so it goes first.
 
-The patches stay under **Link to this server**: **Reinstall patches** reapplies the Home cloud patches only, the Home cloud page and
+The patches stay under **Link to this server**: **Reinstall patches** reapplies the rmfakecloud-rs patches only, the rmfakecloud-rs panel and
 pairing, with the page's `config.qml` and a new token. It never installs, repairs or updates an optional piece; the
 cloud proxy (hosts, service, certificate) is its own **Reconnect**.
 
@@ -536,7 +536,7 @@ without a pinned archive. Vellum's is shown as changed: an install puts the link
 `GET /ui/api/tablets/<device>/readiness` says whether now is a good time for changes on one of the caller's tablets,
 in one plain sentence (`reason`), with what it is made of:
 
-- `busy`: a backup, a put back, a software install or another action that holds the tablet now, from the server's
+- `busy`: a backup, a restore, a software install or another action that holds the tablet now, from the server's
   own state. A read of the tablet is not counted: it ends within seconds.
 - `reachable`: one quiet read over the link, kept for 20 seconds, beside whatever holds the tablet and within 30
   seconds. It runs `status` and, from dispatcher 75, `facts`: one line with the tablet's own battery and whether it
@@ -581,7 +581,7 @@ time:
   `used` that `backup-size` said plus 64 MiB, never more than the tablet's storage (`used` and `free` together) plus
   64 MiB, nor 64 GB; a tablet that says neither gets no backup. It starts only with room on the server's disk for
   what the tablet said and `RM_DISK_FLOOR_MB` left free, and stops once the disk is down to that floor. It is kept
-  only once it reads back whole, a check that writes no second copy. A put back starts only with room for the stream
+  only once it reads back whole, a check that writes no second copy. A restore starts only with room for the stream
   it sends and the floor. From dispatcher 40 the tablet sends its settings without their `[wifinetworks]` section, as
   `.homecloud/send/xochitl.conf`, so the Wi-Fi passwords stay on the tablet. The rest of `[General]` comes with it,
   so a backup holds the tablet's cloud token (`devicetoken` and `usertoken`) and its developer password
@@ -590,12 +590,12 @@ time:
   like the link's key. **Download** gives a copy once confirmed: the confirmation says it holds the tablet's cloud
   token and its developer password, and the server sends it only with `?confirmed=token`.
 - A backup is the account's that made or loaded it: the server writes the account's key and the host key of the
-  tablet linked then beside it, in `<time>Z.tar.owner`, and lists, downloads, puts back and deletes it only for that
+  tablet linked then beside it, in `<time>Z.tar.owner`, and lists, downloads, restores and deletes it only for that
   account, whatever tablet is linked under the id. The key is the account's own, kept in the server's database: a
-  renamed account keeps it, and a new account under a name used before gets another. A backup or put back running
+  renamed account keeps it, and a new account under a name used before gets another. A backup or restore running
   on the tablet, its state and its error, are shown to that account alone, which alone cancels it. A backup whose
   host key is not the one pinned now (the tablet was reset or replaced) is listed with a note, downloads as usual,
-  and **Put back** asks a second time, naming that.
+  and **Restore** waits for a tick that names it.
 - Backups no account owns are on disk and no page shows them. When the server starts, a record that holds an
   account's name gets that account's key only when the account of that name today (after any rename) was made
   before the record; a record whose account is gone, or was made again since, waits. On a server with one account
@@ -607,7 +607,7 @@ time:
   it (413); each stops when the server's disk falls below `RM_DISK_FLOOR_MB` free (507). A transfer file goes however
   its request ends, a closed page or a reset stream included, and the server removes at start the work files a stop
   left: `.transfer-*` in a tablet's folder, and `.part`, `.check` and `.restore` beside its backups.
-- **Put back** asks first, saying that documents changed since the backup go back to how they were then. It runs
+- **Restore** asks first, saying that documents changed since the backup go back to that day. It runs
   `restore SIZE SHA256` (dispatcher 31) with a tar the server makes from the backup: only its folders and files
   under the documents folder, and its settings as a copy for **Settings**
   (`.homecloud/backup/xochitl.conf.<time>Z.0`), never over the tablet's own. A backup with an entry of any other
@@ -622,19 +622,26 @@ time:
   - A journal, `.homecloud/swap.journal`, notes each step before it is taken (dispatcher 37). From dispatcher 42 a
     swap cut off is finished before the interface starts again: a run that is killed finishes it on its way out,
     and after a battery gone flat the first action that takes the lock finishes it before it runs. `replaced-list`
-    says `swap pending` meanwhile, and the Backups row says so with **Finish it**, which runs `swap-finish`.
+    says `swap pending` meanwhile, and **Backups** says **Restore did not finish** with **Finish restore**, which runs
+    `swap-finish`.
   - It starts the interface again.
 
   It does not run while the interface fails by itself, nor on software the link was not tested on, nor through an
   older dispatcher.
 
-  Each put back keeps what it replaced in a folder of its own for 30 days. **Backups** lists these folders under
-  **Before restore** (`replaced-list`), beside its own backups under **Tablet backup**, and **Take back** swaps one in the same way (`replaced-restore NAME`). It keeps the documents
-  it replaces in a new folder, so taking back can be taken back too.
+  Each restore keeps what it replaced in a folder of its own for 30 days. **Backups** lists these folders under
+  **Before restore** (`replaced-list`), beside its own backups under **Tablet backup**, and **Undo restore** swaps
+  one in the same way (`replaced-restore NAME`). It keeps the documents it replaces in a new folder, so an undo can
+  be undone too.
+- **Delete** removes a backup from this server, which can not be undone, so it waits for a tick.
+
+The page says **Restore** for all of it. The code keeps its older names, as stored data and the api carry them: the
+timeline's event kind `putBack`, the job kind `restore`, the routes `/backups/NAME/restore` and `/replaced`, and the
+dispatcher's `restore`, `replaced-restore` and `swap-finish`.
 
 A backup or a restore runs on its own, holding the tablet until it ends, and the row shows how far it is.
 
-**Put back** has not yet run on a real tablet, only on a stand-in.
+**Restore** has not yet run on a real tablet, only on a stand-in.
 
 ## Over Tailscale
 
@@ -868,7 +875,7 @@ mod or a software version, what it is about. The server records an event as it d
   refusal before the tablet is reached, or while another action holds it, is no event.
 - each Vellum install, removal or update of a mod, by name; one held back by the start guard is no event until it
   runs.
-- a backup or a put back, once it ends; a restart into the other slot; Link, Unlink and Forget this tablet.
+- a backup or a restore, once it ends; a restart into the other slot; Link, Unlink and Forget this tablet.
 - a read that finds another software version than the last read did.
 - a sync by the account the link belongs to (the one that paired the tablet through it): the documents the tablet's
   new root has that the root before did not, counted into one event while the syncs are less than 30 minutes apart.
@@ -889,7 +896,7 @@ keeps the timeline, with the unlink in it, as the tablet's record; forgetting th
 makes, and answers what it found wrong. That read changes things on the tablet, as every Check link does: the
 masks a killed run left behind are cleared, and the guard's marker in `/run` is removed. Once after a link replaced
 another, it also takes the replaced links' key lines out of `authorized_keys`; that step takes the tablet's lock, so
-it first finishes a trial or a put back a cut off run left open, as any action under the lock does. On the server it keeps the
+it first finishes a trial or a restore a cut off run left open, as any action under the lock does. On the server it keeps the
 link record as Check link does (the version, the pieces, whether the software changed). It answers each problem
 with an id, a title, its cause in plain words and the one existing action that fixes it (`fix: { action, label }`, with `args` for
 `repair-config`), or `fix: null` where the owner fixes it elsewhere. An empty list means all is well. It never runs

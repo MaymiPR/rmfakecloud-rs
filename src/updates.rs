@@ -1,9 +1,9 @@
-//! The server's own update check: whether a newer release, or for the `latest` image a newer commit on main, is
-//! published. It reads two public pages of the repository anonymously: where the latest release redirects to, and the
-//! branch heads git's own protocol lists (not GitHub's API, which limits anonymous callers). It sends no account,
-//! device or installation data, only a generic user agent, and never downloads or runs anything: the owner updates the
-//! host. It runs about once a day while the switch under Users and server is on, and when the owner asks; an answer is
-//! kept, and a failed check is silent apart from its time.
+//! The server's own update check: whether a newer release is published. Every image compares against releases only,
+//! an `edge` image (built from main) included: main's commits are never offered as updates. It reads one public page
+//! of the repository anonymously, where the latest release redirects to (not GitHub's API, which limits anonymous
+//! callers). It sends no account, device or installation data, only a generic user agent, and never downloads or runs
+//! anything: the owner updates the host. It runs about once a day while the switch under Users and server is on, and
+//! when the owner asks; an answer is kept, and a failed check is silent apart from its time.
 
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
@@ -12,13 +12,13 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
+use crate::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::api::{Admin, S};
 
 const RELEASES: &str = "https://github.com/MaymiPR/rmfakecloud-rs/releases/latest";
-const REFS: &str = "https://github.com/MaymiPR/rmfakecloud-rs.git/info/refs?service=git-upload-pack";
 /// The same for every installation: no version, no address.
 const AGENT: &str = "rmfakecloud-rs";
 const DAY: u64 = 24 * 60 * 60;
@@ -40,16 +40,15 @@ struct Saved {
     checked_at: u64,
     #[serde(default)]
     tried_at: u64,
-    /// The latest release's tag, and main's head, at the last answer.
+    /// The latest release's tag at the last answer. A file written before carries main's head as well, which is
+    /// no longer read.
     #[serde(default)]
     release: String,
-    #[serde(default)]
-    main: String,
 }
 
 impl Default for Saved {
     fn default() -> Saved {
-        Saved { auto: true, checked_at: 0, tried_at: 0, release: String::new(), main: String::new() }
+        Saved { auto: true, checked_at: 0, tried_at: 0, release: String::new() }
     }
 }
 
@@ -61,15 +60,15 @@ fn file() -> Option<PathBuf> {
 }
 
 fn load() -> Saved {
-    let mut held = SAVED.lock().unwrap();
+    let mut held = SAVED.lock();
     if held.is_none() {
-        *held = Some(file().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+        *held = Some(file().map(|f| crate::kept::load_or_default(&f)).unwrap_or_default());
     }
     held.clone().unwrap_or_default()
 }
 
 fn store(s: &Saved) {
-    *SAVED.lock().unwrap() = Some(s.clone());
+    *SAVED.lock() = Some(s.clone());
     if let Some(f) = file() {
         if let Err(e) = serde_json::to_vec_pretty(s).map_err(std::io::Error::other).and_then(|b| std::fs::write(&f, b)) {
             tracing::warn!("update check: {} was not written: {e}", f.display());
@@ -88,24 +87,6 @@ fn tag_of(location: &str) -> Option<String> {
     Some(tag.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')).collect()).filter(|t: &String| !t.is_empty())
 }
 
-/// main's head in git's list of references (its pkt-lines), whatever the length of its object ids.
-fn main_of(refs: &str) -> Option<String> {
-    refs.split('\n').find_map(|line| {
-        let line = line.split('\0').next()?;
-        let (id, name) = line.trim_end().rsplit_once(' ')?;
-        if name != "refs/heads/main" {
-            return None;
-        }
-        // a pkt-line starts with its length in four hex digits, after a flush ("0000") when it is the first
-        let id = match id.len() {
-            n if n > 64 => &id[n - 64..],
-            n if n > 40 && n < 64 => &id[n - 40..],
-            _ => id,
-        };
-        id.chars().all(|c| c.is_ascii_hexdigit()).then(|| id.to_ascii_lowercase())
-    })
-}
-
 /// The numbers of a version or of a release's tag, and whether it is a pre-release ("1.2.3-rc.1"): a pre-release
 /// comes before its release, and a leading v counts for nothing.
 fn version_key(v: &str) -> (Vec<u64>, bool) {
@@ -118,19 +99,13 @@ fn newer(published: &str, running: &str) -> bool {
     !published.is_empty() && version_key(published) > version_key(running)
 }
 
-/// The update to show, if any: a newer release, or for an image of the `latest` channel a newer commit on main.
-fn available(s: &Saved, version: &str, channel: &str, revision: &str) -> Option<String> {
-    if newer(&s.release, version) {
-        // shown as the running version is: the number without the tag's v
-        return Some(s.release.trim_start_matches('v').to_string());
-    }
-    if channel == "latest" && !revision.is_empty() && s.main.len() >= revision.len() && !s.main.starts_with(&revision.to_ascii_lowercase()) {
-        return Some(format!("latest, {}", &s.main[..7]));
-    }
-    None
+/// The update to show, if any: a release newer than the running version, shown as the running version is (the number
+/// without the tag's v).
+fn available(s: &Saved, version: &str) -> Option<String> {
+    newer(&s.release, version).then(|| s.release.trim_start_matches('v').to_string())
 }
 
-async fn ask() -> Result<(String, String), String> {
+async fn ask() -> Result<String, String> {
     let http = reqwest::Client::builder()
         .user_agent(AGENT)
         .redirect(reqwest::redirect::Policy::none())
@@ -139,11 +114,9 @@ async fn ask() -> Result<(String, String), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let r = http.get(RELEASES).send().await.map_err(|e| e.to_string())?;
-    let release = r.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()).and_then(tag_of).unwrap_or_default();
-    let r = http.get(REFS).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?;
-    let body = r.text().await.map_err(|e| e.to_string())?;
-    let main = main_of(&body).ok_or("main is not in the list of references")?;
-    Ok((release, main))
+    // a repository without a release redirects to its list of releases; an error is a failed check, not "nothing newer"
+    r.error_for_status_ref().map_err(|e| e.to_string())?;
+    Ok(r.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()).and_then(tag_of).unwrap_or_default())
 }
 
 /// Checks now, unless a check ran a moment ago; keeps the answer. A failure keeps only its time.
@@ -155,9 +128,8 @@ async fn check() -> Saved {
     s.tried_at = now();
     store(&s);
     match ask().await {
-        Ok((release, main)) => {
+        Ok(release) => {
             s.release = release;
-            s.main = main;
             s.checked_at = now();
         }
         Err(e) => tracing::debug!("update check: {e}"),
@@ -174,7 +146,7 @@ pub fn start(data_dir: PathBuf) {
         loop {
             let s = load();
             if s.auto && now().saturating_sub(s.tried_at) >= DAY {
-                check().await;
+                crate::supervise::pass("update check", check()).await;
             }
             tokio::time::sleep(Duration::from_secs(60 * 60)).await;
         }
@@ -183,17 +155,15 @@ pub fn start(data_dir: PathBuf) {
 
 /// The version a check found that is newer than this one, from the last check kept on disk: nothing is asked here.
 pub fn available_now() -> Option<String> {
-    available(&load(), env!("CARGO_PKG_VERSION"), crate::api::CHANNEL.unwrap_or(""), crate::api::REVISION.unwrap_or(""))
+    available(&load(), env!("CARGO_PKG_VERSION"))
 }
 
 fn view(s: &Saved) -> serde_json::Value {
-    let revision = crate::api::REVISION.unwrap_or("");
-    let channel = crate::api::CHANNEL.unwrap_or("");
     json!({
         "auto": s.auto,
         "checkedAt": (s.checked_at > 0).then_some(s.checked_at),
         "running": env!("CARGO_PKG_VERSION"),
-        "available": available(s, env!("CARGO_PKG_VERSION"), channel, revision),
+        "available": available(s, env!("CARGO_PKG_VERSION")),
         "commands": COMMANDS,
     })
 }
@@ -237,38 +207,29 @@ mod tests {
     }
 
     #[test]
-    fn mains_head_is_read_from_gits_list_of_references() {
-        let id = "0123456789abcdef0123456789abcdef01234567";
-        let other = "f".repeat(40);
-        let refs = format!("001e# service=git-upload-pack\n0000015b{other} HEAD\0multi_ack thin-pack symref=HEAD:refs/heads/main\n003f{id} refs/heads/main\n003f{other} refs/heads/master\n0000");
-        assert_eq!(main_of(&refs).as_deref(), Some(id));
-        assert_eq!(main_of("0000"), None);
-        assert_eq!(main_of("003fnot-an-id-at-all-but-of-forty-characters refs/heads/main\n"), None);
-        assert_eq!(main_of(&format!("0000003f{id} refs/heads/main\n")).as_deref(), Some(id), "the first after a flush");
+    fn an_update_is_a_newer_release() {
+        let s = |release: &str| Saved { release: release.into(), ..Saved::default() };
+        assert_eq!(available(&s("1.4.0"), "1.3.2"), Some("1.4.0".into()));
+        assert_eq!(available(&s("1.3.2"), "1.3.2"), None);
+        assert_eq!(available(&s("1.3.10"), "1.3.9"), Some("1.3.10".into()), "numbers, not text");
+        assert_eq!(available(&s("1.4.0"), "1.4.0-rc.1"), Some("1.4.0".into()), "a release after its candidate");
+        assert_eq!(available(&s("1.4.0-rc.1"), "1.4.0"), None);
+        assert_eq!(available(&s(""), "1.3.2"), None, "nothing known");
+        // a tag with a leading v and one without compare alike, and the update is named by its number
+        assert_eq!(available(&s("v1.2.0"), "1.1.0"), Some("1.2.0".into()));
+        assert_eq!(available(&s("v1.2.0"), "1.2.0"), None);
+        assert_eq!(available(&s("v1.10.0"), "1.9.3"), Some("1.10.0".into()));
+        assert_eq!(available(&s("v1.2.0-rc.1"), "1.2.0"), None);
+        assert_eq!(available(&s("v1.2.0"), "1.2.0-rc.1"), Some("1.2.0".into()));
+        assert_eq!(available(&s("1.1.0"), "1.2.0"), None, "an older tag without the v is still older");
+        assert_eq!(available(&s("1.1.0"), "1.0.0"), Some("1.1.0".into()));
     }
 
     #[test]
-    fn an_update_is_a_newer_release_or_for_latest_a_newer_commit() {
-        let s = |release: &str, main: &str| Saved { release: release.into(), main: main.into(), ..Saved::default() };
-        assert_eq!(available(&s("1.4.0", ""), "1.3.2", "", ""), Some("1.4.0".into()));
-        assert_eq!(available(&s("1.3.2", ""), "1.3.2", "", ""), None);
-        assert_eq!(available(&s("1.3.10", ""), "1.3.9", "", ""), Some("1.3.10".into()), "numbers, not text");
-        assert_eq!(available(&s("1.4.0", ""), "1.4.0-rc.1", "", ""), Some("1.4.0".into()), "a release after its candidate");
-        assert_eq!(available(&s("1.4.0-rc.1", ""), "1.4.0", "", ""), None);
-        assert_eq!(available(&s("", ""), "1.3.2", "", ""), None, "nothing known");
-        // a tag with a leading v and one without compare alike, and the update is named by its number
-        assert_eq!(available(&s("v1.2.0", ""), "1.1.0", "", ""), Some("1.2.0".into()));
-        assert_eq!(available(&s("v1.2.0", ""), "1.2.0", "", ""), None);
-        assert_eq!(available(&s("v1.10.0", ""), "1.9.3", "", ""), Some("1.10.0".into()));
-        assert_eq!(available(&s("v1.2.0-rc.1", ""), "1.2.0", "", ""), None);
-        assert_eq!(available(&s("v1.2.0", ""), "1.2.0-rc.1", "", ""), Some("1.2.0".into()));
-        assert_eq!(available(&s("1.1.0", ""), "1.2.0", "", ""), None, "an older tag without the v is still older");
-        assert_eq!(available(&s("1.1.0", ""), "1.0.0", "", ""), Some("1.1.0".into()));
-        let head = "abcdef0123456789abcdef0123456789abcdef01";
-        assert_eq!(available(&s("1.3.2", head), "1.3.2", "latest", "abcdef0"), None, "the latest image of main's head");
-        assert_eq!(available(&s("1.3.2", head), "1.3.2", "latest", "1234567"), Some("latest, abcdef0".into()));
-        assert_eq!(available(&s("1.3.2", head), "1.3.2", "", "1234567"), None, "a release image follows releases only");
-        assert_eq!(available(&s("1.3.2", head), "1.3.2", "latest", ""), None, "a build that does not say its commit");
+    fn a_file_that_kept_mains_head_still_loads() {
+        let old: Saved = serde_json::from_str(r#"{"auto": true, "checkedAt": 5, "release": "v1.2.0", "main": "abcdef0123456789abcdef0123456789abcdef01"}"#).unwrap();
+        assert_eq!(old.release, "v1.2.0");
+        assert_eq!(available(&old, "1.2.0"), None, "main's head is not an update for an edge image");
     }
 
     #[test]
