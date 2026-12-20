@@ -95,7 +95,7 @@ pub fn preload(data: &[u8]) {
 }
 
 /// What the tablet's `tailscale-setup state` line says: never what was asked.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Status {
     /// The version of the link's own Tailscale; empty when it is not installed.
     pub version: String,
@@ -104,12 +104,17 @@ pub struct Status {
     /// Its boot unit's file is in /etc/systemd/system, so it starts at each boot by itself.
     pub boot: bool,
     /// How the last install, repair or removal ended: running, unbooted (it runs, but its boot unit could not be
-    /// written), restored (the new daemon did not hold and what ran
-    /// before runs again), down, uninstalled, or empty.
+    /// written), restored (the new daemon did not hold and what ran before runs again), down, uninstalled, cut (it ran
+    /// past its time limit and was stopped, its mounts put back), or empty.
     pub last: String,
     /// What writing or removing its boot unit did not put back as it was: `etc` (/etc without its overlay) and
-    /// `root` (the system partition still writable), joined by commas; empty when both are as they were.
+    /// `root` (the system partition still writable), joined by commas, from a setup that ended or one that was cut
+    /// off and not put back; empty when both are as they were.
     pub left: String,
+    /// The system partition as it is mounted now: `ro`, `rw`, or empty from a tablet that does not say.
+    pub root: String,
+    /// /etc as it is mounted now: `overlay`, `plain`, or empty from a tablet that does not say.
+    pub etc: String,
 }
 
 impl Status {
@@ -118,7 +123,7 @@ impl Status {
         let rest = line.strip_prefix("homecloud-link tailscale-setup state ")?;
         let word = |k: &str| rest.split_whitespace().find_map(|w| w.strip_prefix(&format!("{k}="))).unwrap_or("").to_string();
         let version = word("version");
-        Some(Status { version: if version == "none" { String::new() } else { version }, running: word("active") == "active", boot: word("boot") == "yes", last: word("last"), left: word("left") })
+        Some(Status { version: if version == "none" { String::new() } else { version }, running: word("active") == "active", boot: word("boot") == "yes", last: word("last"), left: word("left"), root: word("root"), etc: word("etc") })
     }
 }
 
@@ -138,11 +143,13 @@ mod tests {
     #[test]
     fn its_state_line_is_read_as_it_says() {
         let s = Status::parse("homecloud-link tailscale-setup state version=1.104.5 active=active boot=yes last=running").unwrap();
-        assert_eq!(s, Status { version: "1.104.5".into(), running: true, boot: true, last: "running".into(), left: String::new() });
+        assert_eq!(s, Status { version: "1.104.5".into(), running: true, boot: true, last: "running".into(), ..Status::default() });
+        let mounts = Status::parse("homecloud-link tailscale-setup state root=rw etc=plain version=1.104.5 active=active boot=yes last=cut left=etc,root").unwrap();
+        assert_eq!((mounts.root.as_str(), mounts.etc.as_str(), mounts.last.as_str(), mounts.left.as_str()), ("rw", "plain", "cut", "etc,root"));
         let left = Status::parse("homecloud-link tailscale-setup state version=1.104.5 active=active boot=yes last=running left=etc,root").unwrap();
         assert_eq!(left.left, "etc,root");
         let none = Status::parse("homecloud-link tailscale-setup state version=none active=inactive boot=no last=").unwrap();
-        assert_eq!(none, Status { version: String::new(), running: false, boot: false, last: String::new(), left: String::new() });
+        assert_eq!(none, Status::default());
         assert!(Status::parse("homecloud-link something else").is_none());
     }
 }

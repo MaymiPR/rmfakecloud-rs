@@ -1013,7 +1013,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (79, "b56ff7b0e55c23ca48f1b22d40ee209eb932964beafa540bc4abd3d5c8763436");
+const DISPATCHER_PIN: (u32, &str) = (81, "890113b01507068895513752676d8fdf605fab55d20ff19c9a733b42f9e8ba27");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -5067,6 +5067,7 @@ impl VellumTablet {
                  show) case \"$3\" in NRestarts) cat \"{r}/restarts\" 2>/dev/null || echo 0 ;; ActiveEnterTimestampMonotonic) cat \"{r}/entered\" 2>/dev/null || echo 1 ;; *) echo 0 ;; esac ;;\n\
                  mask) : > \"{r}/masked\" ;;\n unmask) rm -f \"{r}/masked\" ;;\n\
                  is-active) case \"$2 $3\" in *homecloud-vellum*) [ -f \"{r}/vrunning\" ]; exit ;;\n\
+                   *homecloud-tailscale-setup*) [ -f \"{r}/setuprunning\" ]; exit ;;\n\
                    *homecloud-tailscaled*) if [ -f \"{r}/tsrunning\" ]; then [ \"$2\" = --quiet ] || echo active; exit 0; fi; [ \"$2\" = --quiet ] || echo inactive; exit 3 ;; esac\n\
                    if [ \"$2\" = --quiet ]; then [ ! -f \"{r}/down\" ]; exit; fi\n\
                    if [ -f \"{r}/down\" ]; then echo inactive; exit 3; fi; echo active ;;\n\
@@ -5092,6 +5093,7 @@ impl VellumTablet {
             "bin/systemd-run",
             &format!(
                 "echo \"systemd-run $*\" >> \"{r}/log\"\nunit=\nout=/dev/null\n\
+                 [ -f \"{r}/refusesprops\" ] && case \"$*\" in *RuntimeMaxSec=*) echo \"Unknown assignment: RuntimeMaxSec=300\" >&2; exit 1 ;; esac\n\
                  while [ $# -gt 0 ]; do case \"$1\" in --unit=*) unit=${{1#--unit=}}; shift ;; -p) case \"$2\" in StandardOutput=append:*) out=${{2#StandardOutput=append:}} ;; esac; shift 2 ;; --setenv=*) export \"${{1#--setenv=}}\"; shift ;; -*) shift ;; *) break ;; esac; done\n\
                  if [ \"$unit\" = homecloud-vellum-run ]; then\n\
                    [ -f \"{r}/hangs\" ] && [ \"$5\" = add ] && {{ echo \"ended at the limit\" >> \"{r}/log\"; exit 1; }}\n\
@@ -6233,7 +6235,7 @@ fn tailscale_goes_on_only_once_its_programs_run_and_keeps_its_state() {
     assert!(said.ends_with("/home/root/.homecloud/tailscale/new version=1.104.5"), "{said}");
     let (code, said, log) = t.run("tailscale-setup install");
     assert_eq!(code, Some(0), "{said}\n{log}");
-    assert_eq!(said.lines().last().unwrap(), "homecloud-link tailscale-setup state version=1.104.5 active=active boot=yes last=running left=");
+    assert_eq!(said.lines().last().unwrap(), "homecloud-link tailscale-setup state root=rw etc=plain version=1.104.5 active=active boot=yes last=running left=");
     assert!(log.contains("systemd-run --unit=homecloud-tailscale-setup") && log.contains("systemctl stop tailscaled.service"), "{log}");
     assert!(log.contains("systemd-run --unit=homecloud-tailscaled") && log.contains(&format!("tailscaled --state={r}/home/root/.local/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=41642 --tun userspace-networking")), "{log}");
     assert_eq!(t.read("home/root/.homecloud/tailscale/flags"), "PORT=41642\nFLAGS=\"--tun userspace-networking\"\n");
@@ -6381,6 +6383,48 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
         assert!(said.ends_with(&format!("active=active boot=yes last=running {word}")), "{said}");
         std::fs::remove_file(t.at(fails)).unwrap();
     }
+    // a setup cut off by its time limit after it changed the mounts: the state says the mounts as they are and what it
+    // left, while no setup runs; the next setup puts them back first, with the overlay's own options
+    std::fs::write(t.at("home/root/.homecloud/tailscale/changed"), "root\netc rw,relatime,lowerdir=/etc,upperdir=/var/volatile/etc,workdir=/var/volatile/.etc-work\n").unwrap();
+    std::fs::write(t.at("proc/mounts"), "/dev/root / ext4 rw,relatime 0 0\n").unwrap();
+    let _ = std::fs::remove_file(t.at("home/root/.homecloud/tailscale/left"));
+    std::fs::write(t.at("setuprunning"), "").unwrap();
+    let (_, said, _) = t.run("tailscale-setup state");
+    assert!(said.contains("state root=rw etc=plain ") && said.ends_with("left="), "a setup that still runs is not called cut off: {said}");
+    std::fs::remove_file(t.at("setuprunning")).unwrap();
+    let (code, said, _) = t.run("tailscale-setup state");
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("state root=rw etc=plain ") && said.ends_with("left=root,etc"), "{said}");
+    std::fs::write(t.at("log"), "").unwrap();
+    std::fs::remove_file(t.at("etc/systemd/system/homecloud-tailscaled.service")).unwrap();
+    let (_, said, log) = t.run("tailscale-setup repair");
+    let first = log.find("mount -t overlay overlay -o rw,relatime,lowerdir=/etc,upperdir=/var/volatile/etc,workdir=/var/volatile/.etc-work /etc").expect(&log);
+    assert!(log[first..].contains("mount -o remount,ro /") && !t.at("home/root/.homecloud/tailscale/changed").exists(), "{said}\n{log}");
+    // the setup runs with its time limit, and its put-back runs as it stops whatever stopped it; a cut one says so
+    assert!(log.contains("RuntimeMaxSec=300") && log.contains(&format!("ExecStopPost=/bin/sh {}/home/root/.homecloud/tailscale/putback", t.root)), "{log}");
+    let putback = t.at("home/root/.homecloud/tailscale/putback");
+    let start_hook = t.at("starts-tailscale.sh");
+    std::fs::write(&start_hook, format!("echo started >> \"{}/started\"\n", t.root)).unwrap();
+    let put_back = |result: &str| {
+        let r = std::process::Command::new("sh").arg(&putback).env("TS", t.at("home/root/.homecloud/tailscale")).env("WORK", t.at("var/volatile")).env("HOOK", &start_hook).env("SERVICE_RESULT", result).status().unwrap();
+        assert!(r.success());
+        t.read("home/root/.homecloud/tailscale/result").trim().to_string()
+    };
+    // a systemd that refuses the unit's limit: the setup never ran, nothing changed, and the tablet's words say so
+    std::fs::write(t.at("refusesprops"), "").unwrap();
+    let out = t.command("tailscale-setup repair").output().unwrap();
+    std::fs::remove_file(t.at("refusesprops")).unwrap();
+    let said = String::from_utf8_lossy(&out.stderr).to_string();
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(said.contains("did not start Tailscale's setup (Unknown assignment: RuntimeMaxSec=300); nothing changed"), "{said}");
+    // the result the repair before wrote, as the checks below expect it
+    std::fs::write(t.at("home/root/.homecloud/tailscale/result"), "running\n").unwrap();
+    // a run that wrote its own result keeps it, whatever ended its unit
+    assert_eq!((put_back("timeout"), t.at("started").exists()), ("running".to_string(), false));
+    // a run cut off before its result: said, and what is in place started again
+    std::fs::remove_file(t.at("home/root/.homecloud/tailscale/result")).unwrap();
+    assert_eq!(put_back("exit-code"), "", "only a time limit or a signal is a cut");
+    assert_eq!((put_back("timeout"), t.read("started")), ("cut".to_string(), "started\n".to_string()));
     std::fs::remove_dir_all(t.at("var/volatile")).unwrap();
     std::fs::write(t.at("proc/mounts"), "/dev/root / ext4 ro,relatime 0 0\n").unwrap();
     // a boot unit that cannot be written leaves the daemon that holds running, started by the hook, and says so
@@ -6394,7 +6438,7 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
 
 #[test]
 fn tailscale_that_did_not_hold_is_said_as_it_was() {
-    let now = |last: &str| super::tailscale::Status { version: "1.104.5".into(), running: true, boot: true, last: last.into(), left: String::new() };
+    let now = |last: &str| super::tailscale::Status { version: "1.104.5".into(), running: true, boot: true, last: last.into(), ..Default::default() };
     match super::tailscale_done("install", now("restored")) {
         Err(LinkError::Failed(m)) => assert!(m.contains("what ran before runs again, as it was"), "{m}"),
         other => panic!("{other:?}"),
