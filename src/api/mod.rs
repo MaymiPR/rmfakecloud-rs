@@ -133,7 +133,7 @@ impl App {
         };
         links.sweep_transfers();
         links.settle_backups(sole.as_deref(), |name, written| name_record_key(&st, &db, name, written));
-        let mods = crate::mods::Manager::new(&cfg.data_dir, crate::mods::Manager::link_runner(links.clone()));
+        let mods = crate::mods::Manager::new(&cfg.data_dir, crate::mods::Manager::link_runner(links.clone()))?;
         // a queued package action runs only while who asked is still an administrator and the tablet still theirs
         let gate: crate::mods::Gate = {
             let (st, db, links) = (st.clone(), db.clone(), links.clone());
@@ -153,7 +153,7 @@ impl App {
             Arc::new(move |device| links.info(device).map_or(0, |i| i.dispatcher))
         };
         mods.set_checks(crate::mods::Checks { gate, dispatcher });
-        let queue = crate::queue::Queue::kept_in(&cfg.data_dir, chrono::Utc::now());
+        let queue = crate::queue::Queue::kept_in(&cfg.data_dir, chrono::Utc::now())?;
         let app = Arc::new(App {
             cfg,
             st,
@@ -589,7 +589,11 @@ async fn version() -> Json<serde_json::Value> {
 }
 
 async fn health(State(app): State<S>) -> String {
-    format!("Working, {} clients", app.hub.client_count())
+    let unread = crate::kept::problems().len();
+    match unread {
+        0 => format!("Working, {} clients", app.hub.client_count()),
+        n => format!("Working, {} clients; {n} kept files could not be read (see Needs you)", app.hub.client_count()),
+    }
 }
 
 /// A request's path as the log shows it: a sync 1.0 storage path carries its token, which is left out.

@@ -63,7 +63,7 @@ fn file() -> Option<PathBuf> {
 fn load() -> Saved {
     let mut held = SAVED.lock().unwrap();
     if held.is_none() {
-        *held = Some(file().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+        *held = Some(file().map(|f| crate::kept::load_or_default(&f)).unwrap_or_default());
     }
     held.clone().unwrap_or_default()
 }

@@ -338,8 +338,10 @@ impl Work {
 
 impl Core {
     /// What was kept by the last run: the changes not sent yet and the pace Paprika asked for.
-    pub fn load(state_file: PathBuf) -> Core {
-        let state: State = std::fs::read(&state_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    /// A state file that cannot be read is refused, so that no empty state is written over the edits it holds; one
+    /// whose words do not parse is kept aside ([`crate::kept`]).
+    pub fn load(state_file: PathBuf) -> Result<Core, crate::kept::Unreadable> {
+        let state: State = crate::kept::load(&state_file)?.unwrap_or_default();
         let mut core = Core { state_file: Some(state_file), ..Default::default() };
         for (part, records) in [("grocery_lists", &state.pending_grocery_lists), ("groceries", &state.pending_groceries), ("pantry", &state.pending_pantry)] {
             let map = core.pending.entry(part).or_default();
@@ -362,7 +364,7 @@ impl Core {
         core.state = state;
         // what is on disk already need not be written again
         core.saved = core.state_file.as_ref().filter(|f| f.exists()).and_then(|_| serde_json::to_vec_pretty(&core.state).ok());
-        core
+        Ok(core)
     }
 
     /// The state to write, or None when it is what was written last.

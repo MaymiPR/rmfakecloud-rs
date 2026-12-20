@@ -191,8 +191,7 @@ impl Manager {
     }
 
     fn config(&self, uid: &str) -> Option<Config> {
-        let p = self.dir(uid).ok()?.join("config.json");
-        serde_json::from_slice(&std::fs::read(p).ok()?).ok()
+        crate::kept::load(&self.dir(uid).ok()?.join("config.json")).ok().flatten()
     }
 
     fn save_config(&self, uid: &str, c: &Config) -> anyhow::Result<()> {

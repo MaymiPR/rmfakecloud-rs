@@ -141,14 +141,21 @@ impl Drop for Held<'_> {
 }
 
 impl Manager {
-    pub fn new(data_dir: &std::path::Path, runner: Runner) -> Arc<Manager> {
-        Self::with_index(data_dir, runner, index::BASE, (index::KEY_NAME, index::KEY))
+    /// The package manager of the data folder; its settings that cannot be read stop the start (see [`crate::kept`]).
+    pub fn new(data_dir: &std::path::Path, runner: Runner) -> Result<Arc<Manager>, crate::kept::Unreadable> {
+        let settings = crate::kept::load(&data_dir.join("mods").join("settings.json"))?.unwrap_or_default();
+        Ok(Self::with_settings(data_dir, runner, index::BASE, (index::KEY_NAME, index::KEY), settings))
     }
 
     /// With another index and key: the tests' own.
+    #[cfg(test)]
     pub fn with_index(data_dir: &std::path::Path, runner: Runner, base: &str, key: (&str, &str)) -> Arc<Manager> {
+        let settings = crate::kept::load(&data_dir.join("mods").join("settings.json")).unwrap().unwrap_or_default();
+        Self::with_settings(data_dir, runner, base, key, settings)
+    }
+
+    fn with_settings(data_dir: &std::path::Path, runner: Runner, base: &str, key: (&str, &str), settings: Settings) -> Arc<Manager> {
         let dir = data_dir.join("mods");
-        let settings = std::fs::read(dir.join("settings.json")).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
         let previews = readme::Previews::new(dir.join("previews"));
         Arc::new(Manager { dir, base: base.to_string(), key: (key.0.to_string(), key.1.to_string()), runner, settings: Mutex::new(settings), index: Mutex::new(HashMap::new()), busy: Mutex::new(HashSet::new()), queued: Mutex::new(HashMap::new()), queue_results: Mutex::new(HashMap::new()), previews, gate: Mutex::new(None), dispatcher: Mutex::new(None) })
     }
@@ -170,9 +177,8 @@ impl Manager {
     fn change(&self, f: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
         let mut s = self.settings.lock().unwrap_or_else(|p| p.into_inner());
         f(&mut s);
-        let data = serde_json::to_vec_pretty(&*s).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        crate::storage::write_atomic(&self.dir.join("settings.json"), &data).map_err(|e| format!("cannot keep the settings: {e}"))?;
+        crate::kept::save(&self.dir.join("settings.json"), &*s).map_err(|e| format!("cannot keep the settings: {e}"))?;
         Ok(s.clone())
     }
 
@@ -186,7 +192,7 @@ impl Manager {
     }
 
     fn offers(&self) -> BTreeMap<String, bool> {
-        std::fs::read(self.dir.join("offers.json")).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
+        crate::kept::load_or_default(&self.dir.join("offers.json"))
     }
 
     /// Keeps the owner's answer to the triple-tap offer for a tablet.
@@ -272,16 +278,16 @@ impl Manager {
     /// What Vellum's metadata says of each package, as last read; before the first read with this server, the
     /// categories an older one kept, else nothing.
     pub fn metadata(&self) -> BTreeMap<String, index::Meta> {
-        if let Some(m) = std::fs::read(self.dir.join("metadata.json")).ok().and_then(|d| serde_json::from_slice(&d).ok()) {
+        if let Ok(Some(m)) = crate::kept::load(&self.dir.join("metadata.json")) {
             return m;
         }
-        let old: BTreeMap<String, Vec<String>> = std::fs::read(self.dir.join("categories.json")).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+        let old: BTreeMap<String, Vec<String>> = crate::kept::load_or_default(&self.dir.join("categories.json"));
         old.into_iter().map(|(name, categories)| (name, index::Meta { categories, ..Default::default() })).collect()
     }
 
     /// The downloads and frameworks, as last read from Vellum; empty before the first read.
     pub fn stats(&self) -> index::Stats {
-        std::fs::read(self.dir.join("stats.json")).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
+        crate::kept::load_or_default(&self.dir.join("stats.json"))
     }
 
     fn keep(&self, file: &str, value: &impl Serialize) {
@@ -315,7 +321,7 @@ impl Manager {
     }
 
     fn all_stars(&self) -> BTreeMap<String, Vec<String>> {
-        std::fs::read(self.dir.join("stars.json")).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
+        crate::kept::load_or_default(&self.dir.join("stars.json"))
     }
 
     /// Stars or unstars a package for an account; at most 500 stars an account.
@@ -374,8 +380,8 @@ impl Manager {
         if let Ok(dir) = std::fs::read_dir(self.dir.join("tablets")) {
             for e in dir.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
-                if let (Some(device), Ok(data)) = (name.strip_suffix(".json"), std::fs::read(e.path())) {
-                    if let Ok(s) = serde_json::from_slice(&data) {
+                if let Some(device) = name.strip_suffix(".json") {
+                    if let Ok(Some(s)) = crate::kept::load(&e.path()) {
                         out.insert(device.to_string(), s);
                     }
                 }
@@ -385,7 +391,7 @@ impl Manager {
     }
 
     pub fn tablet(&self, device: &str) -> Option<TabletState> {
-        serde_json::from_slice(&std::fs::read(self.tablet_file(device)).ok()?).ok()
+        crate::kept::load(&self.tablet_file(device)).ok().flatten()
     }
 
     fn keep_tablet(&self, device: &str, s: &TabletState) {
