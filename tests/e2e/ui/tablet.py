@@ -590,13 +590,14 @@ page.unroute("**/actions/install-patches*")
 # would put the Go proxy or the shell triple-tap over them
 original = dict(mine["pieces"])
 mine["pieces"].update({"proxy": {"state": "current", "installed": "1.0.0", "pinned": "1.0.0", "tool": "rmfakecloud-proxy-rs"},
-                       "tripletap": {"state": "current", "installed": "1.0.0", "pinned": "1.0.0", "tool": "xovi-tripletap-rs", "repair": True}})
+                       "tripletap": {"state": "current", "installed": "1.0.0", "pinned": "1.0.0", "tool": "xovi-tripletap-rs", "repair": True},
+                       "converter": {"state": "none", "installed": "", "pinned": "1.0"}})
 tab = folder("Tools")
 tools_text("By rmfakecloud-proxy-rs.")
 check(TOOLS_ROW("Cloud proxy").get_by_role("button").count() == 0 and "Version 1.0.0." in TOOLS_ROW("Cloud proxy").text_content() and TOOLS_ROW("Reconnect").get_by_role("button").count() == 0,
       "the Rust proxy shows its own version and no button that would replace it")
-check(TOOLS_ROW("rmTripletap").count() == 1 and TOOLS_ROW("rmTripletap").get_by_role("button").count() == 0 and TOOLS_ROW("rmConvert").count() == 1,
-      "rmTripletap and rmConvert are Server packages on Tools, the Rust rmTripletap with no button that would replace it")
+check(TOOLS_ROW("rmTripletap").count() == 1 and TOOLS_ROW("rmTripletap").get_by_role("button").count() == 0 and TOOLS_ROW("rmConverter").count() == 1,
+      "rmTripletap and rmConverter are Server packages on Tools, the Rust rmTripletap with no button that would replace it")
 mine["pieces"] = original
 # each extra's settings on the tablet, checked against the token the server keeps: Repair is on that extra's own row,
 # offered only when its token is refused
@@ -682,6 +683,13 @@ page.route(re.compile(r"/ui/api/mods$"), lambda r: r.fulfill(status=200, content
 page.reload()
 page.locator(".tablet-tabs a").nth(4).wait_for(timeout=15000)
 check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Mods", "Backups", "reMarkable OS", "Tools"], "once the Mods connection is added and xovi is on the tablet, its Mods tab is there")
+# with the Mods tab, Tools shows the Server packages and their states, and their buttons are in Mods
+mine["pieces"]["converter"] = {"state": "none", "installed": "", "pinned": "1.0"}
+tab = folder("Tools")
+tools_text("Install, update and remove")
+check(TOOLS_ROW("rmConverter").count() == 1 and tbuttons("rmConverter") == [] and TOOLS_ROW("Install, update and remove").get_by_role("link", name="Open Mods").count() == 1,
+      "with the Mods tab, Tools shows the Server packages without their buttons, and opens Mods for them: %s" % tbuttons("rmConverter"))
+del mine["pieces"]["converter"]
 page.unroute(re.compile(r"/ui/api/mods$"))
 del mine["system"]
 # a row of the reMarkable OS tab by its title, as the kit draws it
@@ -2081,25 +2089,26 @@ page.get_by_role("button", name="Developer").click()
 page.get_by_role("option", name="Any developer").click()
 # this server's packages are a category of their own, the same rows as on Tools: with the Mods tab, their buttons are
 # here and Tools shows their states only
-had_pieces = dict(mine["pieces"])
+had_pieces = dict(mine.get("pieces") or {})
+mine["pieces"] = dict(had_pieces)
+page.route("**/ui/api/tablets", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"links": [mine]})))
 mine["pieces"].update({"tripletap": {"state": "current", "installed": "1.1.1", "pinned": "1.1.1"}, "converter": {"state": "none", "installed": "", "pinned": "1.0"},
-                       "tailscale": {"state": "changed", "installed": "Vellum's", "pinned": "1.104.5"}})
+                       "tailscale": {"state": "changed", "installed": "Vellum's", "pinned": "1.104.5"},
+                       "keepawake": {"state": "current", "installed": "0.1.0", "pinned": "0.1.0", "repair": True}})
 page.reload()
 page.wait_for_selector(".mods-row", timeout=15000)
 page.get_by_role("button", name=re.compile("^Server packages")).click()
 srv = lambda t: page.locator(".mods-list .k-row", has=page.locator(".t").filter(has_text=re.compile("^%s$" % re.escape(t))))
-srv("rmConvert").wait_for(timeout=15000)
+srv("rmConverter").wait_for(timeout=15000)
 sbuttons = lambda t: [b.strip() for b in srv(t).get_by_role("button").all_inner_texts()]
-check(sbuttons("rmConvert") == ["Install"] and sbuttons("rmTripletap") == [] and sbuttons("Tailscale") == ["Install"] and page.locator(".mods-row").count() == 0,
-      "Server packages in Mods are the Tools rows, with their buttons: %s %s %s" % (sbuttons("rmConvert"), sbuttons("rmTripletap"), sbuttons("Tailscale")))
-srv("rmConvert").get_by_role("button", name="Install").click()
+check(sbuttons("rmConverter") == ["Install"] and sbuttons("rmTripletap") == [] and sbuttons("Tailscale") == ["Install"] and page.locator(".mods-row").count() == 0,
+      "Server packages in Mods are the Tools rows, with their buttons: %s %s %s" % (sbuttons("rmConverter"), sbuttons("rmTripletap"), sbuttons("Tailscale")))
+check(sbuttons("rmKeepAwake") == ["Remove", "Repair"], "rmKeepAwake is a Server package too, with its Remove and its Repair: %s" % sbuttons("rmKeepAwake"))
+srv("rmConverter").get_by_role("button", name="Install").click()
 page.locator("dialog[open]").get_by_role("button", name="Install").click()
-page.locator(".k-result", has_text="rmConvert installed").wait_for(timeout=10000)
+page.locator(".k-result", has_text="rmConverter installed").wait_for(timeout=10000)
 check(link_ran[-1:] and link_ran[-1].startswith("install-converter"), "Install in Mods runs the package's own action once: %s" % link_ran)
-tab = folder("Tools")
-tools_text("Install, update and remove")
-check(tbuttons("rmConvert") == [] and tbuttons("Tailscale") == [] and TOOLS_ROW("Install, update and remove").get_by_role("link", name="Open Mods").count() == 1,
-      "with the Mods tab, Tools shows the Server packages without their buttons, and opens Mods for them")
+page.unroute("**/ui/api/tablets")
 mine["pieces"] = had_pieces
 page.goto(base + "/tablet/" + device + "/mods")
 page.wait_for_selector(".mods-row", timeout=15000)

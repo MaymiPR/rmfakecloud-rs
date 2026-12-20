@@ -1,7 +1,8 @@
-// The Server packages: the pieces this server puts on a tablet itself (rmTripletap, rmConvert, the rmObsidian patches,
-// the rmPaprika app, Tailscale), one row each with its state. They show on the tablet's Tools tab and, once the tablet
-// has its Mods tab, under Mods' Server packages filter too; their buttons are in one of the two: in Mods when the tablet
-// has its Mods tab, on Tools when it has not. The other shows the rows and their states only.
+// The Server packages: the pieces this server puts on a tablet itself (rmTripletap, rmConverter, rmKeepAwake, the
+// rmObsidian patches, the rmPaprika app, Tailscale), one row each with its state, from one list (OPTIONAL in
+// shared.jsx), so a package is added or moved by changing its entry. The rows show on the tablet's Tools tab and, once
+// the tablet has its Mods tab, under Mods' Server packages filter too; their buttons are in one of the two: in Mods
+// when the tablet has its Mods tab, on Tools when it has not. The other shows the rows and their states only.
 import { useEffect, useState } from "react";
 import apiService from "../../services/api.service";
 import { modsSetUp, tabletPath } from "../../routes";
@@ -70,7 +71,7 @@ export function Piece({ over, icon, title, piece, extra, name, busy, current, co
 const act = (device, action, replace, anyway, later) => apiService.runTabletAction(device, action, replace, anyway, later);
 
 // each package's icon: its project's own
-const ICONS = { tripletap: "tripletap", obsidian: "rmobsidian", paprika: "rmpaprika", converter: "rmfakecloud", tailscale: "link" };
+const ICONS = { keepawake: "sleep", tripletap: "tripletap", obsidian: "rmobsidian", paprika: "rmpaprika", converter: "rmfakecloud", tailscale: "link" };
 
 // Where the buttons are: Mods once the Mods connection is added on this server and the tablet has xovi or Vellum (its
 // Mods tab shows), else Tools.
@@ -85,12 +86,14 @@ export default function ServerPackages({ device, link, name, busy, onLinks, plac
     apiService.mods().then((m) => { if (live) setAdded(!!m.added); }).catch(() => {});
     return () => { live = false; };
   }, [place]);
-  const here = buttonsIn(link, added) === place;
+  // Mods shows only where its tab is, so its rows always have their buttons
+  const here = place === "mods" || buttonsIn(link, added) === "tools";
   const { configs, pieces, offered, updatable } = tabletView(link, {});
   const current = !!link.current && here;
   const sys = link.system || {};
   const then = (p) => p.finally(onLinks);
-  const installPiece = (p) => (replace, anyway) => then(act(device, p.action, replace, anyway).then(() => ({})));
+  // a package that needs repair runs its own repair action where it has one, else its install again
+  const installPiece = (p) => (replace, anyway) => then(act(device, pieces[p.field]?.repair && p.repairAs ? p.repairAs : p.action, replace, anyway).then(() => ({})));
   const repair = (client) => () => then(apiService.repairTabletConfig(device, client).then(() => ({})));
   // Update all: every installed package with an update, the app restarted once by the last (rmTripletap restarts it
   // itself, so it goes last)
@@ -119,7 +122,7 @@ export default function ServerPackages({ device, link, name, busy, onLinks, plac
             repair={current && p.client ? repair(p.client) : undefined} device={device} client={p.client} queueAs={p.action} removeAs={p.remove}
             over={p.field === "tailscale"}
             remove={current && p.remove && !(p.field === "tailscale" && piece?.state === "changed") ? () => then(act(device, p.remove).then(() => ({}))) : undefined}
-            run={current && !piece?.tool && !(untried && !link.anyway) ? installPiece(p) : undefined} />
+            run={current && !piece?.tool && piece?.state !== "unavailable" && !(untried && !link.anyway) ? installPiece(p) : undefined} />
         );
       })}
       {place === "tools" && !modsSetUp(link) && (
