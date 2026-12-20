@@ -4,7 +4,7 @@ import { confirm } from "../ui/Dialog";
 import { toast, reason } from "../ui/toast";
 import { useLiveReload } from "../ui/live";
 import { ago, fullDate, size } from "../ui/time";
-import { Empty, Group, Loading, Row } from "../ui/kit";
+import { Check, Empty, Group, Loading, Row } from "../ui/kit";
 import ActionBar from "./documents/ActionBar";
 
 // Archived documents live on the server only: they are off the tablet until restored. Each is a document's row, as in
@@ -68,7 +68,7 @@ export default function Archive() {
         <Group className="docs-list">
           {items.map((i) => (
             <Row key={i.id} className={`doc-row${picked.includes(i.id) ? " picked" : ""}`} keep thumb="paper"
-              lead={<input type="checkbox" aria-label={`Select ${i.name}`} checked={picked.includes(i.id)} onChange={() => toggle(i.id)} />} icon={i.type === "notebook" ? "notebook" : "doc"} title={i.name}
+              lead={<Check checked={picked.includes(i.id)} onChange={() => toggle(i.id)} label={`Select ${i.name}`} />} icon={i.type === "notebook" ? "notebook" : "doc"} title={i.name}
               sub={<><span title={fullDate(i.archivedAt)}>Archived {ago(i.archivedAt)}</span>{i.size ? ` · ${size(i.size)}` : ""}</>} />
           ))}
         </Group>

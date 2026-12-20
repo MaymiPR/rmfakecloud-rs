@@ -210,10 +210,25 @@ w = page.request.get(workers[0]) if workers else None
 check(w is not None and w.status == 200 and "javascript" in w.headers.get("content-type", ""),
       "the reader loads pdf.js's worker from a bundled file: %s" % workers[:1])
 shot("reader")
-check(page.locator(".reader-head .k-back").count() == 1 and page.locator(".reader-bar h1").inner_text() == "renamed in the browser",
-      "the reader has the way back above the document's name")
+check(page.locator(".reader-head .k-back").count() == 1 and page.locator(".reader-head h1").inner_text() == "renamed in the browser"
+      and page.locator(".reader-head").bounding_box()["height"] < 60 and not page.locator(".doc-tabs").is_visible(),
+      "the reader puts the way back, the name and its tools on one line, and the Documents tabs give way to it")
+tools = page.locator(".reader-head .docs-bar-acts > .btn, .reader-head .docs-bar-acts > .menu-wrap > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim())")
+check(tools == ["Download", "Rename", "Move", "Share", "Archive", "Trash"] and page.get_by_role("button", name="More actions").count() == 0,
+      "the reader shows every action in one toolbar beside Download: %s" % tools)
+fill = page.evaluate("""() => { const d = document.querySelector('.desk'), c = d.querySelector('canvas').getBoundingClientRect(), s = getComputedStyle(d);
+    const w = d.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), h = d.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+    return Math.max(c.width / w, c.height / h); }""")
+check(fill > 0.97, "the page fills the height or the width it has: %.2f" % fill)
+page.set_viewport_size({"width": 800, "height": 720})
+page.locator(".reader-head").get_by_role("button", name="More", exact=True).click()
+check(page.get_by_role("menuitem", name="Trash").count() == 1 and page.locator(".reader-head").get_by_role("button", name="Download").is_visible(),
+      "at half-screen the reader keeps Download and puts the rest in More")
+page.keyboard.press("Escape")
+page.set_viewport_size({"width": 1280, "height": 720})
 page.get_by_role("link", name="Back to the folder").click()
 page.wait_for_selector(".doc-row:has-text('renamed in the browser')", timeout=15000)
+check(page.locator(".doc-tabs").is_visible(), "the Documents tabs come back with the folder")
 
 # trash and back
 bar_action("renamed in the browser", "Trash")
@@ -224,10 +239,9 @@ check(True, "a deleted document waits in the trash")
 shot("trash")
 page.set_viewport_size({"width": 375, "height": 800})
 check("Deleted here or on the tablet" not in page.inner_text("main"), "the trash has no explaining line under its tab")
-page.locator(".docs-bar").get_by_role("button", name="More", exact=True).click()
-check(page.evaluate("document.documentElement.scrollWidth") <= 375 and page.get_by_role("menuitem", name="Empty trash").is_visible(),
-      "at 375 px the trash fits the width and Empty trash is in the bar's More")
-page.keyboard.press("Escape")
+trash_bar = page.locator(".docs-bar-acts > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim())")
+check(page.evaluate("document.documentElement.scrollWidth") <= 375 and trash_bar == ["Put back", "Delete forever"],
+      "at 375 px the trash fits the width, with Put back and Delete forever and no Empty trash: %s" % trash_bar)
 page.goto(base + "/documents")
 page.get_by_role("button", name="New folder").wait_for(timeout=15000)
 check(page.get_by_role("button", name="New folder").inner_text().strip() == "New folder" and page.evaluate("document.documentElement.scrollWidth") <= 375 and page.locator(".crumbs").count() == 0 and page.get_by_role("heading", name="My files").count() == 1,
@@ -270,6 +284,15 @@ check(page.locator(".doc-row [aria-haspopup=menu]").count() == 0 and "Drop files
       "a row has no menu of its own, and My files has no explaining line")
 bar_buttons = lambda: page.locator(".docs-bar-acts > .btn, .docs-bar-acts > .menu-wrap > .btn").evaluate_all(
     "bs => bs.map(b => b.innerText.trim() + (b.disabled ? ' (off)' : ''))")
+everything = bar.get_by_role("checkbox", name="Select all", exact=True)
+check(everything.bounding_box()["x"] < bar.get_by_role("button", name="New folder").bounding_box()["x"]
+      and abs(everything.bounding_box()["y"] - bar.get_by_role("button", name="New folder").bounding_box()["y"]) < 20,
+      "Select all comes first on the bar's top line, left of New folder")
+drawn = lambda: page.evaluate("""() => [...document.querySelectorAll('.docs-bar input[type=checkbox], .doc-row input[type=checkbox]')]
+    .map(c => { const s = getComputedStyle(c); return s.appearance + ' ' + s.borderTopColor + ' ' + s.backgroundColor; })""")
+light_ticks = drawn()
+check(len(light_ticks) > 2 and all(t.startswith("none") for t in light_ticks), "the tick boxes are the kit's own, not the browser's: %s" % light_ticks[:3])
+check(everything.evaluate("c => c.indeterminate"), "Select all shows a dash while only some are chosen")
 check(bar_buttons() == ["New folder", "Upload", "Download", "Rename", "Move", "Share", "Archive", "Trash"],
       "the bar holds New folder, Upload, Download, Rename, Move, Share, Archive and Trash, all live for one document: %s" % bar_buttons())
 row("Books").locator("input[type=checkbox]").check()
@@ -286,8 +309,14 @@ page.set_viewport_size({"width": 1280, "height": 720})
 page.emulate_media(color_scheme="dark")
 dark = page.evaluate("""() => { const [r, g, b] = getComputedStyle(document.querySelector('.docs-bar')).backgroundColor.match(/\\d+/g).map(Number);
     return r + g + b < 300; }""")
+dark_ticks = drawn()
 page.emulate_media(color_scheme="light")
 check(dark, "in the dark look the bar is dark too")
+check(all(t.startswith("none") for t in dark_ticks) and dark_ticks != light_ticks, "the tick boxes are drawn for the dark look too: %s" % dark_ticks[:3])
+row("Into-open").locator("input[type=checkbox]").focus()
+page.keyboard.press("Space")
+check(row("Into-open").locator("input[type=checkbox]").is_checked(), "a tick box is ticked from the keyboard")
+page.keyboard.press("Space")
 shot("selection")
 row("Into-open").locator("input[type=checkbox]").check()
 got = []
@@ -441,10 +470,13 @@ shelf = page.request.post(base + "/ui/api/folders", data={"name": "Old shelf", "
 page.request.post(base + "/ui/api/folders", data={"name": "Inner shelf", "parentId": shelf["ID"]})
 page.reload()
 page.wait_for_selector(".doc-row:has-text('Old shelf')", timeout=15000)
-page.get_by_role("button", name="Empty trash").click()
-page.locator("dialog").get_by_role("button", name="Empty trash").click()
+page.locator(".docs-bar").get_by_role("checkbox", name="Select all", exact=True).check()
+page.locator(".docs-bar").get_by_role("button", name="Delete forever").click()
+asked = page.locator("dialog").inner_text()
+check('"Old shelf"' in asked and '"Into-open"' in asked, "Delete forever names what goes: %r" % asked)
+page.locator("dialog").get_by_role("button", name="Delete forever").click()
 page.wait_for_selector("text=The trash is empty", timeout=15000)
-check(page.get_by_role("button", name="Empty trash").is_disabled(), "Empty trash deletes everything in it")
+check(page.get_by_role("button", name="Empty trash").count() == 0, "Select all and Delete forever empty the trash, which has no Empty trash")
 listing = json.dumps(page.request.get(base + "/ui/api/documents").json())
 check("Inner shelf" not in listing and "Old shelf" not in listing, "a folder in the trash goes with what is in it")
 
