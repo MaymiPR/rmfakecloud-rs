@@ -497,6 +497,32 @@ check("No restart. The tablet's app keeps running." in asked and "installs no mo
 page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
 page.unroute(re.compile(r"/ui/api/tablets$"))
 page.unroute(re.compile(r"/ui/api/devices$"))
+# what the server kept may be older than the tablet: the page reads each tablet as it opens, and again after an install
+late = lambda vellum: json.dumps({"links": [{"device": "t-late", "linked": True, "system": {"vellum": vellum, "xovi": "yes"}}]})
+read, installed = [], []
+page.route(re.compile(r"/ui/api/tablets$"), lambda r: r.fulfill(status=200, content_type="application/json", body=late("yes" if read else "no")))
+page.route(re.compile(r"/ui/api/devices$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps([{"id": "t-late", "named": True, "description": "Late tablet"}])))
+page.route(re.compile(r"/ui/api/tablets/t-late/check"), lambda r: (read.append(r.request.url), r.fulfill(status=200, content_type="application/json", body="{}")))
+page.reload()
+page.wait_for_selector("text=Vellum is on it", timeout=15000)
+check(any("quiet=true" in u for u in read) and srow("Late tablet").get_by_role("button", name="Install Vellum").count() == 0,
+      "a tablet whose Vellum came after the server's last check is read as the page opens and is not offered Vellum again")
+page.unroute(re.compile(r"/ui/api/tablets$"))
+page.unroute(re.compile(r"/ui/api/tablets/t-late/check"))
+page.route(re.compile(r"/ui/api/tablets$"), lambda r: r.fulfill(status=200, content_type="application/json", body=late("yes" if installed else "no")))
+page.route(re.compile(r"/ui/api/tablets/t-late/check"), lambda r: r.fulfill(status=200, content_type="application/json", body="{}"))
+page.route("**/actions/vellum-install*", lambda r: (installed.append(r.request.url), r.fulfill(status=200, content_type="application/json", body='{"code": 0}')))
+page.reload()
+page.wait_for_selector("text=Its mods run without Vellum", timeout=15000)
+srow("Late tablet").get_by_role("button", name="Install Vellum").click()
+page.locator("dialog[open]").get_by_role("button", name="Install Vellum").click()
+page.wait_for_selector("text=Vellum is on it", timeout=15000)
+check(len(installed) == 1 and srow("Late tablet").get_by_role("button", name="Install Vellum").count() == 0,
+      "after Install Vellum the row says Vellum is on it, with no second offer")
+page.keyboard.press("Escape")
+for u in (r"/ui/api/tablets$", r"/ui/api/devices$", r"/ui/api/tablets/t-late/check"):
+    page.unroute(re.compile(u))
+page.unroute("**/actions/vellum-install*")
 page.goto(base + "/mods")
 page.wait_for_url("**/tablet/*/mods", timeout=15000)
 page.wait_for_selector("text=Not linked yet", timeout=15000)
