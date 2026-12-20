@@ -3,7 +3,10 @@
 
 # the other ways to connect are tucked away: the Devices page asks for no code and shows no code or command
 codes = []
-page.on("request", lambda r: codes.append(r.url) if r.url.endswith("/newcode") else None)
+def note_newcode(r):
+    if r.url.endswith("/newcode"):
+        codes.append(r.url)
+page.on("request", note_newcode)
 page.goto(base + "/devices")
 page.get_by_role("link", name="Pair an app or a tablet with a code").wait_for(timeout=15000)
 page.wait_for_timeout(500)
@@ -14,6 +17,7 @@ check(codes == [] and page.locator("output").count() == 0 and page.locator(".way
 page.get_by_role("button", name="Pair with a code").click()
 page.wait_for_function("() => /^[a-z]{8}$/.test(document.querySelector('output')?.innerText || '')", timeout=15000)
 check(len(codes) == 1, "opening Pair with a code makes a code: %s" % codes)
+page.remove_listener("request", note_newcode)
 shown = page.inner_text("output")
 page.context.grant_permissions(["clipboard-read", "clipboard-write"])
 page.locator(".way.open").get_by_role("button", name="Copy").click()
