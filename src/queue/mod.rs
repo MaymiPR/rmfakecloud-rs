@@ -236,9 +236,11 @@ impl Queue {
     }
 
     /// The queue kept in `dir/queue.json`, read back as it was: what ran when the server stopped did not finish here.
-    pub fn kept_in(dir: &std::path::Path, now: DateTime<Utc>) -> Arc<Queue> {
+    /// A file that cannot be read stops the start rather than an empty queue being written over it; one whose words
+    /// do not parse is kept aside ([`crate::kept`]).
+    pub fn kept_in(dir: &std::path::Path, now: DateTime<Utc>) -> Result<Arc<Queue>, crate::kept::Unreadable> {
         let file = dir.join("queue.json");
-        let kept: Vec<Kept> = std::fs::read(&file).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+        let kept: Vec<Kept> = crate::kept::load(&file)?.unwrap_or_default();
         let mut entries: HashMap<String, Vec<Entry>> = HashMap::new();
         let mut next = 1;
         for k in kept {
@@ -253,7 +255,7 @@ impl Queue {
             next = next.max(e.id + 1);
             entries.entry(e.device.clone()).or_default().push(e);
         }
-        Arc::new(Queue { entries: Mutex::new(entries), next: AtomicU64::new(next), backend: Mutex::new(None), file: Some(file) })
+        Ok(Arc::new(Queue { entries: Mutex::new(entries), next: AtomicU64::new(next), backend: Mutex::new(None), file: Some(file) }))
     }
 
     /// Writes the entries aside and renames them over the kept ones.

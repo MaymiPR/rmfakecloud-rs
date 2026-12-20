@@ -59,6 +59,7 @@ fn list(app: &S, uid: &str, admin: bool) -> Vec<Value> {
         }));
     }
     if admin {
+        out.extend(kept_problems(&app.cfg.data_dir, crate::kept::problems()));
         if let Some(version) = crate::updates::available_now() {
             out.push(json!({
                 "id": "server:update", "who": "Server", "kind": "server", "title": format!("Version {version} is out"),
@@ -68,6 +69,28 @@ fn list(app: &S, uid: &str, admin: bool) -> Vec<Value> {
     }
     out.truncate(MOST);
     out
+}
+
+/// The server's own files that were not read as they are (see [`crate::kept`]), newest first, named from the data
+/// folder.
+fn kept_problems(data: &std::path::Path, problems: Vec<crate::kept::Problem>) -> Vec<Value> {
+    let short = |p: &str| std::path::Path::new(p).strip_prefix(data).map(|r| r.display().to_string()).unwrap_or_else(|_| p.to_string());
+    problems
+        .into_iter()
+        .filter(|p| std::path::Path::new(&p.file).starts_with(data))
+        .rev()
+        .map(|p| {
+            let file = short(&p.file);
+            let why = match &p.aside {
+                Some(aside) => format!("Kept as {} and started again empty ({}).", short(aside), p.error),
+                None => format!("Left as it is and not used: {}.", p.error),
+            };
+            json!({
+                "id": format!("server:kept:{file}"), "who": "Server", "kind": "server", "title": format!("{file} could not be read"),
+                "why": why, "at": p.at, "fix": {"href": "/settings/server", "label": "Look"},
+            })
+        })
+        .collect()
 }
 
 /// A note's name as the page shows it: its file name without the folders and the `.md`.
@@ -89,6 +112,21 @@ mod tests {
             app.st.update_user(&crate::user::User::new(id, "CHANGE_ME").unwrap()).unwrap();
         }
         (dir, app)
+    }
+
+    /// A kept file moved aside or refused shows as the server's, named from the data folder, newest first.
+    #[test]
+    fn a_kept_file_that_was_not_read_needs_the_administrator() {
+        let data = std::path::Path::new("/data");
+        let problems = vec![
+            crate::kept::Problem { file: "/data/queue.json".into(), aside: Some("/data/queue.json.broken-20261220T100000Z".into()), error: "EOF while parsing".into(), at: "2026-12-20T10:00:00Z".into() },
+            crate::kept::Problem { file: "/data/mods/settings.json".into(), aside: None, error: "Permission denied".into(), at: "2026-12-20T10:01:00Z".into() },
+        ];
+        let items = kept_problems(data, problems);
+        assert_eq!(items.len(), 2);
+        assert_eq!((items[0]["title"].as_str(), items[0]["kind"].as_str()), (Some("mods/settings.json could not be read"), Some("server")));
+        assert_eq!(items[0]["why"], "Left as it is and not used: Permission denied.");
+        assert_eq!(items[1]["why"], "Kept as queue.json.broken-20261220T100000Z and started again empty (EOF while parsing).");
     }
 
     /// With nothing waiting the list is empty; a passcode reset asked on a tablet is its owner's alone, with the

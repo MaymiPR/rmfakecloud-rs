@@ -4354,7 +4354,7 @@ async fn a_put_back_is_cancelled_while_it_is_sent() {
     }
     // another account with a client under the same id sees nothing of it, and does not cancel it
     assert!(links.backup_list(DEVICE, "other")["job"].is_null() && links.backup_list(DEVICE, "")["job"].is_null());
-    assert!(matches!(links.backup_cancel(DEVICE, "other"), Err(LinkError::Refused(ref e)) if e == "no backup or put back runs"));
+    assert!(matches!(links.backup_cancel(DEVICE, "other"), Err(LinkError::Refused(ref e)) if e == "no backup or restore runs"));
     assert_eq!(links.backup_list(DEVICE, ACCOUNT)["job"]["ended"], "", "still running");
     links.backup_cancel(DEVICE, ACCOUNT).unwrap();
     assert!(links.backup_list(DEVICE, "other")["job"].is_null(), "nor its error");
@@ -4475,8 +4475,13 @@ async fn the_tablet_page_s_own_actions_run_from_dispatcher_59() {
     assert_eq!((built["code"].as_i64(), built["output"].as_str(), built["mods"].as_bool()), (Some(0), Some("[qtrb] hashtab saved"), Some(true)));
     let debug = links.run(DEVICE, Action::XoviDebug, &none).await.unwrap();
     assert_eq!((debug["code"].as_i64(), debug["output"].as_str()), (Some(124), Some("xovi: loaded")), "the debug start's output, ended by its time limit");
+    // what the server kept of Vellum is read again after a Vellum action, not left until the next check
+    let mut kept = links.info(DEVICE).unwrap();
+    kept.system.insert("vellum".into(), "stale".into());
+    links.save(DEVICE, &kept).unwrap();
     let again = links.run(DEVICE, Action::VellumReenable, &none).await.unwrap();
     assert_eq!((again["code"].as_i64(), again["reenable"].as_str()), (Some(0), Some("ok")));
+    assert_eq!(links.info(DEVICE).unwrap().system.get("vellum").map(String::as_str), Some("no"), "the tablet's Vellum as it reads now");
     links.run(DEVICE, Action::VellumUninstall, &none).await.unwrap();
     links.run(DEVICE, Action::VellumUninstallAll, &none).await.unwrap();
     // the sleep screen: only a PNG of at most 8 MiB, sent with its sum; reset takes it away

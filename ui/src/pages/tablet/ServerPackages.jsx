@@ -15,9 +15,9 @@ import { CONFIG, rustTool, tabletView } from "./shared";
 const MOOD = { good: "ok", warn: "warn", bad: "bad", unknown: "none" };
 export const Mark = ({ tone, children }) => (children ? <Status mood={MOOD[tone] || "none"}>{children}</Status> : null);
 
-// what a restart of the tablet's app costs, said the same way everywhere
-export const restarts = (name, then = "") => `${name} restarts its app once${then}. About a minute.`;
-export const CALM = "No restart. The tablet's app keeps running.";
+// what a restart of reMarkable UI costs, said the same way everywhere
+export const restarts = (name, then = "") => `${name}'s reMarkable UI restarts once${then}. About a minute.`;
+export const CALM = "No restart. reMarkable UI keeps running.";
 
 // The link actions the server's queue runs (docs/usage/tablet-queue.md), as their press sends them
 const QUEUED = new Set(["restart", "install-tripletap", "install-obsidian", "install-paprika", "install-converter", "remove-converter",

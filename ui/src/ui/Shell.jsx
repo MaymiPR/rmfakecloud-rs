@@ -137,7 +137,7 @@ export default function Shell({ children }) {
   const admin = user && user.Roles && user.Roles[0] === "Admin";
   const server = useServer(admin);
   const signOut = async () => {
-    if (await confirm({ title: "Sign out of rmfakecloud?", action: "Sign out" })) logout(dispatch);
+    if (await confirm({ title: "Sign out of rmfakecloud-rs?", action: "Sign out" })) logout(dispatch);
   };
   const place = () => PLACES.map(([to, icon, label, on]) => (
     <NavLink key={to} to={to} isActive={() => on(path)} activeClassName="on" aria-current={on(path) ? "page" : undefined}>
@@ -148,7 +148,7 @@ export default function Shell({ children }) {
   return (
     <div className="shell">
       <aside className="rail">
-        <Link className="brand" to="/tablet"><Logo /><span className="brand-name">rmfakecloud</span></Link>
+        <Link className="brand" to="/tablet"><Logo /><span className="brand-name">rmfakecloud-rs</span></Link>
         <nav className="places" aria-label="Main">{place()}</nav>
         <div className="rail-foot"><ServerLine {...server} /></div>
       </aside>
@@ -156,7 +156,7 @@ export default function Shell({ children }) {
         <header className="top">
           {/* on a phone, where the rail is not shown: the logo and the server's dot */}
           <div className="top-start">
-            <Link className="brand" to="/tablet" aria-label="rmfakecloud"><Logo /></Link>
+            <Link className="brand" to="/tablet" aria-label="rmfakecloud-rs"><Logo /></Link>
             <ServerLine {...server} dotOnly />
           </div>
           <FindAnything admin={admin} />

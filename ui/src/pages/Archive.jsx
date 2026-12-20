@@ -4,7 +4,7 @@ import { toast, reason } from "../ui/toast";
 import { useLiveReload } from "../ui/live";
 import { ago, fullDate, size } from "../ui/time";
 import { Check, Empty, Group, Loading, Row } from "../ui/kit";
-import ActionBar from "./documents/ActionBar";
+import ActionBar, { ListFoot } from "./documents/ActionBar";
 
 // Archived documents live on the server only: they are off the tablet until restored. Each is a document's row, as in
 // My files (docs/design/screens-more.js, archive): its tick, its tile, its name, when it was archived and its size.
@@ -40,14 +40,14 @@ export default function Archive() {
     load();
   };
   const restore = () => each((i) => apiService.restoreDocument(i.id), "Restored", "Could not restore");
-  // into the trash, which the tablets show at their next sync; Put back there brings it to My files
+  // into the trash, which the tablets show at their next sync; Restore there brings it to My files
   const trash = () => each((i) => apiService.trashArchived(i.id), "Moved to trash:", "Could not move to the trash");
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   return (
     <div className="page docs-b">
       <h1 className="sr-only">Archive</h1>
-      <ActionBar count={chosen.length} total={(items || []).length} onClear={() => setPicked([])}
+      <ActionBar count={chosen.length} total={(items || []).length}
         onAll={() => setPicked(chosen.length === items.length ? [] : items.map((i) => i.id))} actions={[
         { label: "Restore", icon: "ccw", disabled: !chosen.length, onClick: restore },
         { label: "Trash", icon: "trash", danger: true, disabled: !chosen.length, onClick: trash },
@@ -65,6 +65,7 @@ export default function Archive() {
           ))}
         </Group>
       )}
+      {items && <ListFoot count={chosen.length} total={items.length} onClear={() => setPicked([])} />}
     </div>
   );
 }
