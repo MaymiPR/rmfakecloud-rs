@@ -197,9 +197,11 @@ fn a_plan_says_whether_the_interface_has_to_start_again() {
     let mut plan = w.install("appload");
     w.mark_restart(&mut plan);
     assert!(plan.restart, "appload loads into the interface through xovi");
-    let mut plan = w.install("tailscale");
-    w.mark_restart(&mut plan);
-    assert!(!plan.restart, "a command-line tool needs no restart: {:?}", plan.steps);
+    let bare: Vec<_> = base().into_iter().filter(|(n, _)| *n != "mount-utils").collect();
+    let w0 = world_of(&p, "3.29.1.0", &bare, &[]);
+    let mut plan = w0.install("mount-utils");
+    w0.mark_restart(&mut plan);
+    assert!(!plan.steps.is_empty() && !plan.restart, "a command-line tool needs no restart: {:?}", plan.steps);
     let w = world_of(&p, "3.29.1.0", &appload_stack(), &["appload"]);
     let mut plan = w.remove("appload");
     w.mark_restart(&mut plan);
@@ -225,6 +227,24 @@ fn a_removal_takes_what_needs_it_first() {
     assert_eq!(plan.also, ["qt-resource-rebuilder", "xovi-extensions"], "and named as data, for what was shown to be checked");
 }
 
+/// Vellum's Tailscale is never offered: this server's own Server package replaces it. Installed, it is not in the
+/// list, not updated with the rest, and not installed or updated by name.
+#[test]
+fn vellum_s_tailscale_is_not_offered() {
+    let p = packages();
+    let mut have = base();
+    have.extend([("tailscale", "1.100.0-r0"), ("tailscale-tun", "1.100.0-r0"), ("xovi", "0.3.1-r0")]);
+    let w = world_of(&p, "3.29.1.0", &have, &[]);
+    assert_eq!(steps(&w.upgrade(None)), ["upgrade xovi 0.3.3-r3"], "Update all leaves it");
+    assert!(w.upgrade(Some("tailscale")).problems[0].contains("this server installs its own Tailscale"));
+    let w = world_of(&p, "3.29.1.0", &base(), &[]);
+    assert!(w.install("tailscale").problems[0].contains("this server installs its own Tailscale"));
+    assert!(w.install("tailscale-tun").steps.is_empty());
+    let s = tablet::parse(&state_text(&have, &[], &[])).unwrap();
+    let rows = Manager::rows(&p, &s);
+    assert!(rows.iter().all(|r| r["name"] != "tailscale" && r["name"] != "tailscale-tun") && rows.iter().any(|r| r["name"] == "xovi"), "not in the list");
+}
+
 #[test]
 fn vellum_itself_stays() {
     let p = packages();
@@ -237,12 +257,12 @@ fn vellum_itself_stays() {
 fn upgrades_are_found_and_planned() {
     let p = packages();
     let mut have = base();
-    have.extend([("tailscale", "1.100.0-r0"), ("xovi", "0.3.3-r3")]);
+    have.extend([("xovi", "0.3.1-r0")]);
     let w = world_of(&p, "3.29.1.0", &have, &[]);
-    assert_eq!(w.upgrade_of("tailscale").map(|x| x.version.as_str()), Some("1.104.5-r1"));
-    assert!(w.upgrade_of("xovi").is_none());
-    assert_eq!(steps(&w.upgrade(None)), ["upgrade tailscale 1.104.5-r1"]);
-    assert_eq!(w.upgrade(Some("xovi")).problems, ["xovi is the newest version this tablet can take"]);
+    assert_eq!(w.upgrade_of("xovi").map(|x| x.version.as_str()), Some("0.3.3-r3"));
+    assert!(w.upgrade_of("mount-utils").is_none());
+    assert_eq!(steps(&w.upgrade(None)), ["upgrade xovi 0.3.3-r3"]);
+    assert_eq!(w.upgrade(Some("mount-utils")).problems, ["mount-utils is the newest version this tablet can take"]);
 }
 
 fn state_text(have: &[(&str, &str)], world: &[&str], files: &[&str]) -> String {
@@ -283,16 +303,15 @@ fn the_tablets_state_is_read() {
 #[test]
 fn rows_carry_the_four_states() {
     let p = packages();
-    let mut have = appload_stack();
-    have.push(("tailscale", "1.100.0-r0"));
+    let have: Vec<_> = appload_stack().into_iter().map(|(n, v)| if n == "xovi" { (n, "0.3.1-r0") } else { (n, v) }).collect();
     let mut s = tablet::parse(&state_text(&have, &["appload"], &[])).unwrap();
     s.changed.insert("tripletap".into());
     let rows = Manager::rows(&p, &s);
     let row = |n: &str| rows.iter().find(|r| r["name"] == n).unwrap().clone();
     assert_eq!(row("appload")["state"], "installed");
-    assert_eq!(row("tailscale")["state"], "update");
-    assert_eq!(row("tailscale")["version"], "1.104.5-r1");
-    assert_eq!(row("tailscale")["installed"], "1.100.0-r0");
+    assert_eq!(row("xovi")["state"], "update");
+    assert_eq!(row("xovi")["version"], "0.3.3-r3");
+    assert_eq!(row("xovi")["installed"], "0.3.1-r0");
     assert_eq!(row("tripletap")["state"], "changed");
     assert_eq!(row("launcherctl")["state"], "none");
     assert_eq!(row("launcherctl")["notWith"], json!(["tripletap"]));
@@ -561,12 +580,12 @@ async fn a_held_back_removal_says_when_and_what_is_left() {
 #[tokio::test]
 async fn a_held_back_update_all_waits_as_one_action() {
     let mut have = base();
-    have.push(("tailscale", "1.100.0-r0"));
-    let fake = Fake::new(&have, &["tailscale"]);
+    have.push(("xovi", "0.3.1-r0"));
+    let fake = Fake::new(&have, &["xovi"]);
     fake.guard_after(0, "homecloud-link starts count=3 clear-in=90\n");
     let (m, _dir) = manager(fake.clone());
     let (plan, _) = m.plan("dev1", "upgrade", "all").await.unwrap();
-    assert_eq!(steps(&plan), ["upgrade tailscale 1.104.5-r1"]);
+    assert_eq!(steps(&plan), ["upgrade xovi 0.3.3-r3"]);
     let r = m.act("dev1", "upgrade", "all").await.unwrap();
     assert_eq!(r["held"], json!({"verb": "upgrade", "names": ["all"], "seconds": 90, "exact": true, "queueable": true}), "{r}");
     assert!(r["error"].as_str().unwrap().ends_with("try again in 2 minutes."), "{r}");
@@ -706,13 +725,13 @@ async fn a_refused_plan_runs_nothing() {
 #[tokio::test]
 async fn an_upgrade_runs_and_a_failure_says_why() {
     let mut have = base();
-    have.push(("tailscale", "1.100.0-r0"));
-    let fake = Fake::new(&have, &["tailscale"]);
+    have.push(("xovi", "0.3.1-r0"));
+    let fake = Fake::new(&have, &["xovi"]);
     let (m, _dir) = manager(fake.clone());
     assert_eq!(m.upgrades(&m.read("dev1").await.unwrap()), 1);
     let r = m.act("dev1", "upgrade", "all").await.unwrap();
     assert_eq!(r["ok"], true, "{r}");
-    assert_eq!(r["changed"], json!([{"name": "tailscale", "from": "1.100.0-r0", "to": "1.104.5-r1"}]));
+    assert_eq!(r["changed"], json!([{"name": "xovi", "from": "0.3.1-r0", "to": "0.3.3-r3"}]));
     // a Vellum that fails: its error lines come back
     let failing: Runner = Arc::new(move |_d, action, arg| {
         let fake = fake.clone();
@@ -727,9 +746,9 @@ async fn an_upgrade_runs_and_a_failure_says_why() {
     std::fs::create_dir_all(dir.0.join("mods")).unwrap();
     std::fs::write(dir.0.join("mods/APKINDEX-aarch64.tar.gz"), SIGNED).unwrap();
     let m = Manager::with_index(&dir.0, failing, "http://127.0.0.1:9", ("test.rsa.pub", TEST_KEY));
-    let r = m.act("dev1", "add", "xovi").await.unwrap();
+    let r = m.act("dev1", "add", "tripletap").await.unwrap();
     assert_eq!(r["ok"], false);
-    assert_eq!(r["error"], "Could not install xovi: Vellum ended with exit code 1.");
+    assert_eq!(r["error"], "Could not install tripletap: Vellum ended with exit code 1.");
     assert_eq!(r["lines"], json!(["ERROR: network error"]));
 }
 
