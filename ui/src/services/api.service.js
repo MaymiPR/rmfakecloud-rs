@@ -296,7 +296,7 @@ class ApiServices {
   keepHeldLibrary() { return this.send("POST", "root/held/keep"); }
   archiveDocument(id) { return this.send("POST", `documents/${id}/archive`); }
   restoreDocument(id) { return this.send("POST", `archive/${id}/restore`); }
-  deleteArchived(id) { return this.send("DELETE", `archive/${id}`); }
+  trashArchived(id) { return this.send("POST", `archive/${id}/trash`); }
   shareTargets() { return this.getJson("sharetargets"); }
   shareDocument(id, userid) { return this.send("POST", `documents/${id}/share`, { userid }); }
   listShares() { return this.getJson("shares"); }

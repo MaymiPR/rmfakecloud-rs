@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import apiService from "../services/api.service";
-import { confirm } from "../ui/Dialog";
 import { toast, reason } from "../ui/toast";
 import { useLiveReload } from "../ui/live";
 import { ago, fullDate, size } from "../ui/time";
@@ -9,7 +8,7 @@ import ActionBar from "./documents/ActionBar";
 
 // Archived documents live on the server only: they are off the tablet until restored. Each is a document's row, as in
 // My files (docs/design/screens-more.js, archive): its tick, its tile, its name, when it was archived and its size.
-// Restore and Delete forever act on what is ticked, from the same bar as My files'. The rows carry My files' class,
+// Restore and Trash act on what is ticked, from the same bar as My files'. The rows carry My files' class,
 // so the end-to-end helpers find either.
 export default function Archive() {
   const [items, setItems] = useState(null);
@@ -25,7 +24,6 @@ export default function Archive() {
   useLiveReload(load);
 
   const chosen = (items || []).filter((i) => picked.includes(i.id));
-  const named = chosen.length === 1 ? `"${chosen[0].name}"` : `${chosen.length} documents`;
   // each in turn; one line says what went, one line per document that did not
   const each = async (run, done, failed) => {
     let ok = 0;
@@ -42,14 +40,8 @@ export default function Archive() {
     load();
   };
   const restore = () => each((i) => apiService.restoreDocument(i.id), "Restored", "Could not restore");
-  const remove = async () => {
-    // what goes is named, the first five and how many more, as when each was asked about on its own row
-    const names = chosen.slice(0, 5).map((i) => `"${i.name}"`).join(", ");
-    const more = chosen.length > 5 ? ` and ${chosen.length - 5} more` : "";
-    const text = chosen.length > 1 ? `${names}${more}. This can not be undone.` : "This can not be undone.";
-    if (!await confirm({ title: `Delete ${named} forever?`, text, action: "Delete forever", danger: true })) return;
-    each((i) => apiService.deleteArchived(i.id), "Deleted", "Could not delete");
-  };
+  // into the trash, which the tablets show at their next sync; Put back there brings it to My files
+  const trash = () => each((i) => apiService.trashArchived(i.id), "Moved to trash:", "Could not move to the trash");
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   return (
@@ -58,7 +50,7 @@ export default function Archive() {
       <ActionBar count={chosen.length} total={(items || []).length} onClear={() => setPicked([])}
         onAll={() => setPicked(chosen.length === items.length ? [] : items.map((i) => i.id))} actions={[
         { label: "Restore", icon: "ccw", disabled: !chosen.length, onClick: restore },
-        { label: "Delete forever", icon: "x", danger: true, disabled: !chosen.length, onClick: remove },
+        { label: "Trash", icon: "trash", danger: true, disabled: !chosen.length, onClick: trash },
       ]} />
       {!items && <Loading rows={3} label="Loading the archive" />}
       {items && items.length === 0 && (

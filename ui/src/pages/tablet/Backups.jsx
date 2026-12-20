@@ -73,9 +73,20 @@ export function Backups({ device, link, name }) {
   // what put backs replaced, kept on the tablet for 30 days, and a put back that was cut off
   const [replaced, setReplaced] = useState([]);
   const [pending, setPending] = useState(false);
-  const readReplaced = useCallback(() => apiService.tabletReplaced(id).then((r) => { setReplaced(r.replaced || []); setPending(!!r.pending); }).catch(() => {}), [id]);
+  const askReplaced = useCallback(() => apiService.tabletReplaced(id).then((r) => { setReplaced(r.replaced || []); setPending(!!r.pending); }), [id]);
+  const readReplaced = useCallback(() => askReplaced().catch(() => {}), [askReplaced]);
   const kept = (list?.backups?.length || 0) > 0;
-  useEffect(() => { if (kept && linked) readReplaced(); }, [kept, linked, running, readReplaced]);
+  // the tablet answers one read at a time, and opening its page starts several: a read refused as busy (or failed)
+  // is asked again a few times, so the list shows without a reload
+  useEffect(() => {
+    if (!kept || !linked) return undefined;
+    let tries = 0;
+    let timer;
+    let gone = false;
+    const ask = () => askReplaced().catch(() => { if (!gone && ++tries < 6) timer = setTimeout(ask, 2000); });
+    ask();
+    return () => { gone = true; clearTimeout(timer); };
+  }, [kept, linked, running, askReplaced]);
 
   // a job this page started is followed by its own action; one that ended while nobody watched says how it went
   // until it is dismissed, also across a reload
