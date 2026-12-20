@@ -1002,6 +1002,30 @@ fn the_dispatcher_s_version_is_the_server_s() {
     assert!(DISPATCHER.contains(&format!("\ndispatcher={DISPATCHER_VERSION}\n")));
 }
 
+/// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
+/// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
+const DISPATCHER_PIN: (u32, &str) = (79, "b56ff7b0e55c23ca48f1b22d40ee209eb932964beafa540bc4abd3d5c8763436");
+
+#[test]
+fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
+    let said = DISPATCHER.lines().find_map(|l| l.strip_prefix("dispatcher=")).and_then(|n| n.parse::<u32>().ok());
+    assert_eq!(
+        (said, DISPATCHER_VERSION, CURRENT_DISPATCHER),
+        (Some(DISPATCHER_VERSION), DISPATCHER_VERSION, DISPATCHER_VERSION),
+        "dispatcher= in tablet/link.sh, DISPATCHER_VERSION and CURRENT_DISPATCHER must be one number"
+    );
+    // the bytes git stores: a checkout that turned them into CRLF hashes the same
+    let sum = super::proxy::sha256(DISPATCHER.replace("\r\n", "\n").as_bytes());
+    let (pinned, pinned_sum) = DISPATCHER_PIN;
+    assert!(
+        DISPATCHER_VERSION != pinned || sum == pinned_sum,
+        "tablet/link.sh changed while its number stayed {pinned}: raise dispatcher= to {}, then pin ({}, \"<its sha256>\") in DISPATCHER_PIN",
+        pinned + 1,
+        pinned + 1
+    );
+    assert_eq!((DISPATCHER_VERSION, sum.as_str()), DISPATCHER_PIN, "the dispatcher's number rose: pin it in DISPATCHER_PIN with the new script's sha256");
+}
+
 #[tokio::test]
 async fn a_tailscale_address_is_refused_before_anything_is_sent() {
     let data = tempfile::tempdir().unwrap();
