@@ -211,6 +211,7 @@ def scenario(base, log):
     s.req("service locator blob", "GET", "/service/json/1/blob-storage")
     s.req("beta get", "GET", "/settings/v1/beta")
     s.req("beta post", "POST", "/settings/v1/beta", body="{}")
+    s.req("mdm v0", "GET", "/mdm/devices/v0/instruction")
     s.req("mdm", "GET", "/mdm/v1/instruction")
     s.req("mdm status", "POST", "/mdm/v1/instruction/status", body="{}")
     s.req("analytics", "POST", "/analytics/v2/events", body="{}")
@@ -591,7 +592,6 @@ KNOWN = {
     "device token has iat": "device tokens carry an issue time, needed to revoke them (upstream PR #517)",
     "user token after unpair": "unpairing revokes the device token (upstream PR #517, issue #502)",
     "user token of an unpaired device": "the user tokens of an unpaired device end with it",
-    "root v4 new account": "a new account gets a real empty root (upstream PR #512)",
     "doc v2 options": "the CORS preflight is answered without a token (upstream issue #384)",
     "email unconfigured": "an email without email set up is refused (400): the tablet retries a 500 for ever",
     "check files": "missing files are reported, with the crc32c header the tablet verifies",
