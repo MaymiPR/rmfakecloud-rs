@@ -8,5 +8,5 @@
 - **Repair** for Send to vault and the rmPaprika app moved from **Cloud** to their rows under **Optional pieces**, and
   shows only when their token is refused. **Cloud** keeps the cloud connection.
 - **Reinstall patches** says in one line that it reapplies the Home cloud patches only.
-- **Earlier settings** in **Settings** is a row that opens to the copies kept, each with its own **Put back**,
+- **Earlier settings** in **Settings** is a row that opens to the copies kept, each with its own **Restore**,
   instead of a drop-down.

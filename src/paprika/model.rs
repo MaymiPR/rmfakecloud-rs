@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 pub const ACTION_TO_GROCERIES: &str = "action:to-groceries";
 pub const ACTION_TO_PANTRY: &str = "action:to-pantry";
@@ -151,7 +151,7 @@ pub struct Unsaved {
 impl Unsaved {
     /// Writes it, unless a newer one was written meanwhile. False when the disk refused it.
     pub fn write(self, written: &Mutex<u64>) -> bool {
-        let mut last = written.lock().unwrap();
+        let mut last = written.lock();
         if self.seq <= *last {
             return true;
         }

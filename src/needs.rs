@@ -60,6 +60,7 @@ fn list(app: &S, uid: &str, admin: bool) -> Vec<Value> {
     }
     if admin {
         out.extend(kept_problems(&app.cfg.data_dir, crate::kept::problems()));
+        out.extend(loop_panics(crate::supervise::loops()));
         if let Some(version) = crate::updates::available_now() {
             out.push(json!({
                 "id": "server:update", "who": "Server", "kind": "server", "title": format!("Version {version} is out"),
@@ -89,6 +90,23 @@ fn kept_problems(data: &std::path::Path, problems: Vec<crate::kept::Problem>) ->
                 "id": format!("server:kept:{file}"), "who": "Server", "kind": "server", "title": format!("{file} could not be read"),
                 "why": why, "at": p.at, "fix": {"href": "/settings/server", "label": "Look"},
             })
+        })
+        .collect()
+}
+
+/// The background loops that stopped on a panic since the server started: each goes on by itself, and is listed so
+/// that the error reaches someone.
+fn loop_panics(loops: std::collections::BTreeMap<String, crate::supervise::Loop>) -> Vec<Value> {
+    loops
+        .into_iter()
+        .filter_map(|(name, l)| {
+            let (words, at) = l.last_panic?;
+            let times = if l.panics == 1 { "once".to_string() } else { format!("{} times", l.panics) };
+            Some(json!({
+                "id": format!("server:loop:{name}"), "who": "Server", "kind": "server", "title": format!("The {name} work stopped on an error {times}"),
+                "why": format!("It goes on by itself. Last at {at}: {words}. The server log has the details."), "at": at,
+                "fix": {"href": "/settings/server", "label": "Look"},
+            }))
         })
         .collect()
 }
@@ -127,6 +145,18 @@ mod tests {
         assert_eq!((items[0]["title"].as_str(), items[0]["kind"].as_str()), (Some("mods/settings.json could not be read"), Some("server")));
         assert_eq!(items[0]["why"], "Left as it is and not used: Permission denied.");
         assert_eq!(items[1]["why"], "Kept as queue.json.broken-20261220T100000Z and started again empty (EOF while parsing).");
+    }
+
+    /// A loop that panicked is listed with how often and its last words; one that never did is not.
+    #[test]
+    fn a_background_loop_that_panicked_needs_the_administrator() {
+        let mut loops = std::collections::BTreeMap::new();
+        loops.insert("queue".to_string(), crate::supervise::Loop { last_pass: Some("2026-12-20T10:00:00Z".into()), ..Default::default() });
+        loops.insert("search".to_string(), crate::supervise::Loop { panics: 2, last_panic: Some(("index out of range".into(), "2026-12-20T10:05:00Z".into())), ..Default::default() });
+        let items = loop_panics(loops);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["title"], "The search work stopped on an error 2 times");
+        assert_eq!(items[0]["why"], "It goes on by itself. Last at 2026-12-20T10:05:00Z: index out of range. The server log has the details.");
     }
 
     /// With nothing waiting the list is empty; a passcode reset asked on a tablet is its owner's alone, with the

@@ -500,7 +500,7 @@ page.locator("dialog[open]").get_by_role("button", name="Close").click()
 page.locator("#pk-advanced .k-foldg-head").click()
 # disconnecting is under Advanced, last; it asks first, and says the app on the tablet stops until it gets a new key
 page.locator("#pk-advanced .k-foldg-head").click()
-check(page.locator(".k-row", has_text="Heartbeat address").count() == 1, "the heartbeat is under Advanced, named as on the Obsidian page")
+check(page.locator(".k-row", has_text="Heartbeat").count() == 1, "the heartbeat is under Advanced, named as on the Obsidian page")
 page.get_by_role("button", name="Disconnect", exact=True).click()
 check("Install or Repair gives it a new key" in page.inner_text("dialog"), "disconnecting asks first and says the app stops until Install or Repair gives it a new key")
 page.locator("dialog").get_by_role("button", name="Cancel").click()

@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 /// One step of a plan.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -116,8 +116,8 @@ pub struct Run {
 pub struct Runs(Mutex<HashMap<String, Run>>);
 
 impl Runs {
-    fn all(&self) -> std::sync::MutexGuard<'_, HashMap<String, Run>> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    fn all(&self) -> crate::sync::MutexGuard<'_, HashMap<String, Run>> {
+        self.0.lock()
     }
 
     /// Starts a run of `plan` for `by`; refused while another runs on the tablet.
