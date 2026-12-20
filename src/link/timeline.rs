@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 pub fn routes() -> Router<S> {
     Router::new().route("/ui/api/tablets/{device}/events", get(events))
@@ -205,7 +205,7 @@ impl Links {
         if !valid_device(device) || self.info(device).is_none() {
             return;
         }
-        let _w = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+        let _w = WRITING.lock();
         self.timeline_add(device, &event, false);
     }
 
@@ -216,7 +216,7 @@ impl Links {
             return;
         }
         let changed = changed();
-        let _w = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+        let _w = WRITING.lock();
         let now = Utc::now();
         let last = self.timeline(device).pop();
         let recent = last.filter(|e| e.kind == "sync" && DateTime::parse_from_rfc3339(&e.at).is_ok_and(|t| (now - t.with_timezone(&Utc)).num_seconds() < SYNC_TOGETHER));

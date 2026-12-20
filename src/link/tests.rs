@@ -132,7 +132,7 @@ impl Tablet {
             return (0, super::qrc::tests::program(&[("reMarkableSans-Regular.ttf", &stand_in, 4), ("Icons.ttf", b"not a font", 0), ("main.qml", b"x", 0)]), String::new());
         }
         if self.by_key && !self.unforced && command == "files-get" {
-            self.state.lock().unwrap().ran.push((command.to_string(), String::from_utf8_lossy(input).into_owned()));
+            self.state.lock().ran.push((command.to_string(), String::from_utf8_lossy(input).into_owned()));
             return if input.starts_with(b"/home/root/big\n") {
                 (0, vec![7u8; 600 << 20], String::new())
             } else if input == b"/home/root/.config/remarkable/xochitl.conf\n\n" {
@@ -142,7 +142,7 @@ impl Tablet {
             };
         }
         if self.by_key && !self.unforced && command == "backup" {
-            let pad = self.state.lock().unwrap().backup_pad;
+            let pad = self.state.lock().backup_pad;
             let mut t = super::tar::tests::entry("./.local/share/remarkable/xochitl/aaaa-1111.metadata", b'0', b"{}");
             if pad > 0 {
                 t.extend(super::tar::tests::entry("./.local/share/remarkable/xochitl/aaaa-1111.pdf", b'0', &vec![7u8; pad]));
@@ -164,16 +164,16 @@ impl Tablet {
     fn answer_text(&mut self, command: &str, input: &[u8]) -> (u32, String, String) {
         if self.by_key && !self.unforced {
             return match command {
-                "proof" => match self.state.lock().unwrap().proof.take() {
+                "proof" => match self.state.lock().proof.take() {
                     Some(p) => (0, format!("homecloud-link proof {}\n", super::proxy::sha256(format!("{p}\n").as_bytes())), String::new()),
                     None => (0, "homecloud-link proof none\n".into(), String::new()),
                 },
                 "status" => {
-                    let version = self.state.lock().unwrap().version.clone().unwrap_or_else(|| "3.29.1.0".into());
+                    let version = self.state.lock().version.clone().unwrap_or_else(|| "3.29.1.0".into());
                     (0, format!("homecloud-link ok {version} {} reMarkable Chiappa\n", self.dispatcher), String::new())
                 }
                 c if c.starts_with("trial ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     st.trials.push(c.to_string());
                     match c {
                         "trial begin" => (0, "homecloud-link trial begun\n".into(), String::new()),
@@ -184,9 +184,9 @@ impl Tablet {
                     }
                 }
                 c if c.starts_with("tailnet-ssh ") => {
-                    let on = c == "tailnet-ssh on" || (c == "tailnet-ssh state" && self.state.lock().unwrap().ran.iter().rev().find(|(r, _)| r.starts_with("tailnet-ssh o")).is_some_and(|(r, _)| r == "tailnet-ssh on"));
+                    let on = c == "tailnet-ssh on" || (c == "tailnet-ssh state" && self.state.lock().ran.iter().rev().find(|(r, _)| r.starts_with("tailnet-ssh o")).is_some_and(|(r, _)| r == "tailnet-ssh on"));
                     if c != "tailnet-ssh state" {
-                        self.state.lock().unwrap().ran.push((c.to_string(), String::new()));
+                        self.state.lock().ran.push((c.to_string(), String::new()));
                     }
                     if on {
                         (0, "homecloud-link tailnet-ssh hook=yes unit=active address=100.100.1.2:2222\n".into(), String::new())
@@ -198,7 +198,7 @@ impl Tablet {
                 "os-check 2" => (0, "homecloud-link os-check slot=2 fsck=ok version=3.28.0.2 boot=2222222222222222222222222222222222222222222222222222222222222222\n".into(), String::new()),
                 "os-done" => (0, "log Software updated\nhomecloud-link os-done result=done slot=2 pending=1 version=3.30.0.1 boot=2222222222222222222222222222222222222222222222222222222222222222\n".into(), String::new()),
                 c if c.starts_with("os-") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     st.ran.push((c.to_string(), String::from_utf8_lossy(input).into_owned()));
                     match c {
                         c if c.starts_with("os-switch 2") => (0, "homecloud-link os-switch code=0 next=/dev/mmcblk0p2\n".into(), String::new()),
@@ -209,7 +209,7 @@ impl Tablet {
                 }
                 "files-list" => (0, "homecloud-link files\nf 3 1797404345 b.txt\nd 4096 1797404345 Zeta\nd 4096 1797404345 alpha\nl 9 1797404345 out\nf 1 1 bad/name\nnot a line\n".into(), String::new()),
                 c if c.starts_with("files-") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     st.ran.push((c.to_string(), String::from_utf8_lossy(input).into_owned()));
                     if input.starts_with(b"/etc/") {
                         return (2, String::new(), "homecloud-link: only files under /home/root are written".into());
@@ -222,7 +222,7 @@ impl Tablet {
                 "replaced-list" => (0, "homecloud-link replaced\nswap pending\nr 20261217T180000Z.42 3 2048\nr ../x 1 1\nr 20261216T180000Z.7 x 1\n".into(), String::new()),
                 "swap-finish" => (0, "homecloud-link swap-finish done\n".into(), String::new()),
                 c if c.starts_with("replaced-restore ") => {
-                    self.state.lock().unwrap().ran.push((c.to_string(), String::new()));
+                    self.state.lock().ran.push((c.to_string(), String::new()));
                     (0, "homecloud-link replaced-restore code=0 replaced=20261217T190000Z.43 mods=yes\n".into(), String::new())
                 }
                 "conf-read" => (
@@ -231,7 +231,7 @@ impl Tablet {
                     String::new(),
                 ),
                 c if c.starts_with("conf-set ") || c.starts_with("conf-restore ") || c.starts_with("restore ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     st.ran.push((c.to_string(), String::from_utf8_lossy(input).into_owned()));
                     if st.failing {
                         return (3, String::new(), "homecloud-link: the interface fails by itself".into());
@@ -242,42 +242,42 @@ impl Tablet {
                     (0, format!("homecloud-link {verb} {said}\n"), String::new())
                 }
                 "unlink" => {
-                    self.state.lock().unwrap().keys.clear();
+                    self.state.lock().keys.clear();
                     (0, "homecloud-link unlinked\n".into(), String::new())
                 }
                 "stock" | "hashtab-rebuild" | "xovi-debug" | "vellum-reenable" | "vellum-uninstall keep" | "vellum-uninstall all" => {
-                    self.state.lock().unwrap().ran.push((command.to_string(), String::new()));
+                    self.state.lock().ran.push((command.to_string(), String::new()));
                     match command {
                         "stock" => (0, "homecloud-link stock running\n".into(), String::new()),
                         "hashtab-rebuild" => (0, "[qtrb] hashtab saved\nhomecloud-link hashtab-rebuild code=0 yes\n".into(), String::new()),
                         "xovi-debug" => (0, "xovi: loaded\nhomecloud-link xovi-debug code=124 yes\n".into(), String::new()),
                         "vellum-reenable" => {
-                            let st = self.state.lock().unwrap();
+                            let st = self.state.lock();
                             let (ui, back) = (if st.reenable_ui.is_empty() { "running" } else { st.reenable_ui }, if st.reenable_back.is_empty() { "none" } else { st.reenable_back });
                             (0, format!("reenabled\nhomecloud-link reenable ok\nhomecloud-link vellum vellum-reenable  code=0 ui={ui} back={back}\n"), String::new())
                         }
-                        _ if self.state.lock().unwrap().uninstall_log_lost => (4, String::new(), "cat: can't open '/home/root/.vellum/state/homecloud-vellum.log': No such file or directory\nhomecloud-link: the Vellum unit ended without saying how\n".into()),
+                        _ if self.state.lock().uninstall_log_lost => (4, String::new(), "cat: can't open '/home/root/.vellum/state/homecloud-vellum.log': No such file or directory\nhomecloud-link: the Vellum unit ended without saying how\n".into()),
                         _ => (0, format!("removed\nhomecloud-link vellum vellum-uninstall {} code=0 ui=running\n", &command[17..]), String::new()),
                     }
                 }
                 "unpair" => {
-                    self.state.lock().unwrap().ran.push((command.to_string(), String::new()));
+                    self.state.lock().ran.push((command.to_string(), String::new()));
                     (0, "homecloud-link unpaired yes\n".into(), String::new())
                 }
                 c if c.starts_with("sleep-screen ") => {
                     let word = &c[13..];
-                    self.state.lock().unwrap().ran.push((c.to_string(), super::proxy::sha256(input)));
+                    self.state.lock().ran.push((c.to_string(), super::proxy::sha256(input)));
                     if word != "reset" && word != super::proxy::sha256(input) {
                         return (4, String::new(), "homecloud-link: the file did not arrive whole\n".into());
                     }
                     (0, format!("homecloud-link sleep-screen {} yes\n", if word == "reset" { "reset" } else { super::SLEEP_SCREEN }), String::new())
                 }
-                "steady" => match self.state.lock().unwrap().failing {
+                "steady" => match self.state.lock().failing {
                     true => (3, String::new(), "homecloud-link: the interface is failing by itself\n".into()),
                     false => (0, "homecloud-link steady\n".into(), String::new()),
                 },
                 "restart" => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     if st.failing {
                         return (3, String::new(), "homecloud-link: the interface is failing by itself\n".into());
                     }
@@ -288,11 +288,11 @@ impl Tablet {
                 "token" => (0, "homecloud-link token yes\n".into(), String::new()),
                 c if c.starts_with("tripletap-file ") => {
                     let name = c.split(' ').nth(1).unwrap_or("").to_string();
-                    self.state.lock().unwrap().tripletap_files.push(name.clone());
+                    self.state.lock().tripletap_files.push(name.clone());
                     (0, format!("homecloud-link written /home/root/xovi-tripletap/{name}\n"), String::new())
                 }
                 c if c.starts_with("client-file ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     let name = c.split(' ').nth(1).unwrap_or("").to_string();
                     let input = if st.lose_input { &b""[..] } else { input };
                     if c.split(' ').nth(2) != Some(super::proxy::sha256(input).as_str()) {
@@ -306,12 +306,12 @@ impl Tablet {
                     (0, format!("homecloud-link written /home/root/{name}\n"), String::new())
                 }
                 "clients" => {
-                    let st = self.state.lock().unwrap();
+                    let st = self.state.lock();
                     let sum = |name: &str| st.clients.iter().find(|(n, _)| n == name).map_or("none".to_string(), |(_, b)| super::proxy::sha256(b));
                     (0, format!("homecloud-link clients {} {} {}\n", sum("rmobsidian/rmobsidian-3.29.qmd"), sum("rmpaprika/manifest.json"), sum("rmpaprika/rmpaprika-sidebar-3.29.qmd")), String::new())
                 }
                 c if c.starts_with("keepawake ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     if st.keepawake.is_empty() {
                         return (3, "rmkeepawake status installed=no switch=off holding=no reasons=none until=0 poked=0\n".into(), String::new());
                     }
@@ -325,7 +325,7 @@ impl Tablet {
                     (0, format!("rmkeepawake status version={} installed=yes unit=yes enabled=yes active=yes repair={repair} switch={sw} holding={held} reasons={why} until=0 poked=0 pen=event2\n", st.keepawake), String::new())
                 }
                 c if c.starts_with("keepawake-file ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     if c.trim_start_matches("keepawake-file ") != super::proxy::sha256(input) {
                         return (4, String::new(), "homecloud-link: the program did not arrive whole; the old file stays\n".into());
                     }
@@ -333,7 +333,7 @@ impl Tablet {
                     (0, "homecloud-link written /home/root/.homecloud/rmkeepawake.new\n".into(), String::new())
                 }
                 c if c.starts_with("keepawake-setup ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     let verb = c.trim_start_matches("keepawake-setup ");
                     match verb {
                         "install" if !std::mem::take(&mut st.keepawake_sent) => return (1, String::new(), "homecloud-link: Keep awake's program was not sent\n".into()),
@@ -349,7 +349,7 @@ impl Tablet {
                     (0, format!("rmkeepawake {done} restart=no\nhomecloud-link keepawake {verb} done\n"), String::new())
                 }
                 c if c.starts_with("tailscale-file ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     if c.trim_start_matches("tailscale-file ") != super::tailscale::SHA256_ARM64 {
                         return (2, String::new(), "homecloud-link: not a word of the link\n".into());
                     }
@@ -357,7 +357,7 @@ impl Tablet {
                     (0, format!("homecloud-link written /home/root/.homecloud/tailscale/new version={}\n", super::tailscale::VERSION), String::new())
                 }
                 c if c.starts_with("tailscale-setup ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     let ours = !st.tailscale.is_empty() && st.tailscale != "vellum";
                     let last = match c.trim_start_matches("tailscale-setup ") {
                         "state" => String::new(),
@@ -384,11 +384,11 @@ impl Tablet {
                     (if matches!(last.as_str(), "down" | "unbooted") { 1 } else { 0 }, said, String::new())
                 }
                 "tripletap-version" => {
-                    let st = self.state.lock().unwrap();
+                    let st = self.state.lock();
                     (0, format!("homecloud-link tripletap {}\n", if st.tripletap.is_empty() { "none" } else { &st.tripletap }), String::new())
                 }
                 c if c.starts_with("tripletap ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     if st.failing {
                         return (3, String::new(), "homecloud-link: the interface is failing by itself\n".into());
                     }
@@ -397,11 +397,11 @@ impl Tablet {
                     (0, "homecloud-link tripletap installed yes\n".into(), String::new())
                 }
                 "installed" => {
-                    let st = self.state.lock().unwrap();
+                    let st = self.state.lock();
                     (0, format!("homecloud-link installed {}\n", if st.installer.is_empty() { "none" } else { &st.installer }), String::new())
                 }
                 c if c.starts_with("installer ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     let got = if st.lose_input { super::proxy::sha256(b"") } else { super::proxy::sha256(input) };
                     if got != c.trim_start_matches("installer ") {
                         return (4, String::new(), "homecloud-link: the installer did not arrive whole; the old file stays\n".into());
@@ -411,11 +411,11 @@ impl Tablet {
                     (0, "homecloud-link written /home/root/rmfakecloud/install.sh\n".into(), String::new())
                 }
                 c if c.starts_with("code ") => {
-                    self.state.lock().unwrap().code = c.trim_start_matches("code ").to_string();
+                    self.state.lock().code = c.trim_start_matches("code ").to_string();
                     (0, "homecloud-link written /home/root/.config/homecloud/pair-code\n".into(), String::new())
                 }
                 c if c.starts_with("rs-proxy install ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     if st.proxyrs.is_empty() {
                         return (1, String::new(), "homecloud-link: rmfakecloud-proxy-rs is not on the tablet\n".into());
                     }
@@ -434,7 +434,7 @@ impl Tablet {
                     (0, format!("homecloud-link rs-proxy rmfakecloud-proxy installed upstream={} restart={restart} mods={mods}\n", st.proxy), String::new())
                 }
                 c if c.starts_with("proxy ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     if !st.proxyrs.is_empty() {
                         return (5, String::new(), "homecloud-link: rmfakecloud-proxy-rs is on the tablet: the Go proxy does not replace it\n".into());
                     }
@@ -447,27 +447,27 @@ impl Tablet {
                     (0, format!("homecloud-link proxy installed {}\n", if st.mods.is_empty() { "yes" } else { st.mods }), String::new())
                 }
                 c if c.starts_with("updates ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     st.updates_runs += 1;
                     st.updates_off = c == "updates off";
                     let (word, engine) = if st.updates_off { ("off", "inactive") } else { ("on", "active") };
                     (0, format!("homecloud-link updates autoupdate={word} engine={engine} backup=/home/root/.homecloud/backup/xochitl.conf.20260101T000000Z.1\n"), String::new())
                 }
-                "system" if self.state.lock().unwrap().updates_off => (0, "homecloud-link system os=3.29.1.0 autoupdate=off engine=inactive\n".into(), String::new()),
+                "system" if self.state.lock().updates_off => (0, "homecloud-link system os=3.29.1.0 autoupdate=off engine=inactive\n".into(), String::new()),
                 "converter-remove" => {
-                    self.state.lock().unwrap().removed.push("rm-convert".into());
+                    self.state.lock().removed.push("rm-convert".into());
                     (0, "homecloud-link removed rm-convert\n".into(), String::new())
                 }
                 "facts" => (0, "homecloud-link facts battery=76/1 clock=1800000000 home-free=2048000 starts=2 clear-in=90\n".into(), String::new()),
-                "vellum-state" if self.state.lock().unwrap().vellum_state_fails => (1, String::new(), "homecloud-link: busy\n".into()),
-                "vellum-state" => (0, format!("homecloud-link vellum-state present=yes os=3.29.1.0 osver=3.29.1.0 arch=aarch64 machine=x reenable=ok\ninstalled demo 1.0.0-r1\n{}", self.state.lock().unwrap().vellum_state_extra), String::new()),
+                "vellum-state" if self.state.lock().vellum_state_fails => (1, String::new(), "homecloud-link: busy\n".into()),
+                "vellum-state" => (0, format!("homecloud-link vellum-state present=yes os=3.29.1.0 osver=3.29.1.0 arch=aarch64 machine=x reenable=ok\ninstalled demo 1.0.0-r1\n{}", self.state.lock().vellum_state_extra), String::new()),
                 "vellum-log" => (0, "vellum says add demo\nhomecloud-link vellum-log running=no code=0\n".into(), String::new()),
                 c if c.starts_with("vellum-") => {
-                    self.state.lock().unwrap().vellum.push(c.to_string());
+                    self.state.lock().vellum.push(c.to_string());
                     (0, format!("vellum says {c}\nhomecloud-link vellum {c} code=0 ui=running\n"), String::new())
                 }
                 "configs" => {
-                    let st = self.state.lock().unwrap();
+                    let st = self.state.lock();
                     let mut said = "homecloud-link configs".to_string();
                     for c in super::CLIENTS {
                         let qml = st.clients.iter().rev().find(|(n, _)| *n == format!("{c}/config.qml")).map(|(_, b)| String::from_utf8_lossy(b).to_string());
@@ -481,7 +481,7 @@ impl Tablet {
                 }
                 "system" => (0, "homecloud-link system os=3.29.1.0 active=/dev/mmcblk0p3 next=/dev/mmcblk0p3 pending=0 autoupdate=on engine=active mods=yes xovi=yes xoviversion=0.3.3-r3 qrr=yes qrrversion=19.0.1-r1 appload=no apploadversion= hashtab=yes vellum=no vellumversion= vellumos=\n".into(), String::new()),
                 "pieces" => {
-                    let st = self.state.lock().unwrap();
+                    let st = self.state.lock();
                     let homecloud = st.patches.iter().rev().find(|(n, _)| n == "homecloud-3.29.qmd").map_or("none".to_string(), |(_, b)| super::proxy::sha256(b.as_bytes()));
                     let entry = st.clients.iter().rev().find(|(n, _)| n == "rmobsidian/rmobsidian-3.29.qmd").map_or("none".to_string(), |(_, b)| super::proxy::sha256(b));
                     let mut said = format!("homecloud-link pieces homecloud={homecloud} pairing=none rmobsidian={entry} rmpaprika=none sidebar=none installer=none tripletap=none");
@@ -500,7 +500,7 @@ impl Tablet {
                     if !["rmobsidian/archive-cloud.svg", "rmobsidian/archive-server.svg", "rmpaprika/appload"].contains(&name.as_str()) {
                         return (2, String::new(), "homecloud-link: not a file the link removes\n".into());
                     }
-                    self.state.lock().unwrap().removed.push(name.clone());
+                    self.state.lock().removed.push(name.clone());
                     (0, format!("homecloud-link removed {name}\n"), String::new())
                 }
                 c if c.starts_with("patch ") => {
@@ -509,17 +509,17 @@ impl Tablet {
                     if !["homecloud-3.29.qmd", "pairing-3.29.qmd"].contains(&name) {
                         return (2, String::new(), "homecloud-link: not a patch of the link\n".into());
                     }
-                    let input = if self.state.lock().unwrap().lose_input { &b""[..] } else { input };
+                    let input = if self.state.lock().lose_input { &b""[..] } else { input };
                     // the dispatcher keeps a file only when it arrived whole
                     if input.is_empty() || super::proxy::sha256(input) != want {
                         return (4, String::new(), format!("homecloud-link: {XOVI_PATCHES}/{name} did not arrive whole; the old file stays\n"));
                     }
-                    self.state.lock().unwrap().patches.push((name.to_string(), String::from_utf8_lossy(input).into_owned()));
+                    self.state.lock().patches.push((name.to_string(), String::from_utf8_lossy(input).into_owned()));
                     (0, format!("homecloud-link written {XOVI_PATCHES}/{name}\n"), String::new())
                 }
-                "link-keys" => (0, format!("homecloud-link link-keys {}\n", self.state.lock().unwrap().link_keys.join(" ")), String::new()),
+                "link-keys" => (0, format!("homecloud-link link-keys {}\n", self.state.lock().link_keys.join(" ")), String::new()),
                 c if c.starts_with("link-keys-drop ") => {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock();
                     let named: Vec<&str> = c[15..].split(',').collect();
                     let before = st.link_keys.len();
                     st.link_keys.retain(|t| !named.contains(&t.as_str()));
@@ -535,7 +535,7 @@ impl Tablet {
             };
         }
         let input = String::from_utf8_lossy(input).into_owned();
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock();
         st.ran.push((command.to_string(), input.clone()));
         if command == "cat /etc/os-release" {
             return (0, "ID=remarkable\nIMG_VERSION=\"3.29.1.0\"\n".into(), String::new());
@@ -562,7 +562,7 @@ impl server::Handler for Tablet {
     type Error = russh::Error;
 
     async fn auth_none(&mut self, user: &str) -> Result<Auth, Self::Error> {
-        let st = self.state.lock().unwrap();
+        let st = self.state.lock();
         if user == "root" && st.none {
             return Ok(Auth::Accept);
         }
@@ -570,19 +570,19 @@ impl server::Handler for Tablet {
     }
 
     async fn authentication_banner(&mut self) -> Result<Option<String>, Self::Error> {
-        Ok(self.state.lock().unwrap().banner.clone())
+        Ok(self.state.lock().banner.clone())
     }
 
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
-        self.state.lock().unwrap().passwords += 1;
+        self.state.lock().passwords += 1;
         Ok(if user == "root" && password == PASSWORD { Auth::Accept } else { Auth::reject() })
     }
 
     async fn auth_publickey(&mut self, user: &str, key: server::VerifiedPublicKey<'_>) -> Result<Auth, Self::Error> {
-        let known = user == "root" && self.state.lock().unwrap().keys.iter().any(|k| k.key_data() == key.public_key.key_data());
+        let known = user == "root" && self.state.lock().keys.iter().any(|k| k.key_data() == key.public_key.key_data());
         self.by_key = known;
         if known {
-            self.state.lock().unwrap().logins += 1;
+            self.state.lock().logins += 1;
         }
         Ok(if known { Auth::Accept } else { Auth::reject() })
     }
@@ -596,9 +596,9 @@ impl server::Handler for Tablet {
         let command = String::from_utf8_lossy(data).into_owned();
         session.channel_success(channel)?;
         // a dispatcher that refuses before it reads its input: it says why, exits and closes, the input unread
-        let refuse = self.state.lock().unwrap().refuse_restore.filter(|_| self.by_key && command.starts_with("restore "));
+        let refuse = self.state.lock().refuse_restore.filter(|_| self.by_key && command.starts_with("restore "));
         if let Some(why) = refuse {
-            self.state.lock().unwrap().ran.push((command, String::new()));
+            self.state.lock().ran.push((command, String::new()));
             session.extended_data(channel, 1, format!("homecloud-link: {why}\n").into_bytes())?;
             session.exit_status_request(channel, 4)?;
             session.eof(channel)?;
@@ -610,7 +610,7 @@ impl server::Handler for Tablet {
     }
 
     async fn data(&mut self, channel: ChannelId, data: &[u8], _session: &mut Session) -> Result<(), Self::Error> {
-        let stops = self.state.lock().unwrap().restore_stops_after;
+        let stops = self.state.lock().restore_stops_after;
         if let Some((command, input)) = self.pending.get_mut(&channel) {
             input.extend_from_slice(data);
             // a tablet that stops reading: the session's loop waits, so no window comes back
@@ -623,25 +623,25 @@ impl server::Handler for Tablet {
 
     async fn channel_eof(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
         let Some((command, input)) = self.pending.remove(&channel) else { return Ok(()) };
-        if command == "restart" && std::mem::take(&mut self.state.lock().unwrap().reboots) {
+        if command == "restart" && std::mem::take(&mut self.state.lock().reboots) {
             session.close(channel)?;
             return Ok(());
         }
-        if command == "tailscale-setup install" && std::mem::take(&mut self.state.lock().unwrap().drops_tailscale) {
+        if command == "tailscale-setup install" && std::mem::take(&mut self.state.lock().drops_tailscale) {
             // the unit goes on without the link: the daemon is started, and the state line says so afterwards
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock();
             st.tailscale_sent = false;
             st.tailscale = super::tailscale::VERSION.into();
             drop(st);
             session.close(channel)?;
             return Ok(());
         }
-        if command.starts_with("vellum-add ") && std::mem::take(&mut self.state.lock().unwrap().drops_vellum) {
+        if command.starts_with("vellum-add ") && std::mem::take(&mut self.state.lock().drops_vellum) {
             session.close(channel)?;
             return Ok(());
         }
         if command == "vellum-log" {
-            self.state.lock().unwrap().vellum_logs += 1;
+            self.state.lock().vellum_logs += 1;
         }
         let (code, out, err) = self.answer(&command, &input);
         if !out.is_empty() {
@@ -713,11 +713,11 @@ async fn a_tablet_is_linked_checked_and_unlinked() {
     let pending = links.probe(DEVICE, &address).await.unwrap();
     assert!(!pending.linked);
     assert_eq!(fingerprint(&pending.host_key), host_key(1).public_key().fingerprint(HashAlg::Sha256).to_string());
-    assert!(state.lock().unwrap().ran.is_empty(), "first contact writes nothing");
+    assert!(state.lock().ran.is_empty(), "first contact writes nothing");
 
     let linked = confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     assert!(linked.linked && linked.version == "3.29.1.0", "{linked:?}");
-    let ran = state.lock().unwrap().ran.clone();
+    let ran = state.lock().ran.clone();
     assert_eq!(ran.len(), 2, "the dispatcher and the key line, on any software");
     assert_eq!(ran[0].1, DISPATCHER);
     assert!(ran[1].1.starts_with("no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty,command=\"/home/root/.homecloud/link.sh rmfakecloud-link-"));
@@ -738,7 +738,7 @@ async fn a_tablet_is_linked_checked_and_unlinked() {
     assert_eq!(links.all().len(), 1);
 
     assert_eq!(links.unlink(DEVICE).await, Ok(true));
-    assert!(state.lock().unwrap().keys.is_empty(), "the key is taken off the tablet");
+    assert!(state.lock().keys.is_empty(), "the key is taken off the tablet");
     assert!(!folder.exists() && links.all().is_empty());
 }
 
@@ -756,7 +756,7 @@ async fn a_changed_host_key_is_refused() {
     assert_eq!(confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap_err(), LinkError::HostKeyChanged);
     // a Check before the tablet proved itself gives its one answer, whatever went wrong
     assert_eq!(links.check(DEVICE).await.unwrap_err(), LinkError::Refused(super::NOT_PROVEN.into()));
-    assert!(state.lock().unwrap().ran.is_empty(), "nothing is sent to a tablet whose key changed");
+    assert!(state.lock().ran.is_empty(), "nothing is sent to a tablet whose key changed");
 }
 
 #[tokio::test]
@@ -802,7 +802,7 @@ async fn the_password_is_never_logged() {
     let e = confirm_link(&links, DEVICE, Secret::new(typed)).await.unwrap_err();
     assert_eq!(e, LinkError::PasswordRefused);
     tracing::info!("after the refusal: {e} {:?}", Secret::new(typed));
-    let logged = String::from_utf8(logged.lock().unwrap().clone()).unwrap();
+    let logged = String::from_utf8(logged.lock().clone()).unwrap();
     assert!(logged.contains("after the refusal"), "the log is captured");
     assert!(!logged.contains(typed) && !e.to_string().contains(typed), "{logged}");
     assert!(!format!("{e:?}").contains(typed));
@@ -817,11 +817,11 @@ async fn link_again_with_a_valid_key_over_a_non_usb_address_succeeds_without_a_p
     let (address, state) = tablet(host_key(1), "SSH-2.0-dropbear_2025.89", false).await;
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
-    let before = state.lock().unwrap().passwords;
+    let before = state.lock().passwords;
     // Link again over Wi-Fi: the link's own key and the pinned host key, no password
     let again = links.relink(DEVICE).await.unwrap();
     assert!(again.linked);
-    assert_eq!(state.lock().unwrap().passwords, before, "no password was tried");
+    assert_eq!(state.lock().passwords, before, "no password was tried");
     // a dispatcher older than 45 cannot take a new one over the key: Outdated, and the command links it once,
     // without a one-time code, as the host key is pinned already
     let (old, old_state) = tablet_with(host_key(2), "SSH-2.0-dropbear_2025.89", false, 44).await;
@@ -831,9 +831,9 @@ async fn link_again_with_a_valid_key_over_a_non_usb_address_succeeds_without_a_p
     info.proof.clear();
     links.save("other", &info).unwrap();
     let key = links.key("other").unwrap().public_key().clone();
-    old_state.lock().unwrap().keys.push(key);
+    old_state.lock().keys.push(key);
     assert_eq!(links.relink("other").await.unwrap_err(), LinkError::Outdated);
-    assert_eq!(old_state.lock().unwrap().passwords, 0);
+    assert_eq!(old_state.lock().passwords, 0);
     // a tablet never linked has nothing to link again with
     assert_eq!(links.relink("never").await.unwrap_err(), LinkError::NotLinked);
     // the root password only from this server's own USB network
@@ -853,26 +853,26 @@ async fn a_tablet_proves_itself_before_its_key_is_trusted() {
     info.address = "192.0.2.10".into();
     links.save(DEVICE, &info).unwrap();
     assert_eq!(confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap_err(), LinkError::NotPrivate);
-    assert!(state.lock().unwrap().ran.is_empty(), "nothing reached the tablet");
+    assert!(state.lock().ran.is_empty(), "nothing reached the tablet");
     assert!(super::over_usb("10.11.99.1") && super::over_usb(" 10.11.99.1:22 ") && !super::over_usb("192.168.1.2") && !super::over_usb("10.11.99.10"));
     // the paste command's way: an answer without the command's secret (another machine at the address) links
     // nothing and forgets the key that answered
     links.probe(DEVICE, &address).await.unwrap();
     let key = links.key(DEVICE).unwrap().public_key().clone();
-    state.lock().unwrap().keys.push(key);
-    state.lock().unwrap().proof = Some("0".repeat(64));
+    state.lock().keys.push(key);
+    state.lock().proof = Some("0".repeat(64));
     assert!(matches!(links.check(DEVICE).await, Err(LinkError::Refused(e)) if e.contains("did not prove itself")));
     let after = links.info(DEVICE).unwrap();
     assert!(!after.linked && after.host_key.is_empty() && after.proof.is_empty(), "nothing pinned");
     assert!(links.check(DEVICE).await.is_err(), "and nothing to reach without connecting again");
     // no secret at all is no proof either
     links.probe(DEVICE, &address).await.unwrap();
-    state.lock().unwrap().proof = None;
+    state.lock().proof = None;
     assert!(matches!(links.check(DEVICE).await, Err(LinkError::Refused(_))));
     // the tablet the command ran on gives back its secret: then, and only then, the key is trusted
     links.probe(DEVICE, &address).await.unwrap();
     let proof = links.info(DEVICE).unwrap().proof;
-    state.lock().unwrap().proof = Some(proof);
+    state.lock().proof = Some(proof);
     let linked = links.check(DEVICE).await.unwrap();
     assert!(linked.linked && linked.proven && linked.proof.is_empty() && !linked.host_key.is_empty());
     // once linked, no proof is asked again
@@ -883,7 +883,7 @@ struct Writer(Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for Writer {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        self.0.lock().extend_from_slice(buf);
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -974,14 +974,14 @@ async fn the_tablet_s_templates_are_fetched() {
     assert_eq!(links.run(DEVICE, Action::FetchTemplates, &Input { templates: templates.clone(), ..Input::default() }).await.unwrap_err(), LinkError::NotLinked);
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
-    let written = state.lock().unwrap().ran.len();
+    let written = state.lock().ran.len();
     let result = links.run(DEVICE, Action::FetchTemplates, &Input { templates: templates.clone(), ..Input::default() }).await.unwrap();
     assert_eq!(result["saved"], serde_json::json!(["Lines"]));
     let refused: Vec<&str> = result["refused"].as_array().unwrap().iter().map(|r| r["file"].as_str().unwrap()).collect();
     assert_eq!(refused, ["Broken.template", "notes.txt"]);
     assert_eq!(std::fs::read_to_string(templates.join("Lines.template")).unwrap(), TEMPLATE);
     assert!(!templates.join("Broken.template").exists());
-    assert_eq!(state.lock().unwrap().ran.len(), written, "fetching writes nothing on the tablet");
+    assert_eq!(state.lock().ran.len(), written, "fetching writes nothing on the tablet");
     assert_eq!(links.info(DEVICE).unwrap().templates_software, "3.29.1.0", "the software they came from is kept");
     assert!(Action::FetchTemplates.plan().check().is_ok());
     assert_eq!(Action::from_name("fetch-templates"), Some(Action::FetchTemplates));
@@ -1104,7 +1104,7 @@ async fn the_patches_are_installed_and_the_interface_restarts_only_within_the_li
     let (address, state) = tablet(host_key(1), "SSH-2.0-dropbear_2025.89", false).await;
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
-    let ran = state.lock().unwrap().ran.len();
+    let ran = state.lock().ran.len();
 
     let plan = Action::InstallPatches.plan();
     assert!(plan.check().is_ok());
@@ -1118,7 +1118,7 @@ async fn the_patches_are_installed_and_the_interface_restarts_only_within_the_li
     assert_eq!(result["written"].as_array().unwrap().len(), 3);
     // the patches' own config.qml: the address and a token, which only its sha256 here knows, for the account
     let token = {
-        let st = state.lock().unwrap();
+        let st = state.lock();
         let (_, qml) = st.clients.iter().find(|(n, _)| n == "homecloud/config.qml").expect("the config.qml is written");
         let qml = String::from_utf8(qml.clone()).unwrap();
         assert!(qml.contains("property string url: \"https://cloud.example.com\""), "{qml}");
@@ -1138,7 +1138,7 @@ async fn the_patches_are_installed_and_the_interface_restarts_only_within_the_li
     assert!(!redo_left(&after).contains(&"patches") && (after.software_from.is_empty() || after.redone.contains("patches")), "{after:?}");
     assert!(links.cloud_user(&token).is_none());
     {
-        let st = state.lock().unwrap();
+        let st = state.lock();
         assert_eq!(st.patches.len(), 4);
         for ((name, body), (want, text)) in st.patches.iter().zip(crate::tablet::PATCHES) {
             assert_eq!((name.as_str(), body.as_str()), (*want, *text));
@@ -1149,31 +1149,31 @@ async fn the_patches_are_installed_and_the_interface_restarts_only_within_the_li
 
     // on software the patches were not tested on: refused without Install anyway; with it, a trial that keeps what it
     // replaces, restarts and is put back when the interface does not run; the row remembers how it went
-    state.lock().unwrap().version = Some("3.30.0.1".into());
+    state.lock().version = Some("3.30.0.1".into());
     // while Install anyway is off, refused outright, even when the request asks for it
     let anyway = Input { anyway: true, ..cloud.clone() };
     let err = links.run(DEVICE, Action::InstallPatches, &anyway).await.unwrap_err();
     assert!(matches!(err, LinkError::Untested(ref v) if v == "3.30.0.1") && !err.to_string().contains("anyway"), "{err}");
-    assert!(state.lock().unwrap().trials.is_empty(), "nothing is written");
+    assert!(state.lock().trials.is_empty(), "nothing is written");
     let mut links = links;
     links.anyway = true;
     let err = links.run(DEVICE, Action::InstallPatches, &cloud).await.unwrap_err();
     assert!(matches!(err, LinkError::Unsupported(ref v) if v == "3.30.0.1") && err.to_string().contains("Install anyway"), "{err}");
-    assert!(state.lock().unwrap().trials.is_empty(), "nothing is written");
+    assert!(state.lock().trials.is_empty(), "nothing is written");
     let done = links.run(DEVICE, Action::InstallPatches, &anyway).await.unwrap();
     assert_eq!((done["tried"].as_str(), done["restarted"].as_bool()), (Some("worked"), Some(true)));
-    assert_eq!(std::mem::take(&mut state.lock().unwrap().trials), ["trial begin", "trial restart"]);
+    assert_eq!(std::mem::take(&mut state.lock().trials), ["trial begin", "trial restart"]);
     assert_eq!(links.info(DEVICE).unwrap().tries.get("patches"), Some(&Try { version: "3.30.0.1".into(), worked: true }));
-    state.lock().unwrap().trial_ends = "putback";
+    state.lock().trial_ends = "putback";
     let err = links.run(DEVICE, Action::InstallPatches, &anyway).await.unwrap_err();
     assert_eq!(err.to_string(), "Did not work on 3.30.0.1: put back");
     assert_eq!(links.info(DEVICE).unwrap().tries.get("patches"), Some(&Try { version: "3.30.0.1".into(), worked: false }));
-    state.lock().unwrap().trial_ends = "putback-failing";
+    state.lock().trial_ends = "putback-failing";
     assert!(links.run(DEVICE, Action::InstallPatches, &anyway).await.unwrap_err().to_string().contains("restart the tablet"));
     // what does not depend on the software runs on any, with no trial
     links.run(DEVICE, Action::Restart, &Input::default()).await.unwrap();
     {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock();
         st.trials.clear();
         st.trial_ends = "";
         st.version = None;
@@ -1181,30 +1181,30 @@ async fn the_patches_are_installed_and_the_interface_restarts_only_within_the_li
     }
     // on tested software Install anyway changes nothing: no trial
     links.run(DEVICE, Action::InstallPatches, &anyway).await.unwrap();
-    assert!(state.lock().unwrap().trials.is_empty());
+    assert!(state.lock().trials.is_empty());
 
     // restarts, as often as asked, and the mods loaded again
     for n in 1..=5 {
         let done = links.run(DEVICE, Action::Restart, &Input::default()).await.unwrap();
         assert_eq!((done["restarted"].as_bool(), done["mods"].as_bool()), (Some(true), Some(true)));
-        assert_eq!(state.lock().unwrap().restarted, n);
+        assert_eq!(state.lock().restarted, n);
     }
     // an interface that fails by itself: refused, and nothing restarts
-    state.lock().unwrap().failing = true;
+    state.lock().failing = true;
     let err = links.run(DEVICE, Action::Restart, &Input::default()).await.unwrap_err();
     assert_eq!(err, LinkError::Failing);
     assert!(err.to_string().contains("Restart the tablet"));
-    assert_eq!(state.lock().unwrap().restarted, 5);
+    assert_eq!(state.lock().restarted, 5);
     // a restart after which xovi is not loaded says so instead of success
     {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock();
         st.failing = false;
         st.mods = "no";
     }
     let err = links.run(DEVICE, Action::Restart, &Input::default()).await.unwrap_err();
     assert!(err.to_string().contains("mods did not load"), "{err}");
     // a tablet without xovi restarts plainly
-    state.lock().unwrap().mods = "none";
+    state.lock().mods = "none";
     assert_eq!(links.run(DEVICE, Action::Restart, &Input::default()).await.unwrap()["mods"], false);
     assert_eq!(Action::from_name("install-patches"), Some(Action::InstallPatches));
     assert_eq!(Action::from_name("restart"), Some(Action::Restart));
@@ -1228,29 +1228,29 @@ async fn a_tablet_linked_before_pairing_is_paired_and_its_link_joins_the_device(
     // an address the proxy answers for itself is refused before anything is written
     let bad = Input { upstream: "https://local.appspot.com".into(), ..Input::default() };
     assert!(matches!(links.run(&id, Action::Pair, &bad).await, Err(LinkError::Refused(_))));
-    assert!(state.lock().unwrap().code.is_empty());
+    assert!(state.lock().code.is_empty());
     // a patch that does not arrive whole stops Pair before the proxy and any restart
-    state.lock().unwrap().lose_input = true;
+    state.lock().lose_input = true;
     let err = links.run(&id, Action::Pair, &input).await.unwrap_err();
     assert!(err.to_string().contains("did not arrive whole"), "{err}");
     {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock();
         assert!(st.patches.is_empty() && st.proxy.is_empty() && st.restarted == 0 && st.code.is_empty());
         st.lose_input = false;
     }
     // while the interface fails by itself Pair writes nothing
-    state.lock().unwrap().failing = true;
+    state.lock().failing = true;
     assert_eq!(links.run(&id, Action::Pair, &input).await.unwrap_err(), LinkError::Failing);
-    assert!(state.lock().unwrap().code.is_empty() && state.lock().unwrap().patches.is_empty());
-    state.lock().unwrap().failing = false;
+    assert!(state.lock().code.is_empty() && state.lock().patches.is_empty());
+    state.lock().failing = false;
     // the tablet has the pinned installer already: it is not downloaded or written again
-    state.lock().unwrap().installer = super::proxy::for_board("reMarkable Chiappa").unwrap().1.to_string();
+    state.lock().installer = super::proxy::for_board("reMarkable Chiappa").unwrap().1.to_string();
     let result = links.run(&id, Action::Pair, &input).await.unwrap();
     assert_eq!(result["written"].as_array().unwrap().len(), 3, "the patches and their config.qml");
     assert_eq!(result["installer"], false);
     assert_eq!(result["token"], true, "Pair says the tablet still holds a device token");
     {
-        let st = state.lock().unwrap();
+        let st = state.lock();
         assert!(!st.installer_written);
         assert_eq!(st.code, "abcdefgh");
         assert_eq!((st.proxy.as_str(), st.restarted), ("http://192.0.2.10:3000", 2));
@@ -1260,7 +1260,7 @@ async fn a_tablet_linked_before_pairing_is_paired_and_its_link_joins_the_device(
     assert!(waiting.pairing_left().is_some_and(|left| left > 290) && waiting.pair_token == Some(true) && !waiting.pair_typed);
     // Pair again while the code works: a new code only, nothing written or restarted
     {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock();
         st.failing = true;
         st.patches.clear();
     }
@@ -1268,7 +1268,7 @@ async fn a_tablet_linked_before_pairing_is_paired_and_its_link_joins_the_device(
     let result = links.run(&id, Action::Pair, &again).await.unwrap();
     assert_eq!((result["again"].as_bool(), result["token"].as_bool()), (Some(true), Some(true)));
     {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock();
         assert_eq!((st.code.as_str(), st.restarted, st.patches.len()), ("ijklmnop", 2, 0));
         st.failing = false;
     }
@@ -1280,7 +1280,7 @@ async fn a_tablet_linked_before_pairing_is_paired_and_its_link_joins_the_device(
     assert!(links.info(&id).unwrap().pairing_left().is_none());
     let input = Input { code: "abcdefgh".into(), ..input };
     links.run(&id, Action::Pair, &input).await.unwrap();
-    assert_eq!(state.lock().unwrap().restarted, 4);
+    assert_eq!(state.lock().restarted, 4);
 
     // the tablet pairs with that code: the link is the device's now, and its key keeps its first tag
     assert!(!links.paired("zzzzzzzz", "RM03A0000000000", ACCOUNT), "another code is not this link's");
@@ -1316,20 +1316,20 @@ async fn a_tablet_added_again_takes_the_place_of_its_link_before() {
     assert!(links.info(&id).is_none() && links.key_line(DEVICE).unwrap() != before);
     // the old link's key is still on the tablet, beside one this server never made
     assert_eq!(links.info(DEVICE).unwrap().replaced, vec![DEVICE.to_string()]);
-    state.lock().unwrap().link_keys = vec![DEVICE.into(), "new-ffffffffffff".into()];
+    state.lock().link_keys = vec![DEVICE.into(), "new-ffffffffffff".into()];
     let checked = links.check(DEVICE).await.unwrap();
     assert!(checked.linked, "the new key works");
     // the check takes the replaced link's line off, and says the unknown one without touching it
-    assert_eq!(state.lock().unwrap().link_keys, vec!["new-ffffffffffff".to_string()]);
+    assert_eq!(state.lock().link_keys, vec!["new-ffffffffffff".to_string()]);
     assert!(checked.replaced.is_empty());
     assert_eq!(checked.other_keys, vec!["new-ffffffffffff".to_string()]);
     // a link this server has, waiting for its tablet, is not unknown
     let waiting = links.create("admin").unwrap();
-    state.lock().unwrap().link_keys.push(waiting.clone());
+    state.lock().link_keys.push(waiting.clone());
     assert_eq!(links.check(DEVICE).await.unwrap().other_keys, vec!["new-ffffffffffff".to_string()]);
     // Remove takes off what the tablet names now that no link here has, and nothing else
     assert_eq!(links.drop_other_keys(DEVICE).await.unwrap(), 1);
-    assert_eq!(state.lock().unwrap().link_keys, vec![waiting.clone()]);
+    assert_eq!(state.lock().link_keys, vec![waiting.clone()]);
     assert!(links.info(DEVICE).unwrap().other_keys.is_empty());
     assert_eq!(links.drop_other_keys(DEVICE).await.unwrap(), 0, "nothing left to remove");
 }
@@ -1344,7 +1344,7 @@ async fn one_action_runs_on_a_tablet_at_a_time_and_a_reboot_mid_action_is_said()
     // while an action holds the tablet, a second one is refused at once, saying what holds it, and nothing runs on
     // the tablet
     let held = links.hold_as(DEVICE, "a backup").unwrap();
-    let ran = state.lock().unwrap().ran.len();
+    let ran = state.lock().ran.len();
     // refused at once: each answers on its first poll, before anything waits on the tablet or a clock
     use futures::FutureExt;
     let at_once = |r: Option<Result<(), LinkError>>| r.expect("answered on its first poll, without waiting");
@@ -1357,7 +1357,7 @@ async fn one_action_runs_on_a_tablet_at_a_time_and_a_reboot_mid_action_is_said()
         assert_eq!(e, LinkError::HeldBy("a backup".into()));
         assert_eq!(e.to_string(), "a backup runs on this tablet now: wait for it to finish, then try again");
     }
-    assert!(state.lock().unwrap().restarted == 0 && state.lock().unwrap().ran.len() == ran);
+    assert!(state.lock().restarted == 0 && state.lock().ran.len() == ran);
     assert_eq!(links.holder(DEVICE).as_deref(), Some("a backup"));
     drop(held);
     // a read holding the tablet makes a press wait for it, not fail; another read is refused at once
@@ -1371,19 +1371,19 @@ async fn one_action_runs_on_a_tablet_at_a_time_and_a_reboot_mid_action_is_said()
     let input = Input::default();
     let (pressed, ()) = tokio::join!(links.run(DEVICE, Action::Restart, &input), let_go);
     pressed.unwrap();
-    assert!(started.elapsed() >= Duration::from_millis(400) && state.lock().unwrap().restarted == 1, "the press ran once the read ended");
+    assert!(started.elapsed() >= Duration::from_millis(400) && state.lock().restarted == 1, "the press ran once the read ended");
     let held = links.hold(DEVICE).unwrap();
     // another tablet is not held
     assert_eq!(links.check("RM03B0000000000").await.unwrap_err(), LinkError::NotLinked);
     drop(held);
     assert!(links.run(DEVICE, Action::Restart, &Input::default()).await.is_ok(), "let go when the action ends");
     // the interface crashed on its way out and was started again: said, not an error
-    state.lock().unwrap().crashes = true;
+    state.lock().crashes = true;
     let done = links.run(DEVICE, Action::Restart, &Input::default()).await.unwrap();
     assert_eq!((done["mods"].as_bool(), done["crashedOnExit"].as_bool()), (Some(true), Some(true)));
     assert!(links.run(DEVICE, Action::Restart, &Input::default()).await.unwrap().get("crashedOnExit").is_none());
     // the session ends without an answer: the tablet restarted during the step, and the tablet is let go
-    state.lock().unwrap().reboots = true;
+    state.lock().reboots = true;
     assert_eq!(links.run(DEVICE, Action::Restart, &Input::default()).await.unwrap_err(), LinkError::Dropped);
     assert!(links.check(DEVICE).await.is_ok());
 }
@@ -1399,7 +1399,7 @@ async fn a_link_with_the_older_dispatcher_keeps_working_and_asks_again_for_the_n
     let templates = data.path().join("templates");
     assert!(links.run(DEVICE, Action::FetchTemplates, &Input { templates, ..Input::default() }).await.is_ok());
     assert_eq!(links.run(DEVICE, Action::InstallPatches, &Input { cloud_url: "https://cloud.example.com".into(), uid: "admin".into(), ..Input::default() }).await.unwrap_err(), LinkError::Outdated);
-    assert!(state.lock().unwrap().patches.is_empty());
+    assert!(state.lock().patches.is_empty());
     // dispatcher 3 to 9 listed no templates: linking again is asked for
     let (address, _) = tablet_with(host_key(2), "SSH-2.0-dropbear_2025.89", false, 9).await;
     links.probe("RM03B0000000000", &address).await.unwrap();
@@ -1419,21 +1419,21 @@ async fn triple_tap_is_installed_from_its_pinned_files_and_shows_its_version() {
         super::tripletap::preload(from, b"made up");
     }
     // refused while the interface fails by itself, before anything is written
-    state.lock().unwrap().failing = true;
+    state.lock().failing = true;
     assert_eq!(links.run(DEVICE, Action::InstallTripletap, &Input::default()).await.unwrap_err(), LinkError::Failing);
-    assert!(state.lock().unwrap().tripletap_files.is_empty());
-    state.lock().unwrap().failing = false;
+    assert!(state.lock().tripletap_files.is_empty());
+    state.lock().failing = false;
     let done = links.run(DEVICE, Action::InstallTripletap, &Input::default()).await.unwrap();
     assert_eq!((done["tripletap"].as_str(), done["mods"].as_bool()), (Some("v1.1.1"), Some(true)));
     {
-        let st = state.lock().unwrap();
+        let st = state.lock();
         // the Paper Pro's own evtest, one of each file
         assert_eq!(st.tripletap_files, ["main.sh", "config.default", "enable.sh", "uninstall.sh", "xovi-tripletap.service", "evtest"]);
         assert_eq!(st.restarted, 1);
     }
     assert_eq!(links.info(DEVICE).unwrap().tripletap, "v1.1.1");
     // Check link reads it from the tablet
-    state.lock().unwrap().tripletap.clear();
+    state.lock().tripletap.clear();
     assert_eq!(links.check(DEVICE).await.unwrap().tripletap, "");
     // automatic updates: switched off and read back, and the page's system state follows
     let off = links.run(DEVICE, Action::UpdatesOff, &Input::default()).await.unwrap();
@@ -1442,7 +1442,7 @@ async fn triple_tap_is_installed_from_its_pinned_files_and_shows_its_version() {
     assert_eq!(links.info(DEVICE).unwrap().system.get("autoupdate").map(String::as_str), Some("off"));
     let on = links.run(DEVICE, Action::UpdatesOn, &Input::default()).await.unwrap();
     assert_eq!(on["autoupdate"].as_str(), Some("on"));
-    assert_eq!(state.lock().unwrap().updates_runs, 2);
+    assert_eq!(state.lock().updates_runs, 2);
     for a in [Action::UpdatesOff, Action::UpdatesOn] {
         let plan = a.plan();
         assert!(plan.check().is_ok() && Action::from_name(a.name()) == Some(a) && a.needs() == 20, "{plan:?}");
@@ -1464,86 +1464,86 @@ async fn the_integrations_clients_are_installed_with_a_new_token_kept_once_the_t
     crate::tablet::preload_sidebar(vec![("rmpaprika-sidebar-3.29.qmd", "made up entry".into()), ("rmpaprika.qml", "made up app".into())]);
     let kept = Arc::new(Mutex::new(0));
     let k = kept.clone();
-    let input = Input { config: "made up config".into(), keep: Some(Keep(Arc::new(move || { *k.lock().unwrap() += 1; Ok(()) }))), ..Input::default() };
+    let input = Input { config: "made up config".into(), keep: Some(Keep(Arc::new(move || { *k.lock() += 1; Ok(()) }))), ..Input::default() };
     // refused while the interface fails by itself, before anything is written or a token kept
-    state.lock().unwrap().failing = true;
+    state.lock().failing = true;
     assert_eq!(links.run(DEVICE, Action::InstallObsidian, &input).await.unwrap_err(), LinkError::Failing);
-    assert!(state.lock().unwrap().clients.is_empty() && *kept.lock().unwrap() == 0);
-    state.lock().unwrap().failing = false;
+    assert!(state.lock().clients.is_empty() && *kept.lock() == 0);
+    state.lock().failing = false;
     // without this server's Home cloud patch on the tablet, refused before anything is written
     assert!(matches!(links.run(DEVICE, Action::InstallObsidian, &input).await.unwrap_err(), LinkError::Refused(e) if e.contains("Install patches")));
-    assert!(state.lock().unwrap().clients.is_empty() && *kept.lock().unwrap() == 0);
+    assert!(state.lock().clients.is_empty() && *kept.lock() == 0);
     let cloud = Input { cloud_url: "https://cloud.example.com".into(), uid: "admin".into(), ..Input::default() };
     links.run(DEVICE, Action::InstallPatches, &cloud).await.unwrap();
-    state.lock().unwrap().clients.clear();
+    state.lock().clients.clear();
     // rmObsidian's menu entry and config.qml, the icons it no longer uses removed, then a restart through xovi's start
     let done = links.run(DEVICE, Action::InstallObsidian, &input).await.unwrap();
     assert_eq!((done["obsidian"].as_str(), done["mods"].as_bool()), (Some("25641b3d"), Some(true)));
     {
-        let st = state.lock().unwrap();
+        let st = state.lock();
         let names: Vec<_> = st.clients.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["rmobsidian/rmobsidian-3.29.qmd", "rmobsidian/config.qml"]);
         assert_eq!(st.clients[1].1, b"made up config");
         assert_eq!(st.removed, ["rmobsidian/archive-cloud.svg", "rmobsidian/archive-server.svg"]);
         assert_eq!(st.restarted, 1);
     }
-    assert_eq!(*kept.lock().unwrap(), 1, "the token is kept once the tablet has the config.qml");
+    assert_eq!(*kept.lock(), 1, "the token is kept once the tablet has the config.qml");
     // what is installed is read again after the action, for the pages' rows
     let entry_sum = super::proxy::sha256(b"made up entry");
     assert_eq!(links.info(DEVICE).unwrap().installed.get("rmobsidian"), Some(&entry_sum));
     // a menu entry changed on the tablet by hand is not replaced unasked; Reinstall replaces it
-    state.lock().unwrap().hand = vec![("rmobsidian".into(), "3".repeat(64))];
-    state.lock().unwrap().clients.clear();
+    state.lock().hand = vec![("rmobsidian".into(), "3".repeat(64))];
+    state.lock().clients.clear();
     assert!(matches!(links.run(DEVICE, Action::InstallObsidian, &input).await.unwrap_err(), LinkError::Refused(e) if e.contains("Reinstall")));
-    assert!(state.lock().unwrap().clients.is_empty(), "nothing was written");
+    assert!(state.lock().clients.is_empty(), "nothing was written");
     let reinstall = Input { replace: true, ..input.clone() };
     links.run(DEVICE, Action::InstallObsidian, &reinstall).await.unwrap();
-    state.lock().unwrap().hand.clear();
+    state.lock().hand.clear();
     // rmPaprika before 3.29.1: the app for AppLoad, the sidebar entry and config.qml
-    state.lock().unwrap().version = Some("3.29.0.85".into());
+    state.lock().version = Some("3.29.0.85".into());
     let done = links.run(DEVICE, Action::InstallPaprika, &input).await.unwrap();
     assert_eq!((done["appload"].as_bool(), done["sidebar"].as_bool(), done["paprika"].as_str()), (Some(true), Some(true), Some(crate::tablet::RMPAPRIKA_VERSION)));
-    assert_eq!(state.lock().unwrap().clients.len(), 2 + 6);
-    assert!(!state.lock().unwrap().removed.iter().any(|r| r == "rmpaprika/appload"), "the AppLoad copy stays before 3.29.1");
+    assert_eq!(state.lock().clients.len(), 2 + 6);
+    assert!(!state.lock().removed.iter().any(|r| r == "rmpaprika/appload"), "the AppLoad copy stays before 3.29.1");
     // from 3.29.1 on the sidebar entry alone: no AppLoad file is written, and the copy there is moved aside before
     // the restart, on an install and on a repair alike
-    state.lock().unwrap().version = Some("3.29.1.0".into());
+    state.lock().version = Some("3.29.1.0".into());
     for _ in 0..2 {
-        let before = state.lock().unwrap().clients.len();
-        let restarted = state.lock().unwrap().restarted;
+        let before = state.lock().clients.len();
+        let restarted = state.lock().restarted;
         let done = links.run(DEVICE, Action::InstallPaprika, &input).await.unwrap();
         assert_eq!((done["appload"].as_bool(), done["sidebar"].as_bool()), (Some(false), Some(true)));
-        let st = state.lock().unwrap();
+        let st = state.lock();
         let written: Vec<_> = st.clients[before..].iter().map(|(n, _)| n.as_str()).collect();
         assert!(written.iter().all(|n| !["rmpaprika/manifest.json", "rmpaprika/icon.png", "rmpaprika/resources.rcc"].contains(n)), "{written:?}");
         assert_eq!(st.removed.last().map(String::as_str), Some("rmpaprika/appload"));
         assert_eq!(st.restarted, restarted + 1);
     }
-    assert_eq!(state.lock().unwrap().removed.iter().filter(|r| *r == "rmpaprika/appload").count(), 2);
+    assert_eq!(state.lock().removed.iter().filter(|r| *r == "rmpaprika/appload").count(), 2);
     // without AppLoad the sidebar entry alone opens the app
-    state.lock().unwrap().version = Some("3.29.0.85".into());
-    state.lock().unwrap().no_appload = true;
+    state.lock().version = Some("3.29.0.85".into());
+    state.lock().no_appload = true;
     let done = links.run(DEVICE, Action::InstallPaprika, &input).await.unwrap();
     assert_eq!((done["appload"].as_bool(), done["sidebar"].as_bool()), (Some(false), Some(true)));
-    assert_eq!(*kept.lock().unwrap(), 6, "once more for the Reinstall");
+    assert_eq!(*kept.lock(), 6, "once more for the Reinstall");
     // Update all: each piece written without its restart, which the run's last action makes once
     for a in [Action::InstallObsidian, Action::InstallPaprika] {
-        let restarted = state.lock().unwrap().restarted;
+        let restarted = state.lock().restarted;
         let done = links.run(DEVICE, a, &Input { later: true, replace: true, ..input.clone() }).await.unwrap();
         assert_eq!(done["restarted"], false, "{a:?}");
-        assert_eq!(state.lock().unwrap().restarted, restarted, "{a:?}: the interface is not restarted");
+        assert_eq!(state.lock().restarted, restarted, "{a:?}: the interface is not restarted");
     }
-    let restarted = state.lock().unwrap().restarted;
+    let restarted = state.lock().restarted;
     assert_eq!(links.run(DEVICE, Action::InstallPaprika, &input).await.unwrap()["restarted"], true);
-    assert_eq!(state.lock().unwrap().restarted, restarted + 1, "without later, the one restart");
+    assert_eq!(state.lock().restarted, restarted + 1, "without later, the one restart");
     // Check link reads what is on the tablet: a menu entry of another commit, and the app
     let check = links.check(DEVICE).await.unwrap();
     assert_eq!((check.obsidian.as_str(), check.paprika.as_str()), ("another version", "another version"));
     // a file that did not arrive whole keeps no token
-    state.lock().unwrap().lose_input = true;
-    let before = *kept.lock().unwrap();
+    state.lock().lose_input = true;
+    let before = *kept.lock();
     assert!(links.run(DEVICE, Action::InstallObsidian, &input).await.is_err());
-    assert_eq!(*kept.lock().unwrap(), before);
+    assert_eq!(*kept.lock(), before);
     for a in [Action::InstallObsidian, Action::InstallPaprika] {
         let plan = a.plan();
         assert!(plan.check().is_ok() && plan.steps.iter().all(|s| !matches!(s, Step::Write { path, .. } if !path.starts_with("/home/root/"))), "{plan:?}");
@@ -2856,23 +2856,23 @@ async fn repair_writes_a_clients_config_again_restarts_and_checks_it() {
     let info = links.info(DEVICE).unwrap();
     assert_eq!((done["restarted"].as_bool(), done["url"].as_str()), (Some(true), Some("https://cloud.example.com")));
     assert_eq!(info.configs["homecloud"].sum, info.cloud_token, "the tablet's file holds the token this server keeps");
-    assert_eq!(state.lock().unwrap().restarted, 1);
+    assert_eq!(state.lock().restarted, 1);
     // a client's: its config.qml with the token, kept here once the tablet has it, then a restart
     let kept = Arc::new(Mutex::new(0));
     let k = kept.clone();
-    let paprika = Input { client: "rmpaprika".into(), config: "    property string url: \"https://cloud.example.com/paprika\"\n    property string token: \"T\"\n".into(), keep: Some(Keep(Arc::new(move || { *k.lock().unwrap() += 1; Ok(()) }))), ..Input::default() };
+    let paprika = Input { client: "rmpaprika".into(), config: "    property string url: \"https://cloud.example.com/paprika\"\n    property string token: \"T\"\n".into(), keep: Some(Keep(Arc::new(move || { *k.lock() += 1; Ok(()) }))), ..Input::default() };
     let done = links.run(DEVICE, Action::RepairConfig, &paprika).await.unwrap();
-    assert_eq!((done["sum"].as_str(), *kept.lock().unwrap(), state.lock().unwrap().restarted), (Some(super::proxy::sha256(b"T").as_str()), 1, 2));
+    assert_eq!((done["sum"].as_str(), *kept.lock(), state.lock().restarted), (Some(super::proxy::sha256(b"T").as_str()), 1, 2));
     assert_eq!(links.info(DEVICE).unwrap().configs["rmpaprika"].url, "https://cloud.example.com/paprika");
     // refused while the interface fails by itself, before anything is written; another name is refused
-    state.lock().unwrap().failing = true;
+    state.lock().failing = true;
     assert_eq!(links.run(DEVICE, Action::RepairConfig, &paprika).await.unwrap_err(), LinkError::Failing);
-    state.lock().unwrap().failing = false;
-    assert_eq!(*kept.lock().unwrap(), 1);
+    state.lock().failing = false;
+    assert_eq!(*kept.lock(), 1);
     let other = Input { client: "../ssh".into(), ..Input::default() };
     assert!(matches!(links.run(DEVICE, Action::RepairConfig, &other).await.unwrap_err(), LinkError::Refused(_)));
     // Check link reads the files again
-    state.lock().unwrap().clients.clear();
+    state.lock().clients.clear();
     assert!(links.check(DEVICE).await.unwrap().configs.is_empty(), "no config.qml left on the tablet");
     let plan = Action::RepairConfig.plan();
     assert!(plan.check().is_ok() && Action::from_name("repair-config") == Some(Action::RepairConfig) && plan.steps.iter().any(|s| matches!(s, Step::Restart { .. })));
@@ -2909,13 +2909,13 @@ async fn vellum_actions_run_through_the_link_with_their_names_checked_first() {
     for (action, arg, version) in [("vellum-del", "demo", "1.0"), ("vellum-upgrade", "all", "1.0"), ("vellum-add", "demo", "-1"), ("vellum-add", "demo", "1 0"), ("vellum-log", "", "1.0"), ("vellum-log", "demo", "")] {
         assert!(matches!(links.vellum_planned(DEVICE, action, arg, version).await, Err(LinkError::Refused(_))), "{action} {arg} {version}");
     }
-    assert_eq!(state.lock().unwrap().vellum, ["vellum-add demo", "vellum-upgrade all", "vellum-upgrade demo 1.1.0-r0"]);
+    assert_eq!(state.lock().vellum, ["vellum-add demo", "vellum-upgrade all", "vellum-upgrade demo 1.1.0-r0"]);
     assert!(!links.info(DEVICE).unwrap().system.is_empty(), "the system is read again after a write");
     // not while the interface fails by itself; not with an older dispatcher
-    state.lock().unwrap().failing = true;
+    state.lock().failing = true;
     assert_eq!(links.vellum(DEVICE, "vellum-del", "demo").await.unwrap_err(), LinkError::Failing);
-    state.lock().unwrap().failing = false;
-    assert_eq!(state.lock().unwrap().vellum.len(), 3);
+    state.lock().failing = false;
+    assert_eq!(state.lock().vellum.len(), 3);
     let (older, _) = tablet_with(host_key(4), "SSH-2.0-dropbear_2025.89", false, VELLUM_DISPATCHER - 1).await;
     let other = Links::new(data.path());
     other.probe("RM02B0000000002", &older).await.unwrap();
@@ -2927,34 +2927,34 @@ async fn vellum_actions_run_through_the_link_with_their_names_checked_first() {
     confirm_link(&other, "RM02B0000000003", Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(other.vellum_planned("RM02B0000000003", "vellum-add", "demo", "1.0.0-r1").await.unwrap_err(), LinkError::Outdated);
     assert_eq!(other.vellum_planned("RM02B0000000003", "vellum-log", "", "").await.unwrap_err(), LinkError::Outdated);
-    assert!(before_state.lock().unwrap().vellum.is_empty(), "nothing ran");
+    assert!(before_state.lock().vellum.is_empty(), "nothing ran");
     // a link that ends before the tablet's action does: the server reads the unit's log over a new connection
-    state.lock().unwrap().drops_vellum = true;
-    let logs = state.lock().unwrap().vellum_logs;
+    state.lock().drops_vellum = true;
+    let logs = state.lock().vellum_logs;
     let e = links.vellum(DEVICE, "vellum-add", "demo").await.unwrap_err().to_string();
     assert!(e.contains("the link ended before the tablet's Vellum action did") && e.contains("the tablet finishes it"), "{e}");
-    assert_eq!(state.lock().unwrap().vellum_logs, logs + 1, "vellum-log read after");
+    assert_eq!(state.lock().vellum_logs, logs + 1, "vellum-log read after");
     // a writing action needs the dispatcher whose unit carries it whole; reading does not
     let (unitless, unitless_state) = tablet_with(host_key(6), "SSH-2.0-dropbear_2025.89", false, VELLUM_UNIT_DISPATCHER - 1).await;
     other.probe("RM02B0000000004", &unitless).await.unwrap();
     confirm_link(&other, "RM02B0000000004", Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(other.vellum("RM02B0000000004", "vellum-add", "demo").await.unwrap_err(), LinkError::Outdated);
     assert!(other.vellum("RM02B0000000004", "vellum-state", "").await.is_ok());
-    assert!(unitless_state.lock().unwrap().vellum.is_empty(), "nothing ran");
+    assert!(unitless_state.lock().vellum.is_empty(), "nothing ran");
     // several names in one vellum-del: their form is checked first, and they need dispatcher 65
     let seventeen = (0..17).map(|i| format!("p{i}")).collect::<Vec<_>>().join(",");
     for arg in [",demo", "demo,", "demo,,other", "demo,all", "demo,-x", "demo other", seventeen.as_str()] {
         assert!(matches!(links.vellum_planned(DEVICE, "vellum-del", arg, "").await, Err(LinkError::Refused(_))), "{arg}");
     }
     assert!(matches!(links.vellum_planned(DEVICE, "vellum-add", "demo,other", "").await, Err(LinkError::Refused(_))));
-    let ran = state.lock().unwrap().vellum.len();
+    let ran = state.lock().vellum.len();
     let _ = links.vellum(DEVICE, "vellum-del", "demo,other").await;
-    assert_eq!(state.lock().unwrap().vellum.get(ran).map(String::as_str), Some("vellum-del demo,other"), "one action for both");
+    assert_eq!(state.lock().vellum.get(ran).map(String::as_str), Some("vellum-del demo,other"), "one action for both");
     let (single, single_state) = tablet_with(host_key(7), "SSH-2.0-dropbear_2025.89", false, super::VELLUM_MANY_DISPATCHER - 1).await;
     other.probe("RM02B0000000005", &single).await.unwrap();
     confirm_link(&other, "RM02B0000000005", Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(other.vellum("RM02B0000000005", "vellum-del", "demo,other").await.unwrap_err(), LinkError::Outdated);
-    assert!(single_state.lock().unwrap().vellum.is_empty(), "nothing ran");
+    assert!(single_state.lock().vellum.is_empty(), "nothing ran");
 }
 
 #[tokio::test]
@@ -2967,7 +2967,7 @@ async fn the_converter_is_installed_from_the_image_and_removed() {
     // an image without the program refuses before anything is written
     super::converter::set_program(Some(data.path().join("no-such-program")));
     assert!(matches!(links.run(DEVICE, Action::InstallConverter, &Input::default()).await.unwrap_err(), LinkError::Refused(e) if e.contains("no rm-convert")));
-    assert!(state.lock().unwrap().clients.is_empty());
+    assert!(state.lock().clients.is_empty());
     let program = data.path().join("rm-convert");
     std::fs::write(&program, b"made up program").unwrap();
     super::converter::set_program(Some(program));
@@ -2975,7 +2975,7 @@ async fn the_converter_is_installed_from_the_image_and_removed() {
     let ours = super::proxy::sha256(b"made up program");
     assert_eq!((done["converter"].as_str(), done["mods"].as_bool()), (Some(&ours[..8]), Some(true)));
     {
-        let st = state.lock().unwrap();
+        let st = state.lock();
         let names: Vec<_> = st.clients.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["rm-convert/rm-convert", "rm-convert/rm-convert.sh", "rm-convert/rm-convert-3.29.qmd"]);
         assert_eq!((st.clients[0].1.as_slice(), st.clients[1].1.as_slice()), (&b"made up program"[..], super::converter::HOOK.as_bytes()));
@@ -2989,7 +2989,7 @@ async fn the_converter_is_installed_from_the_image_and_removed() {
     let done = links.run(DEVICE, Action::RemoveConverter, &Input::default()).await.unwrap();
     assert_eq!(done["removed"].as_bool(), Some(true));
     {
-        let st = state.lock().unwrap();
+        let st = state.lock();
         assert_eq!((st.removed.last().map(String::as_str), st.restarted), (Some("rm-convert"), 2));
     }
     // a server without the program shows no row for a tablet without it
@@ -3106,20 +3106,20 @@ async fn settings_and_backups_go_through_the_link() {
     assert_eq!(conf["sections"][0]["settings"][1], serde_json::json!({"key": "UserToken", "hidden": true}));
     assert_eq!(conf["sections"][1]["name"], "Wifi");
     assert_eq!(conf["copies"], serde_json::json!(["xochitl.conf.20261217T170202Z.1762", "xochitl.conf.20261217T165439Z.92184"]));
-    let ran = state.lock().unwrap().ran.len();
+    let ran = state.lock().ran.len();
     let done = links.conf_set(DEVICE, "General", "WebInterfaceEnabled", "true").await.unwrap();
     assert_eq!((done["backup"].as_str(), done["mods"].as_bool()), (Some("xochitl.conf.20261217T180000Z.7"), Some(true)));
-    assert_eq!(state.lock().unwrap().ran[ran..].last().unwrap(), &("conf-set General WebInterfaceEnabled".to_string(), "true\n".to_string()));
+    assert_eq!(state.lock().ran[ran..].last().unwrap(), &("conf-set General WebInterfaceEnabled".to_string(), "true\n".to_string()));
     // refused here before the tablet is asked: a secret, names that are not plain words, a value of more than a line
     for (section, key, value) in [("General", "UserToken", "x"), ("General", "devicetoken", "x"), ("Gen eral", "A", "x"), ("General", "A;B", "x"), ("General", "A", "x\ny"), ("General", "A", &"x".repeat(301))] {
         assert!(matches!(links.conf_set(DEVICE, section, key, value).await, Err(LinkError::Refused(_))), "{key}");
     }
     assert!(matches!(links.conf_restore(DEVICE, "../xochitl.conf").await, Err(LinkError::Refused(_))));
     links.conf_restore(DEVICE, "xochitl.conf.20261217T165439Z.92184").await.unwrap();
-    assert_eq!(state.lock().unwrap().ran.last().unwrap().0, "conf-restore xochitl.conf.20261217T165439Z.92184");
-    state.lock().unwrap().failing = true;
+    assert_eq!(state.lock().ran.last().unwrap().0, "conf-restore xochitl.conf.20261217T165439Z.92184");
+    state.lock().failing = true;
     assert!(matches!(links.conf_set(DEVICE, "General", "A", "x").await, Err(LinkError::Failing)));
-    state.lock().unwrap().failing = false;
+    state.lock().failing = false;
     // a backup runs on its own, holding the tablet, and is kept only whole, readable by the server alone
     let wait = |links: Arc<Links>| async move {
         for _ in 0..100 {
@@ -3149,14 +3149,14 @@ async fn settings_and_backups_go_through_the_link() {
     links.backup_start(DEVICE, Some(name.clone()), ACCOUNT).unwrap();
     let list = wait(links.clone()).await;
     assert_eq!((list["job"]["kind"].as_str(), list["job"]["ended"].as_str()), (Some("restore"), Some("restored")), "{list}");
-    let (command, input) = state.lock().unwrap().ran.last().unwrap().clone();
+    let (command, input) = state.lock().ran.last().unwrap().clone();
     let sent: Vec<String> = super::tar::files(input.as_bytes()).into_iter().map(|(n, _)| n).collect();
     assert_eq!(command, format!("restore {} {}", input.len(), super::proxy::sha256(input.as_bytes())), "the size and the sha256 of what is sent");
     assert_eq!(sent, [".local/share/remarkable/xochitl/aaaa-1111.metadata".to_string(), format!(".homecloud/backup/xochitl.conf.{}.0", name.trim_end_matches(".tar"))]);
     assert_eq!(list["job"]["files"].as_u64(), Some(sent.len() as u64), "a put back says how many files it sends: {list}");
     assert_eq!(std::fs::read_dir(kept.parent().unwrap()).unwrap().count(), 2, "the stream sent is not kept");
     // a restore on software it was not tested on is refused, and says so in the job
-    state.lock().unwrap().version = Some("3.30.0.1".into());
+    state.lock().version = Some("3.30.0.1".into());
     links.check(DEVICE).await.unwrap();
     links.backup_start(DEVICE, Some(name.clone()), ACCOUNT).unwrap();
     let list = wait(links.clone()).await;
@@ -3164,7 +3164,7 @@ async fn settings_and_backups_go_through_the_link() {
     assert!(matches!(links.backup_start(DEVICE, Some("../link.json".into()), ACCOUNT), Err(LinkError::Refused(_))));
     // what put backs replaced: listed with what the tablet says of each, and taken back by name, only a name of its
     // own form reaching the tablet
-    state.lock().unwrap().version = Some("3.29.1.0".into());
+    state.lock().version = Some("3.29.1.0".into());
     links.check(DEVICE).await.unwrap();
     let replaced = links.replaced_list(DEVICE).await.unwrap();
     assert_eq!(replaced["replaced"], serde_json::json!([{"name": "20261217T180000Z.42", "documents": 3, "size": 2097152}]));
@@ -3172,7 +3172,7 @@ async fn settings_and_backups_go_through_the_link() {
     links.swap_finish(DEVICE).await.unwrap();
     let taken = links.replaced_restore(DEVICE, "20261217T180000Z.42").await.unwrap();
     assert_eq!((taken["complete"].as_bool(), taken["replaced"].as_str()), (Some(true), Some("20261217T190000Z.43")));
-    assert_eq!(state.lock().unwrap().ran.last().unwrap().0, "replaced-restore 20261217T180000Z.42");
+    assert_eq!(state.lock().ran.last().unwrap().0, "replaced-restore 20261217T180000Z.42");
     for bad in ["../x", "20261217T180000Z", "20261217T180000Z.4 2", "2026121xT180000Z.4"] {
         assert!(matches!(links.replaced_restore(DEVICE, bad).await, Err(LinkError::Refused(_))), "{bad}");
     }
@@ -3195,32 +3195,32 @@ async fn files_go_through_the_link_with_the_path_on_the_input() {
     let sink = data.path().join("got");
     assert_eq!(links.files_get(DEVICE, "/home/root/b.txt", false, &sink).await.unwrap(), 8);
     assert_eq!(std::fs::read(&sink).unwrap(), b"\x00binary\xff");
-    assert_eq!(state.lock().unwrap().ran.last().unwrap(), &("files-get".to_string(), "/home/root/b.txt\n\n".to_string()));
+    assert_eq!(state.lock().ran.last().unwrap(), &("files-get".to_string(), "/home/root/b.txt\n\n".to_string()));
     // a file that holds a cloud token: refused until confirmed, and the confirmation goes on the input
     let conf = "/home/root/.config/remarkable/xochitl.conf";
     assert!(matches!(links.files_get(DEVICE, conf, false, &sink).await, Err(LinkError::Refused(e)) if e.contains("cloud token")));
     assert_eq!(links.files_get(DEVICE, conf, true, &sink).await.unwrap(), 8);
-    assert_eq!(state.lock().unwrap().ran.last().unwrap().1, format!("{conf}\nconfirmed\n"));
+    assert_eq!(state.lock().ran.last().unwrap().1, format!("{conf}\nconfirmed\n"));
     assert!(matches!(links.files_get(DEVICE, "/home/root/big", false, &sink).await, Err(LinkError::Failed(e)) if e.contains("too large")));
     let upload = data.path().join("up");
     std::fs::write(&upload, b"/home/root/new file.txt\nhello").unwrap();
     // an upload says its size, and replaces a file of that name only when asked to
     assert_eq!(links.files_put(DEVICE, "/home/root/new file.txt", &upload, false).await.unwrap(), 5);
-    assert_eq!(state.lock().unwrap().ran.last().unwrap().0, "files-put 5");
+    assert_eq!(state.lock().ran.last().unwrap().0, "files-put 5");
     assert_eq!(links.files_put(DEVICE, "/home/root/new file.txt", &upload, true).await.unwrap(), 5);
-    assert_eq!(state.lock().unwrap().ran.last().unwrap().0, "files-put 5 replace");
+    assert_eq!(state.lock().ran.last().unwrap().0, "files-put 5 replace");
     links.files_change(DEVICE, "files-rename", &["/home/root/a", "/home/root/b"]).await.unwrap();
-    assert_eq!(state.lock().unwrap().ran.last().unwrap(), &("files-rename".to_string(), "/home/root/a\n/home/root/b\n".to_string()));
+    assert_eq!(state.lock().ran.last().unwrap(), &("files-rename".to_string(), "/home/root/a\n/home/root/b\n".to_string()));
     // the tablet's refusal is a refusal here; what is not a plain path never reaches it
     assert!(matches!(links.files_change(DEVICE, "files-delete", &["/etc/passwd"]).await, Err(LinkError::Refused(e)) if e.contains("/home/root")));
-    let before = state.lock().unwrap().ran.len();
+    let before = state.lock().ran.len();
     for bad in ["relative", "/home/root/../etc", "/home//root", "/home/root/x\ny", "/home/root/./x"] {
         assert!(matches!(links.files_list(DEVICE, bad).await, Err(LinkError::Refused(_))), "{bad:?}");
         assert!(matches!(links.files_change(DEVICE, "files-delete", &[bad]).await, Err(LinkError::Refused(_))), "{bad:?}");
     }
     assert!(matches!(links.files_change(DEVICE, "files-rename", &["/home/root/a"]).await, Err(LinkError::Refused(_))));
     assert!(matches!(links.files_change(DEVICE, "restart", &["/home/root/a"]).await, Err(LinkError::Refused(_))));
-    assert_eq!(state.lock().unwrap().ran.len(), before);
+    assert_eq!(state.lock().ran.len(), before);
     assert!(super::files::plain_path("/") && super::files::plain_path("/home/root/a b.txt") && !super::files::plain_path("/home/root/"));
 }
 
@@ -3659,7 +3659,7 @@ async fn the_os_tools_go_through_the_link_and_name_the_image_they_take() {
     assert_eq!(st["bootable"], serde_json::json!([3]));
     assert!(matches!(links.os_switch(DEVICE, 3).await, Err(LinkError::Failed(e)) if e.contains("already starts next")));
     assert!(matches!(links.os_switch(DEVICE, 2).await, Err(LinkError::Refused(e)) if e.contains("not seen running")));
-    assert!(!state.lock().unwrap().ran.iter().any(|(c, _)| c == "os-switch 2"), "the tablet is not asked");
+    assert!(!state.lock().ran.iter().any(|(c, _)| c == "os-switch 2"), "the tablet is not asked");
     // an image: only one named for this tablet's model, of 3.22 or later; sent with its size and sha256
     let board = links.info(DEVICE).unwrap().board;
     assert_eq!(super::os::image_version("remarkable-production-image-3.30.0.1-chiappa-public.swu", &board).as_deref(), Some("3.30.0.1"));
@@ -3701,7 +3701,7 @@ async fn the_os_tools_go_through_the_link_and_name_the_image_they_take() {
     }
     let st = links.os_state(DEVICE).await.unwrap();
     assert_eq!((st["job"]["ended"].as_str(), st["job"]["total"].as_u64()), (Some("started"), Some(image.len() as u64)), "{st}");
-    let (command, input) = state.lock().unwrap().ran.iter().rfind(|(c, _)| c.starts_with("os-install")).unwrap().clone();
+    let (command, input) = state.lock().ran.iter().rfind(|(c, _)| c.starts_with("os-install")).unwrap().clone();
     assert_eq!((command, input.into_bytes()), (format!("os-install {} {}", image.len(), super::proxy::sha256(&image)), image.clone()));
     assert!(!upload.exists(), "the server keeps no image once it is sent");
     assert!(links.backup_list(DEVICE, ACCOUNT)["job"].is_null(), "an install is not a backup");
@@ -3712,7 +3712,7 @@ async fn the_os_tools_go_through_the_link_and_name_the_image_they_take() {
     assert_eq!(links.os_state(DEVICE).await.unwrap()["bootable"], serde_json::json!([2, 3]));
     assert_eq!(links.os_switch(DEVICE, 2).await.unwrap()["next"].as_u64(), Some(2));
     // the switch names the slot as it was seen working, for the tablet to compare
-    assert_eq!(state.lock().unwrap().ran.last().unwrap().0, format!("os-switch 2 3.30.0.1/{}", "2".repeat(64)));
+    assert_eq!(state.lock().ran.last().unwrap().0, format!("os-switch 2 3.30.0.1/{}", "2".repeat(64)));
     assert_eq!(links.info(DEVICE).unwrap().slots.get("3").map(String::as_str), Some(format!("booted 3.29.1.0 {}", "1".repeat(64)).as_str()));
     assert_eq!(st["switch"], "supported");
     // a record from before the sums, or of another model, is not trusted
@@ -4082,13 +4082,13 @@ async fn the_password_goes_only_to_a_device_that_offers_root_a_password_login() 
     let data = tempfile::tempdir().unwrap();
     let links = Links::new(data.path());
     let (address, state) = tablet(host_key(1), "SSH-2.0-dropbear_2025.89", false).await;
-    state.lock().unwrap().keys_only = true;
+    state.lock().keys_only = true;
     links.probe(DEVICE, &address).await.unwrap();
     let e = confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap_err();
     assert_eq!(e, LinkError::NoTablet, "one answer, as for no tablet at all: what answered is not told apart");
     assert!(e.to_string().contains("Tailscale or USB"), "the refusal says what to do next: {e}");
-    assert!(state.lock().unwrap().passwords == 0 && state.lock().unwrap().ran.is_empty());
-    state.lock().unwrap().keys_only = false;
+    assert!(state.lock().passwords == 0 && state.lock().ran.is_empty());
+    state.lock().keys_only = false;
     let linked = confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     assert!(linked.linked && linked.proven && linked.proof.is_empty(), "the password proved it: no secret kept");
     // only the tablet's SSH port is tried
@@ -4129,7 +4129,7 @@ async fn a_probe_never_unlinks_a_linked_tablet() {
     assert_eq!(links.probe(DEVICE, &other).await.unwrap_err(), LinkError::HostKeyChanged);
     let kept = links.info(DEVICE).unwrap();
     assert!(kept.linked && kept.address == address);
-    assert!(state.lock().unwrap().ran.is_empty() && state.lock().unwrap().passwords == 0);
+    assert!(state.lock().ran.is_empty() && state.lock().passwords == 0);
     // Unlink forgets it here even when the tablet that answers is another
     let mut moved = kept.clone();
     moved.address = other;
@@ -4151,12 +4151,12 @@ async fn a_tablet_links_over_tailscale_with_no_password() {
     // the stand-in answers on another port than 22: the tests reach it through its own port
     let typed = format!("{name}:{}", port_of(&tailscale));
     // the tailnet's rules let this server in: no password, the key and the dispatcher are written
-    state.lock().unwrap().none = true;
-    state.lock().unwrap().tailnet_on = format!("homecloud-link tailnet-ssh hook=yes unit=active address={own}\n");
+    state.lock().none = true;
+    state.lock().tailnet_on = format!("homecloud-link tailnet-ssh hook=yes unit=active address={own}\n");
     let linked = links.link_tailscale(DEVICE, &typed).await.unwrap();
     assert!(linked.linked && linked.proven);
     {
-        let st = state.lock().unwrap();
+        let st = state.lock();
         assert_eq!(st.passwords, 0, "no password is ever sent");
         assert!(st.ran.iter().any(|(c, i)| c.contains(DISPATCHER_PATH) && i == DISPATCHER));
     }
@@ -4168,16 +4168,16 @@ async fn a_tablet_links_over_tailscale_with_no_password() {
     // the rules ask for an approval: its link is said, not followed, and nothing is written
     let data = tempfile::tempdir().unwrap();
     let links = Links::new(data.path());
-    let before = state.lock().unwrap().ran.len();
-    state.lock().unwrap().none = false;
-    state.lock().unwrap().banner = Some("# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/CHANGE_ME\n".into());
+    let before = state.lock().ran.len();
+    state.lock().none = false;
+    state.lock().banner = Some("# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/CHANGE_ME\n".into());
     let e = links.link_tailscale(DEVICE, &typed).await.unwrap_err();
     assert_eq!(e, LinkError::TailscaleApproval("https://login.tailscale.com/a/CHANGE_ME".into()));
     assert!(e.to_string().starts_with("Tailscale wants you to approve this once"));
     // not allowed at all: what to do next
-    state.lock().unwrap().banner = None;
+    state.lock().banner = None;
     assert!(matches!(links.link_tailscale(DEVICE, &typed).await, Err(LinkError::Refused(e)) if e.contains("SSH rules")));
-    assert_eq!(state.lock().unwrap().ran.len(), before);
+    assert_eq!(state.lock().ran.len(), before);
     // a home address is not a Tailscale one, and the tablet's own SSH server is not Tailscale SSH
     assert!(matches!(links.link_tailscale(DEVICE, "192.168.1.10").await, Err(LinkError::Refused(e)) if e.contains("not a Tailscale address")));
     assert_eq!(links.link_tailscale(DEVICE, &format!("{name}:{}", port_of(&own))).await.unwrap_err(), LinkError::NoTablet);
@@ -4284,13 +4284,13 @@ async fn a_put_back_the_tablet_refuses_ends_at_once_with_its_reason() {
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     // a backup larger than an SSH window, so the put back cannot be sent in one go
-    state.lock().unwrap().backup_pad = 4 << 20;
+    state.lock().backup_pad = 4 << 20;
     links.backup_start(DEVICE, None, ACCOUNT).unwrap();
     let name = job_end(&links, Duration::from_secs(20)).await["job"]["ended"].as_str().unwrap().to_string();
     assert!(super::backup::backup_name(&name), "{name}");
     // the dispatcher refuses before it reads a byte (as it does without room for it): the put back ends with its
     // reason, the tablet is free again, and nothing of the stream is left on the server
-    state.lock().unwrap().refuse_restore = Some("the tablet has 0 MB free and the backup needs 72 MB, so nothing was changed");
+    state.lock().refuse_restore = Some("the tablet has 0 MB free and the backup needs 72 MB, so nothing was changed");
     links.backup_start(DEVICE, Some(name.clone()), ACCOUNT).unwrap();
     let list = job_end(&links, Duration::from_secs(10)).await;
     assert_eq!(list["job"]["ended"], "failed", "{list}");
@@ -4307,7 +4307,7 @@ async fn tablet_with_a_backup(data: &Path) -> (Arc<Links>, Arc<Mutex<State>>, St
     let (address, state) = tablet_with(host_key(3), "SSH-2.0-dropbear_2025.89", false, DISPATCHER_VERSION).await;
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
-    state.lock().unwrap().backup_pad = 4 << 20;
+    state.lock().backup_pad = 4 << 20;
     links.backup_start(DEVICE, None, ACCOUNT).unwrap();
     let list = job_end(&links, Duration::from_secs(20)).await;
     assert_eq!((list["job"]["step"].as_u64(), list["job"]["steps"].as_u64(), list["job"]["stepName"].as_str()), (Some(3), Some(3), Some("Checking the backup")), "{list}");
@@ -4332,7 +4332,7 @@ async fn a_put_back_shows_its_steps_and_the_bytes_sent() {
 async fn a_put_back_the_tablet_stops_taking_fails_and_lets_the_tablet_go() {
     let data = tempfile::tempdir().unwrap();
     let (links, state, name) = tablet_with_a_backup(data.path()).await;
-    state.lock().unwrap().restore_stops_after = Some(1 << 20);
+    state.lock().restore_stops_after = Some(1 << 20);
     links.backup_start(DEVICE, Some(name), ACCOUNT).unwrap();
     // ends after the stall limit, not after the transfer's hour
     let list = job_end(&links, STALL + Duration::from_secs(30)).await;
@@ -4344,7 +4344,7 @@ async fn a_put_back_the_tablet_stops_taking_fails_and_lets_the_tablet_go() {
 async fn a_put_back_is_cancelled_while_it_is_sent() {
     let data = tempfile::tempdir().unwrap();
     let (links, state, name) = tablet_with_a_backup(data.path()).await;
-    state.lock().unwrap().restore_stops_after = Some(1 << 20);
+    state.lock().restore_stops_after = Some(1 << 20);
     links.backup_start(DEVICE, Some(name.clone()), ACCOUNT).unwrap();
     for _ in 0..100 {
         if links.backup_list(DEVICE, ACCOUNT)["job"]["step"] == 3 {
@@ -4495,7 +4495,7 @@ async fn the_tablet_page_s_own_actions_run_from_dispatcher_59() {
     assert_eq!(links.run(DEVICE, Action::Unpair, &none).await.unwrap()["restarted"], true);
     assert!(Action::Unpair.plan().check().is_ok() && Action::from_name("unpair").is_none(), "only with Unpair, never on its own");
     assert_eq!(Action::Unpair.needs(), super::UNPAIR_DISPATCHER);
-    let ran: Vec<String> = state.lock().unwrap().ran.iter().map(|(c, _)| c.clone()).filter(|c| !matches!(c.as_str(), "steady" | "status" | "configs")).collect();
+    let ran: Vec<String> = state.lock().ran.iter().map(|(c, _)| c.clone()).filter(|c| !matches!(c.as_str(), "steady" | "status" | "configs")).collect();
     let sum = super::proxy::sha256(&png);
     assert!(ran.ends_with(&["stock", "hashtab-rebuild", "xovi-debug", "vellum-reenable", "vellum-uninstall keep", "vellum-uninstall all", &format!("sleep-screen {sum}"), "sleep-screen reset", "unpair"].map(String::from)), "{ran:?}");
     for a in [Action::StockStart, Action::RebuildHashtable, Action::XoviDebug, Action::SleepScreen, Action::SleepScreenReset, Action::VellumReenable, Action::VellumUninstall, Action::VellumUninstallAll] {
@@ -4505,36 +4505,36 @@ async fn the_tablet_page_s_own_actions_run_from_dispatcher_59() {
         assert_eq!(a.needs(), if vellum { super::VELLUM_UNIT_DISPATCHER } else { super::TOOLS_DISPATCHER }, "{a:?}: Vellum's from the dispatcher whose unit carries them");
     }
     // an interface left stopped, or an earlier action not taken back, is not a success
-    state.lock().unwrap().reenable_ui = "held";
+    state.lock().reenable_ui = "held";
     let e = links.run(DEVICE, Action::VellumReenable, &none).await.unwrap_err().to_string();
     assert!(e.contains("the tablet's interface is not running"), "{e}");
-    state.lock().unwrap().reenable_ui = "";
-    state.lock().unwrap().reenable_back = "failed";
+    state.lock().reenable_ui = "";
+    state.lock().reenable_back = "failed";
     let e = links.run(DEVICE, Action::VellumReenable, &none).await.unwrap_err().to_string();
     assert!(e.contains("could not be taken back"), "{e}");
-    state.lock().unwrap().reenable_back = "";
+    state.lock().reenable_back = "";
     // never while the tablet may be reached through a package Vellum installed: its program goes with Vellum's folder
-    state.lock().unwrap().vellum_state_extra = "installed tailscale 1.104.5-r1\n";
+    state.lock().vellum_state_extra = "installed tailscale 1.104.5-r1\n";
     let e = links.run(DEVICE, Action::VellumUninstall, &none).await.unwrap_err().to_string();
     assert!(e.contains("Vellum installed tailscale") && e.contains("Keep Vellum"), "{e}");
-    let ran = state.lock().unwrap().ran.iter().filter(|(c, _)| c.starts_with("vellum-uninstall")).count();
+    let ran = state.lock().ran.iter().filter(|(c, _)| c.starts_with("vellum-uninstall")).count();
     assert!(links.run(DEVICE, Action::VellumUninstallAll, &none).await.is_err());
-    assert_eq!(state.lock().unwrap().ran.iter().filter(|(c, _)| c.starts_with("vellum-uninstall")).count(), ran, "refused before it runs");
-    state.lock().unwrap().vellum_state_extra = "";
+    assert_eq!(state.lock().ran.iter().filter(|(c, _)| c.starts_with("vellum-uninstall")).count(), ran, "refused before it runs");
+    state.lock().vellum_state_extra = "";
     // nor when the tablet's state can not be read: what Vellum installed is then unknown
-    state.lock().unwrap().vellum_state_fails = true;
+    state.lock().vellum_state_fails = true;
     for action in [Action::VellumUninstall, Action::VellumUninstallAll] {
         let e = links.run(DEVICE, action, &none).await.unwrap_err().to_string();
         assert!(e.contains("Could not check what Vellum installed"), "{e}");
     }
-    assert_eq!(state.lock().unwrap().ran.iter().filter(|(c, _)| c.starts_with("vellum-uninstall")).count(), ran, "refused before it runs");
-    state.lock().unwrap().vellum_state_fails = false;
+    assert_eq!(state.lock().ran.iter().filter(|(c, _)| c.starts_with("vellum-uninstall")).count(), ran, "refused before it runs");
+    state.lock().vellum_state_fails = false;
     // Vellum's uninstall takes its own folder away, with the unit's log in it: the tablet's system then says it is gone
-    state.lock().unwrap().uninstall_log_lost = true;
+    state.lock().uninstall_log_lost = true;
     let gone = links.run(DEVICE, Action::VellumUninstall, &none).await.unwrap();
     assert_eq!(gone["code"].as_i64(), Some(0), "an uninstall whose log went with Vellum is done once Vellum is gone: {gone}");
-    state.lock().unwrap().uninstall_log_lost = false;
-    state.lock().unwrap().reenable_back = "earlier";
+    state.lock().uninstall_log_lost = false;
+    state.lock().reenable_back = "earlier";
     assert_eq!(links.run(DEVICE, Action::VellumReenable, &none).await.unwrap()["earlier"], true);
     // an older dispatcher has none of them
     let (older, _) = tablet_with(host_key(6), "SSH-2.0-dropbear_2025.89", false, super::TOOLS_DISPATCHER - 1).await;
@@ -4757,13 +4757,13 @@ async fn nothing_is_written_on_a_tailscale_node_that_is_not_a_remarkable() {
     let links = Links::new(data.path());
     let (tailscale, state) = tablet(host_key(9), "SSH-2.0-Tailscale", false).await;
     {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock();
         st.none = true;
         st.not_a_tablet = true;
     }
     let e = links.link_tailscale(DEVICE, &tailscale).await.unwrap_err();
     assert!(matches!(&e, LinkError::Refused(w) if w.contains("not a reMarkable")), "{e}");
-    let st = state.lock().unwrap();
+    let st = state.lock();
     assert_eq!(st.ran.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(), [super::NODE_CHECK], "only the read-only look ran");
     assert!(st.keys.is_empty() && st.passwords == 0);
     assert!(links.info(DEVICE).is_none_or(|i| !i.linked && i.host_key.is_empty()));
@@ -4812,7 +4812,7 @@ async fn the_password_goes_only_to_the_key_the_owner_confirmed() {
         let e = links.link(DEVICE, Secret::new(PASSWORD), ticked).await.unwrap_err();
         assert!(matches!(&e, LinkError::Refused(w) if w.contains("key was not read first")), "{ticked}: {e}");
     }
-    assert!(state.lock().unwrap().passwords == 0 && state.lock().unwrap().ran.is_empty(), "nothing reached the tablet");
+    assert!(state.lock().passwords == 0 && state.lock().ran.is_empty(), "nothing reached the tablet");
     let shown = fingerprint(&links.info(DEVICE).unwrap().host_key);
     assert!(links.link(DEVICE, Secret::new(PASSWORD), &shown).await.unwrap().linked);
     assert!(!super::key_confirmed(&LinkInfo::default(), &shown), "no key seen yet");
@@ -4849,24 +4849,24 @@ async fn a_backup_keeps_the_servers_floor_of_free_disk_space() {
     let kept = only_the_first(&dir);
     assert_eq!(kept, [name.clone(), format!("{name}.owner")], "no .check copy beside it");
     // no room before: the tablet said 4 KiB
-    *links.fake_free.lock().unwrap() = vec![floor + 1024];
+    *links.fake_free.lock() = vec![floor + 1024];
     links.backup_start(DEVICE, None, ACCOUNT).unwrap();
     let list = job_end(&links, Duration::from_secs(20)).await;
     assert!(list["job"]["error"].as_str().unwrap().contains("no room for a backup"), "{list}");
     // room before, then the disk fills while it comes
-    *links.fake_free.lock().unwrap() = vec![floor + (1 << 30), floor - 1];
+    *links.fake_free.lock() = vec![floor + (1 << 30), floor - 1];
     links.backup_start(DEVICE, None, ACCOUNT).unwrap();
     let list = job_end(&links, Duration::from_secs(20)).await;
     assert_eq!(list["job"]["error"], "the server's disk has less than 1024 MB free", "{list}");
     assert_eq!(only_the_first(&dir), kept, "nothing of either is left");
     links.check(DEVICE).await.expect("the tablet is let go");
     // a put back keeps the floor too: its stream is not written without room for it
-    *links.fake_free.lock().unwrap() = vec![floor];
+    *links.fake_free.lock() = vec![floor];
     links.backup_start(DEVICE, Some(name.clone()), ACCOUNT).unwrap();
     let list = job_end(&links, Duration::from_secs(20)).await;
     assert!(list["job"]["error"].as_str().unwrap().contains("no room to send"), "{list}");
     // with room, a backup is kept again
-    links.fake_free.lock().unwrap().clear();
+    links.fake_free.lock().clear();
     links.backup_start(DEVICE, None, ACCOUNT).unwrap();
     assert!(super::backup::backup_name(job_end(&links, Duration::from_secs(20)).await["job"]["ended"].as_str().unwrap()));
 }
@@ -4898,13 +4898,13 @@ async fn off_the_home_network_a_connect_reads_nothing_and_the_command_links() {
     for info in [&there, &nothing] {
         assert!(info.host_key.is_empty() && !info.password && info.proof.len() == 64, "{info:?}");
     }
-    assert!(state.lock().unwrap().ran.is_empty() && state.lock().unwrap().passwords == 0);
+    assert!(state.lock().ran.is_empty() && state.lock().passwords == 0);
     // nothing to confirm, so no password goes
     assert!(matches!(confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await, Err(LinkError::Refused(w)) if w.contains("key was not read first")));
     // the command ran on the tablet: its first answer proves it, and only then its key is pinned
     let key = links.key(DEVICE).unwrap().public_key().clone();
-    state.lock().unwrap().keys.push(key);
-    state.lock().unwrap().proof = Some(links.info(DEVICE).unwrap().proof);
+    state.lock().keys.push(key);
+    state.lock().proof = Some(links.info(DEVICE).unwrap().proof);
     let linked = links.check(DEVICE).await.unwrap();
     assert!(linked.linked && linked.proven);
     assert_eq!(fingerprint(&links.info(DEVICE).unwrap().host_key), host_key(1).public_key().fingerprint(HashAlg::Sha256).to_string());
@@ -4944,8 +4944,8 @@ async fn off_the_home_network_a_wrong_proof_links_nothing_and_a_check_says_one_t
     info.address = address.clone();
     links.save(DEVICE, &info).unwrap();
     let key = links.key(DEVICE).unwrap().public_key().clone();
-    state.lock().unwrap().keys.push(key);
-    state.lock().unwrap().proof = Some("0".repeat(64));
+    state.lock().keys.push(key);
+    state.lock().proof = Some("0".repeat(64));
     assert_eq!(links.check(DEVICE).await.unwrap_err(), nothing);
     let after = links.info(DEVICE).unwrap();
     assert!(!after.linked && !after.proven && after.host_key.is_empty() && after.proof.is_empty(), "{after:?}");
@@ -4976,8 +4976,8 @@ async fn an_off_home_connect_keeps_the_key_a_home_connect_kept() {
     assert!(!off.password && off.host_key == home.host_key);
     // the command's secret, from the tablet with that key, links it
     let key = links.key(DEVICE).unwrap().public_key().clone();
-    state.lock().unwrap().keys.push(key);
-    state.lock().unwrap().proof = Some(kept.proof);
+    state.lock().keys.push(key);
+    state.lock().proof = Some(kept.proof);
     assert!(links.check(DEVICE).await.unwrap().linked);
 }
 
@@ -5442,38 +5442,38 @@ async fn pair_keeps_a_pinned_rust_proxy_and_points_it_at_this_server() {
     let data = tempfile::tempdir().unwrap();
     let links = Links::new(data.path());
     let (address, state) = tablet(host_key(1), "SSH-2.0-dropbear_2025.89", false).await;
-    state.lock().unwrap().proxyrs = "1.0.0";
+    state.lock().proxyrs = "1.0.0";
     let id = links.create("admin").unwrap();
     links.probe(&id, &address).await.unwrap();
     assert!(confirm_link(&links, &id, Secret::new(PASSWORD)).await.unwrap().linked);
     let input = Input { code: "abcdefgh".into(), upstream: "http://192.0.2.10:3000".into(), cloud_url: "https://cloud.example.com".into(), uid: "admin".into(), ..Input::default() };
 
     // a build this server does not know: one sentence, and nothing of the proxy is touched
-    state.lock().unwrap().proxyrs_unknown = true;
+    state.lock().proxyrs_unknown = true;
     let err = links.run(&id, Action::Pair, &input).await.unwrap_err();
     assert_eq!(err, LinkError::Refused(super::UNKNOWN_RUST_PROXY.into()));
-    assert!(state.lock().unwrap().proxy.is_empty() && !state.lock().unwrap().installer_written);
-    state.lock().unwrap().proxyrs_unknown = false;
+    assert!(state.lock().proxy.is_empty() && !state.lock().installer_written);
+    state.lock().proxyrs_unknown = false;
     // an install that fails midway, taken back on the tablet: one sentence, and nothing taken as pointed
-    state.lock().unwrap().proxyrs_fails = true;
+    state.lock().proxyrs_fails = true;
     let err = links.run(&id, Action::Pair, &input).await.unwrap_err();
     assert_eq!(err.to_string(), "The cloud proxy could not point at this server, so its settings before were put back: try again.");
-    state.lock().unwrap().proxyrs_fails = false;
+    state.lock().proxyrs_fails = false;
 
     // the pinned build: kept, pointed at this server; its install changed nothing it restarts for, so Pair restarts
     // once for the patches
     let result = links.run(&id, Action::Pair, &input).await.unwrap();
     assert_eq!((result["installer"].as_bool(), result["mods"].as_bool()), (Some(false), Some(true)), "{result}");
     {
-        let st = state.lock().unwrap();
+        let st = state.lock();
         assert!(!st.installer_written, "the Go installer is never written over the Rust proxy");
         assert_eq!((st.proxy.as_str(), st.restarted, st.code.as_str()), ("http://192.0.2.10:3000", 1, "abcdefgh"));
     }
     // Reapply points it again; an install that restarted the interface itself is not restarted twice
-    state.lock().unwrap().proxyrs_restarts = true;
+    state.lock().proxyrs_restarts = true;
     let result = links.run(&id, Action::Reapply, &input).await.unwrap();
     assert_eq!(result["proxy"], true);
-    assert_eq!(state.lock().unwrap().restarted, 2);
+    assert_eq!(state.lock().restarted, 2);
 }
 
 
@@ -5694,7 +5694,7 @@ async fn readiness_reads_the_tablet_quietly_and_says_what_holds_it() {
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     // held by another action: the holder is named, and the read runs beside it all the same
-    let ran = state.lock().unwrap().ran.len();
+    let ran = state.lock().ran.len();
     let held = links.hold_as(DEVICE, "a backup").unwrap();
     assert_eq!(links.running(DEVICE).as_deref(), Some("a backup"));
     let r = links.ready_kept(DEVICE).await;
@@ -5707,13 +5707,13 @@ async fn readiness_reads_the_tablet_quietly_and_says_what_holds_it() {
     assert_eq!((r.reach, r.battery, r.starts), ("ok", Some((76, true)), Some((2, 90))));
     assert_eq!(r.facts.as_ref().and_then(|f| f.home_free_kb), Some(2_048_000));
     assert!(r.next_ok_at().is_some(), "two starts in this boot's window: the next good time is said");
-    assert_eq!(state.lock().unwrap().ran.len(), ran, "nothing written on the tablet");
+    assert_eq!(state.lock().ran.len(), ran, "nothing written on the tablet");
     // kept a while: a second ask does not reach the tablet
-    let n = state.lock().unwrap().ran.len();
+    let n = state.lock().ran.len();
     assert_eq!(links.ready_kept(DEVICE).await, r);
-    assert_eq!(state.lock().unwrap().ran.len(), n);
+    assert_eq!(state.lock().ran.len(), n);
     // a job that runs is named
-    links.jobs.lock().unwrap().insert(DEVICE.to_string(), super::backup::Job::new("backup"));
+    links.jobs.lock().insert(DEVICE.to_string(), super::backup::Job::new("backup"));
     assert_eq!(links.running(DEVICE).as_deref(), Some("a backup"));
 }
 
@@ -5808,13 +5808,13 @@ async fn replaced_link_keys_go_sixteen_at_a_time() {
     let mut info = links.info(DEVICE).unwrap();
     info.replaced = old.clone();
     links.save(DEVICE, &info).unwrap();
-    state.lock().unwrap().link_keys = old.clone();
+    state.lock().link_keys = old.clone();
     let first = links.check(DEVICE).await.unwrap();
-    assert_eq!(state.lock().unwrap().link_keys, old[16..].to_vec(), "the first 16 named go");
+    assert_eq!(state.lock().link_keys, old[16..].to_vec(), "the first 16 named go");
     assert_eq!(first.replaced, old[16..].to_vec(), "the rest stay to go later");
     assert!(first.other_keys.is_empty(), "keys still to go are not unknown");
     let second = links.check(DEVICE).await.unwrap();
-    assert!(state.lock().unwrap().link_keys.is_empty() && second.replaced.is_empty() && second.other_keys.is_empty());
+    assert!(state.lock().link_keys.is_empty() && second.replaced.is_empty() && second.other_keys.is_empty());
 }
 
 #[tokio::test]
@@ -5861,11 +5861,11 @@ async fn forget_is_refused_while_the_tablet_answers_and_sends_it_nothing() {
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     std::fs::create_dir_all(links.folder(DEVICE).join("backups")).unwrap();
     std::fs::write(links.folder(DEVICE).join("backups/a-backup"), b"kept").unwrap();
-    let ran = state.lock().unwrap().ran.len();
+    let ran = state.lock().ran.len();
     let mut asked = false;
     assert_eq!(links.forget_away(DEVICE, || { asked = true; Ok(()) }).await.unwrap_err(), LinkError::Answers);
     assert!(!asked && links.info(DEVICE).is_some_and(|i| i.linked), "refused before the account's part: the link stays");
-    assert_eq!(state.lock().unwrap().ran.len(), ran, "nothing ran on the tablet");
+    assert_eq!(state.lock().ran.len(), ran, "nothing ran on the tablet");
     // the tablet goes away: nothing answers at its address any more
     let gone = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().to_string();
     let mut info = links.info(DEVICE).unwrap();
@@ -5883,7 +5883,7 @@ async fn forget_is_refused_while_the_tablet_answers_and_sends_it_nothing() {
     assert!(links.folder(DEVICE).join("backups").is_dir(), "its backups stay");
     let last = links.timeline(DEVICE).pop().unwrap();
     assert!(last.kind == "forget" && last.mood == "warn" && last.cause.contains("stay on the tablet"), "{last:?}");
-    assert_eq!(state.lock().unwrap().ran.len(), ran, "nothing was sent to the tablet");
+    assert_eq!(state.lock().ran.len(), ran, "nothing was sent to the tablet");
     // a link already gone is not linked
     assert_eq!(links.forget_away(DEVICE, || Ok(())).await.unwrap_err(), LinkError::NotLinked);
 }
@@ -5905,21 +5905,21 @@ async fn keep_awake_is_the_tablet_s_own_mod_installed_switched_and_removed_as_it
     if !super::keepawake::pinned() {
         let err = links.run(DEVICE, Action::InstallKeepawake, &Input::default()).await.unwrap_err();
         assert_eq!(err, LinkError::Refused("Keep awake is not released yet".into()));
-        let st = state.lock().unwrap();
+        let st = state.lock();
         assert!(!st.keepawake_sent && st.keepawake.is_empty(), "an empty pin sends nothing to the tablet");
     }
     super::keepawake::preload(b"made up program");
-    let restarted = state.lock().unwrap().restarted;
+    let restarted = state.lock().restarted;
     let done = links.run(DEVICE, Action::InstallKeepawake, &Input::default()).await.unwrap();
     assert_eq!((done["keepAwake"]["installed"].as_bool(), done["keepAwake"]["version"].as_str(), done["keepAwake"]["switch"].as_str()), (Some(true), Some("0.1.0"), Some("off")), "{done}");
-    assert_eq!(state.lock().unwrap().restarted, restarted, "the interface is not restarted");
+    assert_eq!(state.lock().restarted, restarted, "the interface is not restarted");
     // the switch: what the tablet says after it, never what was asked
     let on = links.keep_awake(DEVICE, Some(true)).await.unwrap();
     assert_eq!((on.switch, on.holding, on.reasons.clone()), ("on", true, vec!["switch".to_string()]));
-    assert!(state.lock().unwrap().keepawake_on);
+    assert!(state.lock().keepawake_on);
     assert_eq!(links.keep_awake(DEVICE, None).await.unwrap(), on);
     // its piece, by the version its status line says, with its repair
-    state.lock().unwrap().keepawake_repair = true;
+    state.lock().keepawake_repair = true;
     let installed = links.check(DEVICE).await.unwrap().installed;
     let piece = super::pieces::states(&installed, CURRENT_DISPATCHER)["keepawake"].clone();
     assert_eq!((piece.state, piece.installed.as_str(), piece.repair), ("current", "0.1.0", true));
@@ -5930,7 +5930,7 @@ async fn keep_awake_is_the_tablet_s_own_mod_installed_switched_and_removed_as_it
     let removed = links.run(DEVICE, Action::RemoveKeepawake, &Input::default()).await.unwrap();
     assert_eq!(removed["keepAwake"]["installed"].as_bool(), Some(false));
     assert_eq!(links.run(DEVICE, Action::RepairKeepawake, &Input::default()).await.unwrap_err(), LinkError::Refused("Keep awake is not installed".into()));
-    assert_eq!(state.lock().unwrap().restarted, restarted, "nothing restarted the interface");
+    assert_eq!(state.lock().restarted, restarted, "nothing restarted the interface");
     // the plans write only its own places, and none restarts the interface; the queue counts none as a restart
     for a in [Action::InstallKeepawake, Action::RepairKeepawake, Action::RemoveKeepawake] {
         let plan = a.plan();
@@ -5968,19 +5968,19 @@ async fn a_login_tailscale_holds_waits_for_the_approval() {
     let banner = Arc::new(Mutex::new(String::new()));
     let seen = Arc::new(Mutex::new(Vec::new()));
     let kept = seen.clone();
-    let on_seen = move |url: String| kept.lock().unwrap().push(url);
+    let on_seen = move |url: String| kept.lock().push(url);
     let (approve, approved) = tokio::sync::oneshot::channel::<bool>();
     let said = banner.clone();
     let tailscale = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        *said.lock().unwrap() = "# To authenticate, visit: https://login.tailscale.com/a/CHANGE_ME\n".into();
+        *said.lock() = "# To authenticate, visit: https://login.tailscale.com/a/CHANGE_ME\n".into();
         // past the shorter wait, the approval comes
         tokio::time::sleep(super::TAILSCALE_WAIT + Duration::from_millis(500)).await;
         let _ = approve.send(true);
     });
     super::approved(async { approved.await.unwrap_or(false) }, &banner, &on_seen).await.unwrap();
     tailscale.await.unwrap();
-    assert_eq!(*seen.lock().unwrap(), vec!["https://login.tailscale.com/a/CHANGE_ME".to_string()], "handed on once");
+    assert_eq!(*seen.lock(), vec!["https://login.tailscale.com/a/CHANGE_ME".to_string()], "handed on once");
     // an approval that never comes ends the login at its limit, with the link said
     let began = std::time::Instant::now();
     let e = super::approved(std::future::pending::<bool>(), &banner, &|_| {}).await.unwrap_err();
@@ -6001,17 +6001,17 @@ async fn a_link_over_tailscale_writes_nothing_once_the_tablet_is_no_longer_the_a
     let links = Links::new(data.path());
     let state = Arc::new(Mutex::new(State::default()));
     let (tailscale, _) = tablet_on(host_key(9), "SSH-2.0-Tailscale", false, DISPATCHER_VERSION, state.clone()).await;
-    state.lock().unwrap().none = true;
+    state.lock().none = true;
     let asked = Arc::new(Mutex::new(0));
     let counted = asked.clone();
     let still = move || {
-        *counted.lock().unwrap() += 1;
+        *counted.lock() += 1;
         Err("the tablet is no longer one of this account's, so nothing was written".to_string())
     };
     let e = links.link_tailscale_by(DEVICE, &tailscale, "alice", &|_| {}, &still).await.unwrap_err();
     assert_eq!(e, LinkError::Refused("the tablet is no longer one of this account's, so nothing was written".into()));
-    assert_eq!(*asked.lock().unwrap(), 1, "asked once, after the login");
-    assert!(state.lock().unwrap().ran.is_empty(), "nothing was read or written on the tablet");
+    assert_eq!(*asked.lock(), 1, "asked once, after the login");
+    assert!(state.lock().ran.is_empty(), "nothing was read or written on the tablet");
     assert!(links.info(DEVICE).is_none_or(|i| !i.linked), "and nothing is linked here");
 }
 
@@ -6027,58 +6027,58 @@ async fn tailscale_is_a_piece_of_the_link_s_own_installed_and_removed_as_the_tab
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     let none = Input::default();
     // Vellum's Tailscale, whose program the link does not run, is one the link's own replaces
-    state.lock().unwrap().tailscale = "vellum".into();
+    state.lock().tailscale = "vellum".into();
     let installed = links.check(DEVICE).await.unwrap().installed;
     let piece = super::pieces::states(&installed, CURRENT_DISPATCHER)["tailscale"].clone();
     assert_eq!((piece.state, piece.installed.as_str(), piece.pinned.as_str()), ("changed", "Vellum's", super::tailscale::VERSION));
     super::tailscale::preload(b"made up archive");
-    let restarted = state.lock().unwrap().restarted;
+    let restarted = state.lock().restarted;
     // Vellum's own Tailscale packages, the tun one too, go once the link's own runs, through Vellum's own removal
-    state.lock().unwrap().vellum_state_extra = "installed tailscale 1.104.5-r1\ninstalled tailscale-tun 1.104.5-r1\n";
+    state.lock().vellum_state_extra = "installed tailscale 1.104.5-r1\ninstalled tailscale-tun 1.104.5-r1\n";
     let done = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap();
     assert_eq!((done["tailscale"]["version"].as_str(), done["tailscale"]["running"].as_bool()), (Some(super::tailscale::VERSION), Some(true)), "{done}");
     assert_eq!(done["replaced"], serde_json::json!(["tailscale-tun", "tailscale"]), "{done}");
-    assert_eq!(state.lock().unwrap().vellum, ["vellum-del tailscale-tun,tailscale"], "after the install, in one Vellum action");
-    state.lock().unwrap().vellum_state_extra = "";
+    assert_eq!(state.lock().vellum, ["vellum-del tailscale-tun,tailscale"], "after the install, in one Vellum action");
+    state.lock().vellum_state_extra = "";
     let installed = links.check(DEVICE).await.unwrap().installed;
     let piece = super::pieces::states(&installed, CURRENT_DISPATCHER)["tailscale"].clone();
     assert_eq!((piece.state, piece.installed.as_str(), piece.repair), ("current", super::tailscale::VERSION, false));
     // a daemon that did not start is said, with what is installed
-    state.lock().unwrap().tailscale_down = true;
+    state.lock().tailscale_down = true;
     let e = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap_err().to_string();
     assert!(e.contains("did not keep running on the tablet, and what ran before did not start again"), "{e}");
-    state.lock().unwrap().tailscale_down = false;
+    state.lock().tailscale_down = false;
     // the pinned version already there, as after an OS update took its boot unit: written again, with no download
     // and no restart of the daemon
-    state.lock().unwrap().tailscale_sent = false;
-    let repairs = state.lock().unwrap().tailscale_repairs;
+    state.lock().tailscale_sent = false;
+    let repairs = state.lock().tailscale_repairs;
     let done = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap();
     assert_eq!(done["tailscale"]["boot"].as_bool(), Some(true), "{done}");
-    assert_eq!(state.lock().unwrap().tailscale_repairs, repairs + 1);
-    assert!(!state.lock().unwrap().tailscale_sent, "nothing downloaded or sent");
+    assert_eq!(state.lock().tailscale_repairs, repairs + 1);
+    assert!(!state.lock().tailscale_sent, "nothing downloaded or sent");
     // a boot unit that cannot be written is said, and a daemon that runs is not restarted for it
-    state.lock().unwrap().tailscale_unbooted = true;
+    state.lock().tailscale_unbooted = true;
     let e = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap_err().to_string();
     assert!(e.contains("its boot unit could not be written") && e.contains("starts with xovi's start"), "{e}");
-    assert!(!state.lock().unwrap().tailscale_sent, "no reinstall where the daemon runs");
-    state.lock().unwrap().tailscale_unbooted = false;
+    assert!(!state.lock().tailscale_sent, "no reinstall where the daemon runs");
+    state.lock().tailscale_unbooted = false;
     // a link over Tailscale drops while the daemon restarts, on an update: the tablet's state is read again over a new
     // connection
-    state.lock().unwrap().tailscale = "1.100.0".into();
-    state.lock().unwrap().drops_tailscale = true;
+    state.lock().tailscale = "1.100.0".into();
+    state.lock().drops_tailscale = true;
     let done = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap();
     assert_eq!((done["tailscale"]["last"].as_str(), done["tailscale"]["running"].as_bool()), (Some("running"), Some(true)), "{done}");
     assert_eq!(done["replaced"], serde_json::json!([]), "nothing of Vellum's is left to remove");
     // what Vellum has, unread, is said rather than taken for nothing
-    state.lock().unwrap().vellum_state_fails = true;
+    state.lock().vellum_state_fails = true;
     let e = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap_err().to_string();
     assert!(e.contains("what Vellum has could not be read"), "{e}");
-    state.lock().unwrap().vellum_state_fails = false;
+    state.lock().vellum_state_fails = false;
     // removed, and then there is nothing to remove
     let removed = links.run(DEVICE, Action::RemoveTailscale, &none).await.unwrap();
     assert_eq!(removed["tailscale"]["last"].as_str(), Some("uninstalled"), "{removed}");
     assert_eq!(links.run(DEVICE, Action::RemoveTailscale, &none).await.unwrap_err(), LinkError::Refused("Tailscale is not installed".into()));
-    assert_eq!(state.lock().unwrap().restarted, restarted, "nothing restarted the interface");
+    assert_eq!(state.lock().restarted, restarted, "nothing restarted the interface");
     // the plans write only the link's own places, and none restarts the interface
     for a in [Action::InstallTailscale, Action::RemoveTailscale] {
         let plan = a.plan();
@@ -6093,7 +6093,7 @@ async fn tailscale_is_a_piece_of_the_link_s_own_installed_and_removed_as_the_tab
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap_err(), LinkError::Outdated);
-    assert!(!state.lock().unwrap().tailscale_sent);
+    assert!(!state.lock().tailscale_sent);
 }
 
 /// The dispatcher keeps Tailscale's programs only from the pinned archive and only once each runs, stops the daemon

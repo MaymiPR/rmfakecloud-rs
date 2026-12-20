@@ -51,7 +51,7 @@ impl Storage {
     /// were replaced, when there are many).
     fn with_crcs<T>(&self, uid: &str, f: impl FnOnce(&mut Crcs, &Path) -> T) -> anyhow::Result<T> {
         let file = self.crc_file(uid)?;
-        let mut all = self.crcs.lock().unwrap();
+        let mut all = self.crcs.lock();
         if !all.contains_key(uid) {
             let (crcs, lines) = parse(&std::fs::read_to_string(&file).unwrap_or_default());
             if lines > 2 * crcs.len() + 64 {
@@ -125,7 +125,7 @@ mod tests {
         let kept = std::fs::read_to_string(s.crc_file("u").unwrap()).unwrap();
         assert!(kept.starts_with(&format!("{id} 5 ")), "{kept}");
         // a fresh server reads it back from the file
-        s.crcs.lock().unwrap().clear();
+        s.crcs.lock().clear();
         assert_eq!(s.load_blob("u", &id).unwrap().hash, first.hash);
         // a blob changed behind the server's back gets its crc computed again
         let path = s.blob_file("u", &id).unwrap();
@@ -139,7 +139,7 @@ mod tests {
         let id = "cd".repeat(32);
         s.store_blob("u", &id, b"data").unwrap();
         std::fs::write(s.crc_file("u").unwrap(), "garbage\nab 1 2\n").unwrap();
-        s.crcs.lock().unwrap().clear();
+        s.crcs.lock().clear();
         assert_eq!(s.load_blob("u", &id).unwrap().hash, format!("crc32c={}", crate::util::crc32c_b64(b"data")));
     }
 

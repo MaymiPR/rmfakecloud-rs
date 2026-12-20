@@ -111,7 +111,7 @@ pub struct Engine {
     pub notes: Notes,
     state_path: PathBuf,
     /// the state file as it was last read or written
-    state_on_disk: std::sync::Mutex<Option<Vec<u8>>>,
+    state_on_disk: crate::sync::Mutex<Option<Vec<u8>>>,
     /// how often the state file was written
     pub state_writes: std::sync::atomic::AtomicUsize,
     pub state_bytes: std::sync::atomic::AtomicU64,
@@ -123,9 +123,9 @@ pub struct Engine {
     pub(super) paths_gen: u64,
     /// what was worked out from a vault file at one revision of it, so a pass that finds the revision unchanged
     /// does not read the file again. Kept in memory only.
-    pub(super) seen: std::sync::Mutex<Seen>,
+    pub(super) seen: crate::sync::Mutex<Seen>,
     #[cfg(test)]
-    pub read_paths: std::sync::Mutex<Vec<String>>,
+    pub read_paths: crate::sync::Mutex<Vec<String>>,
     pub log: VecDeque<String>,
     pub listing: Listing,
     pub rm_folders: Vec<String>,
@@ -210,7 +210,7 @@ impl Engine {
         // what the settings file last held, until it is read again
         let last = state.settings.clone().filter(|v| v.is_object());
         Ok(Engine {
-            state_on_disk: std::sync::Mutex::new(std::fs::read(&state_path).ok()),
+            state_on_disk: crate::sync::Mutex::new(std::fs::read(&state_path).ok()),
             state_writes: Default::default(),
             state_bytes: Default::default(),
             written_before: (0, 0),
@@ -274,7 +274,7 @@ impl Engine {
     /// this is called after every note of every pass, and most passes change nothing.
     pub fn save_state(&self) {
         if let Ok(data) = serde_json::to_vec_pretty(&self.state) {
-            let mut on_disk = self.state_on_disk.lock().unwrap();
+            let mut on_disk = self.state_on_disk.lock();
             if on_disk.as_deref() != Some(data.as_slice()) {
                 if let Some(dir) = self.state_path.parent() {
                     let _ = std::fs::create_dir_all(dir);
@@ -368,7 +368,7 @@ impl Engine {
         let e = self.index.get(path).ok_or_else(|| anyhow!("{path} is not in the vault"))?;
         self.vault_reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         #[cfg(test)]
-        self.read_paths.lock().unwrap().push(path.to_string());
+        self.read_paths.lock().push(path.to_string());
         self.vault.read(e).await
     }
 
@@ -643,7 +643,7 @@ impl Engine {
         }
         // read once per revision: what it held is in `settings` already
         let rev = self.index.get(file).map(|e| e.rev.clone()).unwrap_or_default();
-        if self.settings_from_file && !rev.is_empty() && self.seen.lock().unwrap().settings == rev {
+        if self.settings_from_file && !rev.is_empty() && self.seen.lock().settings == rev {
             return;
         }
         let raw = match self.read(file).await {
@@ -666,7 +666,7 @@ impl Engine {
                 self.settings_raw = v;
                 self.settings_from_file = true;
                 self.settings_known = true;
-                self.seen.lock().unwrap().settings = rev;
+                self.seen.lock().settings = rev;
             }
             _ => self.say(format!("{file} cannot be read (not a JSON object); keeping the last settings")),
         }

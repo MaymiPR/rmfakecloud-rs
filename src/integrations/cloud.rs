@@ -14,7 +14,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
+use crate::sync::Mutex;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,7 +177,7 @@ static SAVE_REFRESH: Mutex<Vec<Saver>> = Mutex::new(Vec::new());
 /// writes it into the user's profile (Microsoft replaces them as they are used). Every function given is called, so
 /// a second server in the same process (as in the tests) does not take the place of the first.
 pub fn on_new_refresh_token(f: impl Fn(&str, &str, &str) + Send + Sync + 'static) {
-    SAVE_REFRESH.lock().unwrap().push(Box::new(f));
+    SAVE_REFRESH.lock().push(Box::new(f));
 }
 
 struct Cached {
@@ -215,22 +216,22 @@ impl CloudDrive {
             }
             return Ok(self.fixed_access.clone());
         }
-        if let Some(c) = cache().lock().unwrap().get(&self.key()) {
+        if let Some(c) = cache().lock().get(&self.key()) {
             if c.until > Instant::now() + Duration::from_secs(60) {
                 return Ok(c.access.clone());
             }
         }
         let app = app(self.kind).ok_or_else(|| anyhow!("the server has no {} app configured", self.kind.provider()))?;
         // a refresh token handed out while the server runs is newer than the profile's
-        let refresh = cache().lock().unwrap().get(&self.key()).map(|c| c.refresh.clone()).unwrap_or_else(|| self.refresh.clone());
+        let refresh = cache().lock().get(&self.key()).map(|c| c.refresh.clone()).unwrap_or_else(|| self.refresh.clone());
         let t = token_request(self.kind, &app, &[("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await?;
         let newest = t.refresh.clone().unwrap_or(refresh.clone());
         if newest != refresh {
-            for save in SAVE_REFRESH.lock().unwrap().iter() {
+            for save in SAVE_REFRESH.lock().iter() {
                 save(&self.uid, &self.integration_id, &newest);
             }
         }
-        cache().lock().unwrap().insert(self.key(), Cached { access: t.access.clone(), until: Instant::now() + Duration::from_secs(t.expires_in), refresh: newest });
+        cache().lock().insert(self.key(), Cached { access: t.access.clone(), until: Instant::now() + Duration::from_secs(t.expires_in), refresh: newest });
         Ok(t.access)
     }
 
@@ -537,7 +538,7 @@ fn nonces() -> &'static Mutex<HashMap<String, Instant>> {
 /// A new nonce, good for ten minutes.
 pub fn new_nonce() -> String {
     let n = uuid::Uuid::new_v4().simple().to_string();
-    let mut map = nonces().lock().unwrap();
+    let mut map = nonces().lock();
     map.retain(|_, until| *until > Instant::now());
     map.insert(n.clone(), Instant::now() + Duration::from_secs(600));
     n
@@ -545,7 +546,7 @@ pub fn new_nonce() -> String {
 
 /// Uses a nonce up: true the first time, within its ten minutes.
 pub fn take_nonce(n: &str) -> bool {
-    nonces().lock().unwrap().remove(n).is_some_and(|until| until > Instant::now())
+    nonces().lock().remove(n).is_some_and(|until| until > Instant::now())
 }
 
 /// The address the provider sends the browser back to; it must be registered with the provider's app exactly so.
@@ -555,7 +556,7 @@ pub fn redirect_uri(origin: &str) -> String {
 
 /// Keeps the cached tokens of one integration from being used after it is removed or connected again.
 pub fn forget(uid: &str, integration_id: &str) {
-    cache().lock().unwrap().remove(&format!("{uid}/{integration_id}"));
+    cache().lock().remove(&format!("{uid}/{integration_id}"));
 }
 
 #[cfg(test)]
@@ -607,7 +608,7 @@ mod tests {
         let s = state.clone();
         let app = Router::new()
             .route("/token", post(|AxState(f): AxState<Arc<Fake>>, body: String| async move {
-                *f.refreshes.lock().unwrap() += 1;
+                *f.refreshes.lock() += 1;
                 assert!(body.contains("grant_type=refresh_token") && body.contains("client_secret=sec"), "{body}");
                 Json(json!({"access_token": "acc", "refresh_token": "rotated", "expires_in": 3600}))
             }))
@@ -622,14 +623,14 @@ mod tests {
             }))
             .route("/files/upload", post(|AxState(f): AxState<Arc<Fake>>, h: HeaderMap, body: axum::body::Bytes| async move {
                 let arg = h["dropbox-api-arg"].to_str().unwrap().to_string();
-                f.headers.lock().unwrap().push(arg.clone());
+                f.headers.lock().push(arg.clone());
                 let v: Value = serde_json::from_str(&arg).unwrap();
-                f.files.lock().unwrap().insert(v["path"].as_str().unwrap().into(), body.to_vec());
+                f.files.lock().insert(v["path"].as_str().unwrap().into(), body.to_vec());
                 Json(json!({"path_display": format!("{} (1)", v["path"].as_str().unwrap())}))
             }))
             .route("/files/download", post(|AxState(f): AxState<Arc<Fake>>, h: HeaderMap| async move {
                 let v: Value = serde_json::from_str(h["dropbox-api-arg"].to_str().unwrap()).unwrap();
-                f.files.lock().unwrap().get(v["path"].as_str().unwrap()).cloned().unwrap_or_default()
+                f.files.lock().get(v["path"].as_str().unwrap()).cloned().unwrap_or_default()
             }))
             // Google Drive
             .route("/files", get(|Query(q): Query<HashMap<String, String>>| async move {
@@ -644,7 +645,7 @@ mod tests {
                 assert!(h["content-type"].to_str().unwrap().starts_with("multipart/related; boundary="));
                 let text = String::from_utf8_lossy(&body).to_string();
                 assert!(text.contains(r#""parents":["F1"]"#), "{text}");
-                f.files.lock().unwrap().insert("NEW".into(), body.to_vec());
+                f.files.lock().insert("NEW".into(), body.to_vec());
                 Json(json!({"id": "NEW", "name": "Notes.pdf"}))
             }))
             .route("/files/{id}", get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
@@ -659,10 +660,10 @@ mod tests {
                 Json(json!({"value": [{"name": "Books", "folder": {}}, {"name": "x.epub", "file": {}, "size": 9}], "@odata.nextLink": null}))
             }))
             .route("/me/drive/root:/{*rest}", put(|AxState(f): AxState<Arc<Fake>>, axum::extract::Path(rest): axum::extract::Path<String>, body: axum::body::Bytes| async move {
-                f.files.lock().unwrap().insert(rest.clone(), body.to_vec());
+                f.files.lock().insert(rest.clone(), body.to_vec());
                 Json(json!({"name": "Notes 1.pdf"}))
             }).get(|AxState(f): AxState<Arc<Fake>>, axum::extract::Path(rest): axum::extract::Path<String>| async move {
-                f.files.lock().unwrap().get(&rest.replace("/content", "")).cloned().unwrap_or(b"onedrive-bytes".to_vec())
+                f.files.lock().get(&rest.replace("/content", "")).cloned().unwrap_or(b"onedrive-bytes".to_vec())
             }))
             .with_state(s);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -688,17 +689,17 @@ mod tests {
         }
         let saved = Arc::new(Mutex::new(Vec::new()));
         let s = saved.clone();
-        on_new_refresh_token(move |u, i, r| s.lock().unwrap().push(format!("{u}/{i}/{r}")));
+        on_new_refresh_token(move |u, i, r| s.lock().push(format!("{u}/{i}/{r}")));
 
         // Dropbox: paged listing, an upload Dropbox renames, a download
         let d = drive(Kind::Dropbox, "dbx");
         let entries = d.read_dir("/").await.unwrap();
         assert_eq!(entries.iter().map(|e| (e.name.as_str(), e.is_dir, e.size)).collect::<Vec<_>>(), [("Books", true, 0), ("a.pdf", false, 3)]);
         assert_eq!(d.upload("/Books", "Año.pdf", b"pdf".to_vec()).await.unwrap(), "/Books/Año.pdf (1)");
-        assert!(f.headers.lock().unwrap()[0].is_ascii());
+        assert!(f.headers.lock()[0].is_ascii());
         assert_eq!(d.read_dir("/").await.map(|e| e.len()).unwrap(), 2, "the token is reused");
-        assert_eq!(*f.refreshes.lock().unwrap(), 1);
-        assert_eq!(saved.lock().unwrap().as_slice(), ["me/dbx/rotated"], "a rotated refresh token is saved");
+        assert_eq!(*f.refreshes.lock(), 1);
+        assert_eq!(saved.lock().as_slice(), ["me/dbx/rotated"], "a rotated refresh token is saved");
 
         // Google Drive: ids in paths, a Google document offered as PDF, a name with a slash
         let g = drive(Kind::Google, "gd");
@@ -715,7 +716,7 @@ mod tests {
         let o = drive(Kind::OneDrive, "od");
         assert_eq!(o.read_dir("/").await.unwrap().len(), 2);
         assert_eq!(o.upload("/Books", "Notes.pdf", b"y".to_vec()).await.unwrap(), "/Books/Notes 1.pdf");
-        assert!(f.files.lock().unwrap().contains_key("Books/Notes.pdf:/content"));
+        assert!(f.files.lock().contains_key("Books/Notes.pdf:/content"));
 
         // without a refresh token and without a pasted one there is nothing to do
         let none = CloudDrive { refresh: String::new(), ..drive(Kind::Dropbox, "x") };

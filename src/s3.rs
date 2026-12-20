@@ -275,7 +275,7 @@ pub fn start_mirror(s3: std::sync::Arc<S3>, data_dir: PathBuf) -> mpsc::Unbounde
             let path = data_dir.join(&relative);
             let mut delay = Duration::from_secs(1);
             for attempt in 1..=4 {
-                match s3.put_file(&s3.key(&relative), &path).await {
+                match crate::supervise::pass("s3 mirror", s3.put_file(&s3.key(&relative), &path)).await.unwrap_or_else(|| Err(anyhow::anyhow!("the copy panicked"))) {
                     Ok(()) => break,
                     Err(e) if attempt == 4 => tracing::error!("s3 mirror: giving up on {relative}: {e} (run `s3push` to catch up)"),
                     Err(e) => {
@@ -367,17 +367,17 @@ mod tests {
     }
 
     /// A minimal in-memory S3 (path style) to run the mirror against.
-    async fn fake_s3() -> (String, std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>) {
+    async fn fake_s3() -> (String, std::sync::Arc<crate::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>) {
         use axum::extract::{Path as P, State};
         use axum::http::{HeaderMap, StatusCode};
-        type Store = std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>;
+        type Store = std::sync::Arc<crate::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>;
         let store: Store = Default::default();
         let signed = |h: &HeaderMap| h.get("authorization").and_then(|v| v.to_str().ok()).map(|v| v.starts_with("AWS4-HMAC-SHA256 Credential=ak/")).unwrap_or(false);
         let app = axum::Router::new()
             .route(
                 "/bucket",
                 axum::routing::get(|State(s): State<Store>| async move {
-                    let keys: String = s.lock().unwrap().keys().map(|k| format!("<Contents><Key>{k}</Key></Contents>")).collect();
+                    let keys: String = s.lock().keys().map(|k| format!("<Contents><Key>{k}</Key></Contents>")).collect();
                     format!("<ListBucketResult>{keys}</ListBucketResult>")
                 }),
             )
@@ -387,10 +387,10 @@ mod tests {
                     if !signed(&h) {
                         return StatusCode::FORBIDDEN;
                     }
-                    s.lock().unwrap().insert(key, body.to_vec());
+                    s.lock().insert(key, body.to_vec());
                     StatusCode::OK
                 })
-                .get(|State(s): State<Store>, P(key): P<String>| async move { s.lock().unwrap().get(&key).cloned().ok_or(StatusCode::NOT_FOUND) }),
+                .get(|State(s): State<Store>, P(key): P<String>| async move { s.lock().get(&key).cloned().ok_or(StatusCode::NOT_FOUND) }),
             )
             .with_state(store.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -415,10 +415,10 @@ mod tests {
         assert_eq!(push_all(&s3, dir.path()).await.unwrap(), (3, 0));
         // a second run re-sends only what can change (root, profile)
         assert_eq!(push_all(&s3, dir.path()).await.unwrap(), (2, 1));
-        assert_eq!(store.lock().unwrap().get(&format!("backup/users/me@example.com/sync/{blob}")).unwrap(), b"blob data");
+        assert_eq!(store.lock().get(&format!("backup/users/me@example.com/sync/{blob}")).unwrap(), b"blob data");
 
         // an object with a hostile key must not be written outside the data directory
-        store.lock().unwrap().insert("backup/users/../../evil".into(), b"x".to_vec());
+        store.lock().insert("backup/users/../../evil".into(), b"x".to_vec());
         let fresh = tempfile::tempdir().unwrap();
         assert_eq!(pull_all(&s3, fresh.path()).await.unwrap(), (3, 0));
         assert_eq!(std::fs::read_to_string(fresh.path().join("users/me@example.com/sync").join(&blob)).unwrap(), "blob data");

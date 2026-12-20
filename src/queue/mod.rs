@@ -18,7 +18,8 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 pub mod api;
@@ -274,23 +275,23 @@ impl Queue {
     }
 
     fn backend(&self) -> Option<Arc<dyn Backend>> {
-        self.backend.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        self.backend.lock().clone()
     }
 
-    fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Entry>>> {
-        self.entries.lock().unwrap_or_else(|p| p.into_inner())
+    fn entries(&self) -> crate::sync::MutexGuard<'_, HashMap<String, Vec<Entry>>> {
+        self.entries.lock()
     }
 
     /// Sets what the queue runs through, and starts looking at it every [`TICK`] (in a runtime).
     pub fn start(self: &Arc<Self>, backend: Arc<dyn Backend>) {
-        *self.backend.lock().unwrap_or_else(|p| p.into_inner()) = Some(backend);
+        *self.backend.lock() = Some(backend);
         if tokio::runtime::Handle::try_current().is_ok() {
             let q = Arc::downgrade(self);
             tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(TICK).await;
                     let Some(q) = q.upgrade() else { break };
-                    q.tick(Utc::now()).await;
+                    crate::supervise::pass("queue", q.tick(Utc::now())).await;
                 }
             });
         }

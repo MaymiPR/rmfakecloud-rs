@@ -50,7 +50,7 @@ impl Engine {
     pub async fn note_hash(&self, rel: &str) -> Result<String> {
         // worked out once per revision of the note, while the files it shows and the text size stay as they were
         let rev = self.index.get(rel).map(|e| e.rev.clone()).unwrap_or_default();
-        if let Some(known) = self.seen.lock().unwrap().hashes.get(rel) {
+        if let Some(known) = self.seen.lock().hashes.get(rel) {
             let same_files = known.used.iter().all(|(f, m)| self.index.get(f).map(|e| e.mtime) == Some(*m));
             if !rev.is_empty() && known.rev == rev && known.text_size == self.settings.text_size && known.paths_gen == self.paths_gen && same_files {
                 return Ok(known.hash.clone());
@@ -76,7 +76,7 @@ impl Engine {
         let hash = sha1_hex(h.as_bytes());
         // a file the note names that is not in the vault has no time to compare: such a note is read each time
         if !rev.is_empty() && shown.iter().all(|(f, _)| self.exists(f)) {
-            self.seen.lock().unwrap().hashes.insert(rel.to_string(), NoteHash { rev, hash: hash.clone(), text_size: self.settings.text_size.clone(), paths_gen: self.paths_gen, used: shown });
+            self.seen.lock().hashes.insert(rel.to_string(), NoteHash { rev, hash: hash.clone(), text_size: self.settings.text_size.clone(), paths_gen: self.paths_gen, used: shown });
         }
         Ok(hash)
     }

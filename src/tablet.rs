@@ -9,7 +9,8 @@ use axum::http::{header, HeaderMap};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::Router;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const SCRIPT: &str = include_str!("../tablet/setup.sh");
@@ -49,7 +50,7 @@ static SIDEBAR: Mutex<Sidebar> = Mutex::new(Sidebar { tried: None, parts: None, 
 /// and the answer is for now none.
 pub async fn rmpaprika_sidebar(wait: bool) -> Option<Arc<Parts>> {
     {
-        let mut s = SIDEBAR.lock().unwrap();
+        let mut s = SIDEBAR.lock();
         if s.parts.is_none() && !RMPAPRIKA_SIDEBAR {
             return None;
         }
@@ -63,7 +64,7 @@ pub async fn rmpaprika_sidebar(wait: bool) -> Option<Arc<Parts>> {
         if let Err(e) = &got {
             tracing::warn!(version = RMPAPRIKA_VERSION, "rmPaprika's sidebar package: {e:#}");
         }
-        let mut s = SIDEBAR.lock().unwrap();
+        let mut s = SIDEBAR.lock();
         s.tried = Some(Instant::now());
         s.busy = false;
         s.parts = got.ok().map(Arc::new);
@@ -80,7 +81,7 @@ pub async fn rmpaprika_sidebar(wait: bool) -> Option<Arc<Parts>> {
 /// The sidebar package as if it had been fetched: the tests, which reach no network.
 #[cfg(test)]
 pub fn preload_sidebar(parts: Parts) {
-    let mut s = SIDEBAR.lock().unwrap();
+    let mut s = SIDEBAR.lock();
     s.parts = Some(Arc::new(parts));
     s.tried = Some(Instant::now());
 }
