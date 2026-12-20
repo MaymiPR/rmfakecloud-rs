@@ -139,6 +139,8 @@ pub struct Engine {
     passes: u64,
     /// switches the plugin asked for of notes that are not on the reMarkable yet: request id -> when first seen
     switch_waits: std::collections::HashMap<String, f64>,
+    /// files in the requests folder that are not requests: said once each, and left alone
+    not_requests: BTreeSet<String>,
 }
 
 /// `[\\/:*?"<>|#^\[\]]` become "-", spaces and dots at the ends go.
@@ -245,6 +247,7 @@ impl Engine {
             ok: true,
             passes: 0,
             switch_waits: Default::default(),
+            not_requests: Default::default(),
         })
     }
 
@@ -728,6 +731,9 @@ impl Engine {
             "trash": self.state.trash.iter().rev().take(100).rev().collect::<Vec<_>>(),
             "notSynced": not_synced,
             "done": self.state.done,
+            // the plugin writes its requests as files in the requests folder only when this says the server reads
+            // them; without it, it keeps them in the settings file's list
+            "requestFiles": true,
             "trashDays": TRASH_DAYS,
             // shown by the plugin, never read back: whether the reMarkable lists the vault under Import files, and
             // the last use of the reMarkable's menu entries since the server started
@@ -1234,40 +1240,100 @@ impl Engine {
 
     // ---------------------------------------------------------------- requests
 
-    /// Does what the plugin asked for, once each. The ids go into the status file, which tells the plugin it can take
-    /// the request out of the settings file again.
+    /// Does what the plugin asked for, once each: first the settings file's `requests` list (the older way), then
+    /// the request files in [`REQUESTS_DIR`] by their `at` (and id). The ids go into the status file's `done`, which
+    /// tells the plugin a request is done; a request file is deleted once done. Of several switches of one kind
+    /// ([`SWITCHES`]) the newest stands: the older are done without being run. A request file with no `at`, one
+    /// older than [`DONE_DAYS`] or one dated more than a day ahead of this server's clock, is done without being run,
+    /// so that one whose id has aged out of `done` never runs twice.
     pub async fn handle_requests(&mut self) {
-        let requests = self.settings.requests.clone();
-        for r in requests {
-            if self.state.done.contains(&r.id) {
-                continue;
+        let t = now();
+        self.state.age_done(t);
+        for r in self.settings.requests.clone() {
+            if !self.state.done.contains(&r.id) && self.run_request(&r).await {
+                self.state.mark_done(&r.id, now());
             }
-            let pass = std::mem::replace(&mut self.acc.origin, format!("plugin request {}", r.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>()));
-            let waited = self.switch_waits.get(&r.id).copied();
-            if waited.is_none() {
-                self.audit(format!("asked for: {}{}{}", r.typ, r.target.as_ref().map(|t| format!(" \"{t}\"")).unwrap_or_default(), r.to.as_ref().map(|t| format!(" to {t}")).unwrap_or_default()));
+        }
+        let files = self.request_files().await;
+        let mut newest: HashMap<String, (f64, String)> = HashMap::new();
+        for (_, r) in files.iter().filter(|(_, r)| SWITCHES.contains(&r.typ.as_str())) {
+            let key = (r.at.unwrap_or(0.0), r.id.clone());
+            let slot = newest.entry(r.typ.clone()).or_insert_with(|| key.clone());
+            if key > *slot {
+                *slot = key;
             }
-            // a note the plugin's command was used on before it reached the reMarkable: the plugin has said the
-            // switch follows, so it does, once the note is sent
-            if let Some(t) = r.target.as_deref().filter(|t| r.typ == "switch" && self.switch_waits_for(t)) {
-                if waited.is_none_or(|since| now() - since < SWITCH_WAIT) {
-                    if waited.is_none() {
-                        self.switch_waits.insert(r.id.clone(), now());
-                        self.say(format!("Edit: {t}: not on the reMarkable yet; it is switched as soon as it is sent"));
-                    }
-                    self.acc.origin = pass;
+        }
+        for (path, r) in files {
+            let done = self.state.done.contains(&r.id);
+            if !done {
+                let outrun = SWITCHES.contains(&r.typ.as_str()) && newest.get(&r.typ).is_some_and(|(_, id)| *id != r.id);
+                // a file from before the done window (a device offline for a month, a sync tool restoring deleted
+                // files) may be one already run whose id has gone from `done`: it is closed, never run. So is one
+                // dated more than a day ahead (a device's clock that is wrong), which would never grow old
+                let stale = r.at.is_none_or(|at| t - at > DONE_DAYS * 86400.0 || at - t > 86400.0);
+                if stale {
+                    self.say(format!("Requests: {} has no time, is older than {DONE_DAYS} days or is dated ahead; it is closed without being run", r.typ));
+                } else if outrun {
+                    self.say(format!("Requests: {} {} gives way to a newer request of the same kind", r.typ, r.target.as_deref().unwrap_or("")));
+                } else if !self.run_request(&r).await {
                     continue;
                 }
+                self.state.mark_done(&r.id, now());
             }
-            self.switch_waits.remove(&r.id);
-            self.request(&r.typ, r.target.as_deref(), r.kind.as_deref(), r.to.as_deref(), "the plugin").await;
-            self.state.done.push(r.id);
-            self.acc.origin = pass;
+            // the server is the only one that deletes a request: a file that cannot be deleted now is tried again
+            // next pass, and its id in `done` keeps it from running twice
+            if self.delete(&path).await.is_err() {
+                tracing::warn!("obsidian: request {} is done but its file stays; it is deleted next pass", r.id);
+            }
         }
-        let n = self.state.done.len();
-        if n > 50 {
-            self.state.done.drain(..n - 50);
+    }
+
+    /// The request files in [`REQUESTS_DIR`], oldest first by `at`, then id. A file that is not a request is left as it
+    /// is and said once.
+    async fn request_files(&mut self) -> Vec<(String, Request)> {
+        let prefix = format!("{REQUESTS_DIR}/");
+        // what is in a folder inside it is not the plugin's (a reMarkable folder of the same name brought in)
+        let paths: Vec<String> = self.index.keys().filter(|p| p.strip_prefix(&prefix).is_some_and(|n| !n.contains('/'))).cloned().collect();
+        let mut out = Vec::new();
+        for path in paths {
+            let name = &path[prefix.len()..];
+            let read = self.read_text(&path).await.map_err(|_| "it cannot be read".to_string());
+            match read.and_then(|text| request_file(name, &text)) {
+                Ok(r) => out.push((path, r)),
+                Err(why) => {
+                    if self.not_requests.insert(path.clone()) {
+                        self.say(format!("Requests: {path} is left as it is: {why}"));
+                    }
+                }
+            }
         }
+        out.sort_by(|a, b| (a.1.at.unwrap_or(0.0), &a.1.id).partial_cmp(&(b.1.at.unwrap_or(0.0), &b.1.id)).unwrap_or(std::cmp::Ordering::Equal));
+        out
+    }
+
+    /// Runs one request; false when it waits for a later pass (a switch of a note not yet on the reMarkable).
+    async fn run_request(&mut self, r: &Request) -> bool {
+        let pass = std::mem::replace(&mut self.acc.origin, format!("plugin request {}", r.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect::<String>()));
+        let waited = self.switch_waits.get(&r.id).copied();
+        if waited.is_none() {
+            self.audit(format!("asked for: {}{}{}", r.typ, r.target.as_ref().map(|t| format!(" \"{t}\"")).unwrap_or_default(), r.to.as_ref().map(|t| format!(" to {t}")).unwrap_or_default()));
+        }
+        // a note the plugin's command was used on before it reached the reMarkable: the plugin has said the
+        // switch follows, so it does, once the note is sent
+        if let Some(t) = r.target.as_deref().filter(|t| r.typ == "switch" && self.switch_waits_for(t)) {
+            if waited.is_none_or(|since| now() - since < SWITCH_WAIT) {
+                if waited.is_none() {
+                    self.switch_waits.insert(r.id.clone(), now());
+                    self.say(format!("Edit: {t}: not on the reMarkable yet; it is switched as soon as it is sent"));
+                }
+                self.acc.origin = pass;
+                return false;
+            }
+        }
+        self.switch_waits.remove(&r.id);
+        self.request(&r.typ, r.target.as_deref(), r.kind.as_deref(), r.to.as_deref(), "the plugin").await;
+        self.acc.origin = pass;
+        true
     }
 
     /// A note that is about to be sent (it is in a folder that is sent, and syncing is not paused) and is not on the

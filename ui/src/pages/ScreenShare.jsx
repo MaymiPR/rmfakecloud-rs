@@ -1,8 +1,9 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Container, Alert, Spinner, Button, BsGearFill, BsFullscreenExit, BsArrowCounterclockwise, BsArrowClockwise } from "../ui/compat";
+import { Container, Spinner, Button, BsGearFill, BsFullscreenExit, BsArrowCounterclockwise, BsArrowClockwise } from "../ui/compat";
 import pako from "pako";
 import Tip from "../ui/Tip";
+import { Details, Notice } from "../ui/kit";
 import constants from "../common/constants";
 import { isFirefox, requestLocalCandidateAccess } from "./firefoxUsb";
 
@@ -176,6 +177,8 @@ function api(path, opts = {}) {
 export default function ScreenShare() {
   const [status, setStatus] = useState(STATUS.WAITING);
   const [errorMsg, setErrorMsg] = useState("");
+  // what the browser or the tablet said, raw, for the Details fold under the plain sentence
+  const [errorRaw, setErrorRaw] = useState("");
   const [poppedOut, setPoppedOut] = useState(false);
   const [manualRotation, setManualRotation] = useState(0);
   const [backdrop, setBackdrop] = useState(getBackdrop);
@@ -396,7 +399,7 @@ export default function ScreenShare() {
       setStatus(STATUS.CONNECTING);
 
       const offerRes = await api("offer");
-      if (!offerRes.ok) throw new Error("Failed to get offer from device");
+      if (!offerRes.ok) throw Object.assign(new Error(`the offer answered ${offerRes.status}`), { notSharing: true });
 
       const data = await offerRes.json();
       roomIdRef.current = data.roomId;
@@ -410,7 +413,7 @@ export default function ScreenShare() {
         return p && p.type === "offer";
       });
 
-      if (!offerMsg) throw new Error("No offer received from device");
+      if (!offerMsg) throw Object.assign(new Error("no offer from the tablet"), { notSharing: true });
 
       if (offerMsg.clientId) tabletClientIdRef.current = offerMsg.clientId;
       let offerPayload = offerMsg.payload;
@@ -459,7 +462,10 @@ export default function ScreenShare() {
         }),
       });
     } catch (e) {
-      setErrorMsg(e.message);
+      // one plain sentence; what failed, raw, under Details
+      setErrorMsg(e.notSharing ? "The tablet is not sharing its screen. Start Screen share on the tablet, then try again."
+        : "The tablet's screen could not be shown. Start Screen share on the tablet again.");
+      setErrorRaw(String(e.message || e));
       setStatus(STATUS.ERROR);
     }
   }, [setupPeerConnection]);
@@ -494,7 +500,8 @@ export default function ScreenShare() {
     setShowControls(false);
     disconnectedRef.current = true;
     setStatus(STATUS.ERROR);
-    setErrorMsg("Disconnected. Start a new screenshare session from the tablet to reconnect.");
+    setErrorMsg("Screen share ended.");
+    setErrorRaw("");
   };
 
   const reconnect = () => {
@@ -509,6 +516,7 @@ export default function ScreenShare() {
       cleanup();
       disconnectedRef.current = false;
       setErrorMsg("");
+      setErrorRaw("");
       setStatus(STATUS.WAITING);
       setFirefoxUsbStatus("granted");
     } catch {
@@ -520,24 +528,19 @@ export default function ScreenShare() {
   return (
     <Container className="mt-4">
       {status === STATUS.ERROR && (
-        <Alert variant="info">
+        <Notice kind={disconnectedRef.current ? "info" : "warn"}
+          action={disconnectedRef.current ? <Button variant="outline-primary" size="sm" onClick={reconnect}>Reconnect</Button> : null}>
           {errorMsg}
-          {disconnectedRef.current && (
-            <Button variant="outline-primary" size="sm" className="ms-3" onClick={reconnect}>
-              Reconnect
-            </Button>
-          )}
-        </Alert>
+          {errorRaw && <Details text={errorRaw} />}
+        </Notice>
       )}
 
       {status === STATUS.WAITING && (
-        <Alert variant="info">
-          <Spinner animation="border" size="sm" className="me-2" />
-          Waiting for reMarkable to start screen sharing...
+        <Notice kind="info" icon="clock">
+          Waiting for the tablet. Start Screen share on it.
           {firefoxBrowser && (
             <div className="mt-2">
-              Using the reMarkable USB connection? Firefox may hide the USB network interface
-              until this site has media permission. rmfakecloud-rs does not keep or send audio.
+              Over USB, Firefox shows the tablet only once this site may use the microphone. Nothing is recorded.
               <Button
                 variant="outline-primary"
                 size="sm"
@@ -546,27 +549,26 @@ export default function ScreenShare() {
                 onClick={enableFirefoxUsb}
               >
                 {firefoxUsbStatus === "requesting"
-                  ? "Requesting permission..."
+                  ? "Asking Firefox"
                   : firefoxUsbStatus === "granted"
-                    ? "USB access enabled"
-                    : "Enable Firefox USB access"}
+                    ? "USB allowed"
+                    : "Allow USB in Firefox"}
               </Button>
               {firefoxUsbStatus === "denied" && (
                 <div className="text-danger mt-1">
-                  Permission was not granted. Allow microphone access for this site in Firefox,
-                  then try again.
+                  Not allowed. Allow the microphone for this site in Firefox, then try again.
                 </div>
               )}
             </div>
           )}
-        </Alert>
+        </Notice>
       )}
 
       {status === STATUS.CONNECTING && (
-        <Alert variant="info">
+        <Notice kind="info" icon="clock">
           <Spinner animation="border" size="sm" className="me-2" />
-          Connecting to reMarkable...
-        </Alert>
+          Connecting to the tablet
+        </Notice>
       )}
 
       <div
@@ -591,7 +593,7 @@ export default function ScreenShare() {
           const isRotated = ((manualRotation % 360) + 360) % 360 % 180 !== 0;
           const canvasStyle = {
             background: "#000",
-            borderRadius: poppedOut ? 0 : "var(--r-sm)",
+            borderRadius: poppedOut ? 0 : "4px",
             transform: `rotate(${manualRotation}deg)`,
             transition: "transform 0.3s ease",
           };
@@ -674,18 +676,18 @@ export default function ScreenShare() {
                     zIndex: 10002,
                     display: "flex", flexDirection: "column", gap: 4,
                     background: light ? "rgba(255,255,255,0.95)" : "rgba(0,0,0,0.9)",
-                    borderRadius: "var(--r-sm)", padding: 8,
+                    borderRadius: 6, padding: 8,
                     alignItems: "stretch", minWidth: 160,
                   }}>
                     <div style={{ display: "flex", gap: 4 }}>
-                      <Button variant={btnVar} size="sm" onClick={() => setManualRotation((r) => r - 90)} title="Rotate counter-clockwise" style={{ flex: 1, whiteSpace: "nowrap" }}>
+                      <Button variant={btnVar} size="sm" onClick={() => setManualRotation((r) => r - 90)} title="Rotate left" style={{ flex: 1, whiteSpace: "nowrap" }}>
                         <BsArrowCounterclockwise /> Rotate L
                       </Button>
-                      <Button variant={btnVar} size="sm" onClick={() => setManualRotation((r) => r + 90)} title="Rotate clockwise" style={{ flex: 1, whiteSpace: "nowrap" }}>
+                      <Button variant={btnVar} size="sm" onClick={() => setManualRotation((r) => r + 90)} title="Rotate right" style={{ flex: 1, whiteSpace: "nowrap" }}>
                         <BsArrowClockwise /> Rotate R
                       </Button>
                     </div>
-                    <Button variant={btnVar} size="sm" onClick={disconnect} title="End screenshare session">
+                    <Button variant={btnVar} size="sm" onClick={disconnect} title="Disconnect">
                       Disconnect
                     </Button>
                     <div style={{ display: "flex", gap: 4, alignItems: "center", justifyContent: "center", marginTop: 2 }}>
@@ -694,7 +696,7 @@ export default function ScreenShare() {
                           aria-label={name}
                           onClick={() => { setBackdrop(name); setBackdropPref(name); }}
                           style={{
-                            width: 22, height: 22, borderRadius: "var(--r-sm)",
+                            width: 22, height: 22, borderRadius: 3,
                             border: backdrop === name ? "2px solid #0d6efd" : "1px solid #666",
                             background: color, cursor: "pointer", padding: 0,
                           }}
@@ -702,7 +704,7 @@ export default function ScreenShare() {
                       ))}
                       <Tip text="Custom color"><label aria-label="Custom color" style={{ position: "relative", width: 22, height: 22, cursor: "pointer" }}>
                         <span style={{
-                          display: "block", width: 22, height: 22, borderRadius: "var(--r-sm)",
+                          display: "block", width: 22, height: 22, borderRadius: 3,
                           border: !BACKDROP_PRESETS[backdrop] ? "2px solid #0d6efd" : "1px solid #666",
                           background: "conic-gradient(red, yellow, lime, aqua, blue, magenta, red)",
                         }} />

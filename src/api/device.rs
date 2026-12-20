@@ -617,13 +617,16 @@ fn check_device_root(app: &S, uid: &str, hash: &str) -> Result<(), Response> {
 
 async fn sync_update_root_v3(State(app): State<S>, d: Device, body: Bytes) -> Response {
     let Ok(req) = serde_json::from_slice::<SyncRootRequest>(&body) else { return status(StatusCode::BAD_REQUEST) };
-    let before = app.st.read_root(&d.uid).map(|r| r.0).unwrap_or_default();
-    let stored = {
+    // the root files, their history and its file lock: off the async workers
+    let done = crate::sync::off_worker(|| {
+        let before = app.st.read_root(&d.uid).map(|r| r.0).unwrap_or_default();
         let _w = app.hub.writing(&d.uid);
-        if let Err(r) = check_device_root(&app, &d.uid, &req.hash) {
-            return r;
-        }
-        app.st.store_root(&d.uid, req.hash.as_bytes(), req.generation)
+        check_device_root(&app, &d.uid, &req.hash)?;
+        Ok((before, app.st.store_root(&d.uid, req.hash.as_bytes(), req.generation)))
+    });
+    let (before, stored) = match done {
+        Ok(x) => x,
+        Err(r) => return r,
     };
     match stored {
         Ok(generation) => {
@@ -652,7 +655,7 @@ fn load_root(app: &S, uid: &str) -> anyhow::Result<Option<(String, i64)>> {
 
 async fn sync_get_root_v3(State(app): State<S>, d: Device) -> Response {
     app.hub.root_asked(&d.uid, &d.device_id);
-    match load_root(&app, &d.uid) {
+    match crate::sync::off_worker(|| load_root(&app, &d.uid)) {
         Ok(Some((hash, generation))) => {
             let mut resp = json!({ "generation": generation });
             if !hash.is_empty() {
@@ -668,12 +671,12 @@ async fn sync_get_root_v3(State(app): State<S>, d: Device) -> Response {
 /// sync v4 answers a new account with an empty root instead of 404, and adds a checksum header.
 async fn sync_get_root_v4(State(app): State<S>, d: Device) -> Response {
     app.hub.root_asked(&d.uid, &d.device_id);
-    let body = match load_root(&app, &d.uid) {
+    let body = match crate::sync::off_worker(|| load_root(&app, &d.uid)) {
         Ok(Some((hash, generation))) if !hash.is_empty() => json!({"generation": generation, "hash": hash, "schemaVersion": SCHEMA_VERSION}),
         Ok(Some((_, generation))) => json!({"generation": generation, "schemaVersion": SCHEMA_VERSION}),
         Ok(None) => {
             // a new account gets a real (empty) root, so the tablet starts from a hash and a generation > 0
-            match app.st.create_empty_root(&d.uid).and_then(|()| load_root(&app, &d.uid)) {
+            match crate::sync::off_worker(|| app.st.create_empty_root(&d.uid).and_then(|()| load_root(&app, &d.uid))) {
                 Ok(Some((hash, generation))) => json!({"generation": generation, "hash": hash, "schemaVersion": SCHEMA_VERSION}),
                 Ok(None) => json!({"generation": 0, "schemaVersion": SCHEMA_VERSION}),
                 Err(e) => return err500(e),
@@ -710,12 +713,16 @@ async fn check_files(State(app): State<S>, d: Device, body: Bytes) -> Response {
     for f in &req.files {
         fetch_from_mirror(&app, &d.uid, &sanitize(f)).await;
     }
-    let missing = missing_blobs(&app.st, &d.uid, &req.files);
+    let missing = crate::sync::off_worker(|| missing_blobs(&app.st, &d.uid, &req.files));
     // none missing is null, as the Go server answers
     crc_json(&json!({ "missingFiles": if missing.is_empty() { Value::Null } else { json!(missing) } }))
 }
 
 fn blob_response(app: &S, uid: &str, blob_id: &str, with_generation: bool) -> Response {
+    crate::sync::off_worker(|| blob_response_here(app, uid, blob_id, with_generation))
+}
+
+fn blob_response_here(app: &S, uid: &str, blob_id: &str, with_generation: bool) -> Response {
     match app.st.load_blob(uid, blob_id) {
         Ok(b) => {
             let mut resp = file_response(&b.path, Some(b.size), "application/octet-stream");
@@ -739,44 +746,53 @@ async fn store_upload(app: &S, uid: &str, blob_id: &str, headers: &HeaderMap, bo
         let bytes = axum::body::to_bytes(body, 4096).await.map_err(|_| status(StatusCode::BAD_REQUEST))?;
         let text = String::from_utf8_lossy(&bytes);
         let root = text.trim();
-        check_device_root(app, uid, root)?;
-        return app.st.store_root(uid, root.as_bytes(), generation).map_err(|e| {
-            if is_blob_err(&e, |b| matches!(b, BlobError::WrongGeneration(_))) {
-                status(StatusCode::PRECONDITION_FAILED)
-            } else {
-                err500(e)
-            }
+        return crate::sync::off_worker(|| {
+            check_device_root(app, uid, root)?;
+            app.st.store_root(uid, root.as_bytes(), generation).map_err(|e| {
+                if is_blob_err(&e, |b| matches!(b, BlobError::WrongGeneration(_))) {
+                    status(StatusCode::PRECONDITION_FAILED)
+                } else {
+                    err500(e)
+                }
+            })
         });
     }
     let tmp = super::TempFile::new(app.st.temp_path(uid).map_err(err500)?);
     let (_, crc) = receive(app, body.into_data_stream(), &tmp).await?;
+    // hashing the whole blob, the name checks, fsync and rename: off the async workers
+    crate::sync::off_worker(|| store_received(app, uid, blob_id, headers, &tmp, crc))
+}
+
+/// The checks and the storing of a received blob, `tmp`, whose crc32c is `crc`.
+fn store_received(app: &S, uid: &str, blob_id: &str, headers: &HeaderMap, tmp: &super::TempFile, crc: u32) -> Result<i64, Response> {
+    let tmp: &std::path::Path = tmp;
     // the tablet says the crc of what it sends; a blob that arrived different is refused, as the cloud's storage does
     if let Some(expected) = sent_crc(headers) {
         if expected != crc {
-            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(tmp);
             let (e, a) = (crc_to_b64(expected), crc_to_b64(crc));
             tracing::warn!("blob {blob_id}: the upload does not match its {GCP_HASH_HEADER} (sent crc32c={e}, received crc32c={a}); refused");
             return Err((StatusCode::BAD_REQUEST, format!("Provided CRC32C \"{e}\" doesn't match calculated CRC32C \"{a}\".")).into_response());
         }
     }
     // a blob is what its name says; one already stored that is keeps its place
-    match crate::storage::blob::content_matches(blob_id, &tmp) {
+    match crate::storage::blob::content_matches(blob_id, tmp) {
         Ok(Some(false)) => {
-            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(tmp);
             tracing::warn!("blob {blob_id}: the upload's content does not match its name; refused");
             return Err((StatusCode::BAD_REQUEST, "the content does not match the blob's name").into_response());
         }
         Ok(None) => tracing::debug!("blob {blob_id}: the name is not a content hash, stored as it is"),
         Ok(Some(true)) => {}
         Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(tmp);
             return Err(err500(e));
         }
     }
     // another document's index under the same name (a schema 3 index is named by its files' hashes only) is refused,
     // not answered as stored: the tablet's document would read the other one's files
-    if let Err(e) = app.st.check_name_free(uid, blob_id, crate::storage::blob::NewBlob::File(&tmp)) {
-        let _ = std::fs::remove_file(&tmp);
+    if let Err(e) = app.st.check_name_free(uid, blob_id, crate::storage::blob::NewBlob::File(tmp)) {
+        let _ = std::fs::remove_file(tmp);
         return Err(if is_blob_err(&e, |b| matches!(b, BlobError::Taken)) {
             (StatusCode::CONFLICT, "another blob is stored under this name").into_response()
         } else {
@@ -784,11 +800,11 @@ async fn store_upload(app: &S, uid: &str, blob_id: &str, headers: &HeaderMap, bo
         });
     }
     if app.st.blob_verifies(uid, blob_id) {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(tmp);
         return Ok(1);
     }
-    app.st.store_blob_file_crc(uid, blob_id, &tmp, Some(crc)).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
+    app.st.store_blob_file_crc(uid, blob_id, tmp, Some(crc)).map_err(|e| {
+        let _ = std::fs::remove_file(tmp);
         err500(e)
     })?;
     Ok(1)

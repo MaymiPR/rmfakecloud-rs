@@ -61,14 +61,14 @@ export function interfaceRows(link) {
   if (sys.appload === "yes") rows.push({ name: "AppLoad", desc: ver("appload"), tone: "good", word: "Installed" });
   if (sys.vellum === "yes") {
     rows.push(vellumBehind
-      ? { name: "Vellum", desc: `Set up on ${sys.vellumos}: run vellum upgrade on the tablet.`, tone: "warn", word: "Upgrade" }
+      ? { name: "Vellum", desc: `Set up on ${sys.vellumos}. Upgrade Vellum from Mods.`, tone: "warn", word: "Upgrade" }
       : { name: "Vellum", desc: ver("vellum"), tone: "good", word: "Installed" });
   }
   return rows;
 }
 
-// The tablet's system, read only but for the switch: the software, an update waiting, the boot slot. Shown once it
-// is read.
+// The tablet's system, read only but for the switch: the software, an update waiting, the next start's partition.
+// Shown once it is read.
 export function osRows(link) {
   const sys = link.system || {};
   const rows = [{
@@ -85,7 +85,9 @@ export function osRows(link) {
       : { name: "Update", desc: "", tone: "good", word: "None waiting" });
   }
   if (sys.active) {
-    rows.push({ name: "Boot slot", desc: sys.next && sys.next !== sys.active ? `The next start uses ${part(sys.next)}.` : "The next start uses the same.", tone: "unknown", word: part(sys.active) });
+    // the system partitions 2 and 3 are A and B; any other name is said as the tablet gives it
+    const letter = (p) => ({ 2: "Partition A", 3: "Partition B" })[(part(p).match(/p(\d+)$/) || [])[1]] || part(p);
+    rows.push({ name: "Next start", desc: "", tone: "unknown", word: letter(sys.next || sys.active) });
   }
   return rows;
 }
@@ -101,7 +103,8 @@ export function updatesOf(link) {
 
 // A piece the owner's Rust tool does on the tablet: shown at its own version, never replaced with the original from
 // here; after an OS update its own repair command puts its system files back.
-export const rustTool = (piece, repair) => !piece?.tool ? "" : `By ${piece.tool}.${piece.repair ? ` A software update took its system files: run ${repair} on the tablet.` : ""}`;
+// A Rust tool's line: which tool it is (where the row does not name it), and the repair a software update asks for.
+export const rustTool = (piece, repair, named = true) => !piece?.tool ? "" : [named && `By ${piece.tool}.`, piece.repair && `A software update took its system files: run ${repair} on the tablet.`].filter(Boolean).join(" ");
 
 export const asSummary = (rows) => rows.map((r) => [r.tone, r.word, r.name, r.brief]);
 

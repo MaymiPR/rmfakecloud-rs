@@ -12,7 +12,7 @@ or no is on with `1` or `true`.
 | `STORAGE_URL` | `https://local.appspot.com` | The address the reMarkable reaches the server at, as the reMarkable sees it: your HTTPS address. Software 3.15 and later accept only `https://` without a port |
 | `PORT` | `3000` | The port the server listens on |
 | `LISTEN_ADDRESS` | `0.0.0.0` | The address the server listens on: every IPv4 interface by default, `127.0.0.1` for this machine only, `::` for every IPv6 interface. MQTT listens there too when `TLS_CERT` and `TLS_KEY` are set ([Screen sharing](#screen-sharing)) |
-| `DATADIR` | `data` in the working folder; `/data` in the image | Where accounts, documents and history are kept |
+| `DATADIR` | `data` in the working folder; `/data` in the image | Where accounts, documents and history are kept. One server per data folder: the running server holds `rmfakecloud.lock` in it locked, and a second server on the same folder does not start |
 | `LOGLEVEL` | `info` | `debug` logs every request, `warn` and `error` log less. What the Obsidian integration changes, and for which request, is logged with `warn` too ([the log](usage/obsidian.md#the-log)); `error` leaves it out |
 | `LOGFORMAT` | text | `json` writes one JSON object per line |
 | `RM_LOGFILE` | | Also writes the log to this file |
@@ -202,7 +202,8 @@ in clear. Tablet links and backups, the database, the signing key and the
 Obsidian and Paprika state are not copied, and a restore gives the documents and the accounts back but not the
 tablets' links or the integrations.
 
-Left out either way: files the server is writing, downloads and transfers to a tablet, and caches it makes again.
+Left out either way: files the server is writing, downloads and transfers to a tablet, caches it makes again, and
+the lock that marks the folder as in use (`rmfakecloud.lock`).
 
 ### When files are copied
 

@@ -60,10 +60,10 @@ const named = (version) => (/^\d/.test(version) ? `v${version}` : version);
 // The server's line at the foot of the rail: the dot, then whether it answers and its version, "Server Online v1.2.3".
 // The dot says the real state: green while the server answers, blue when a newer version is out (for an admin), red with
 // "Server not answering" when it stopped, grey until the first answer; red and grey win over blue. The tip says the
-// version, its image and its build, and the newer version; with one, the line opens Settings, Server at its updates,
-// else the version opens its release notes. In the narrow rail the words go under the dot, on a phone only the dot
-// stays, in the top bar.
-function ServerLine({ v, up, at, update, dotOnly }) {
+// version, its image and its build, and the newer version. For an admin the line opens Settings, Server, at its updates
+// when there is a newer version; for anyone else it is plain words. In the narrow rail the words go under the dot, on a
+// phone only the dot stays, in the top bar.
+function ServerLine({ v, up, at, update, dotOnly, admin }) {
   const state = up === null ? "Checking the server" : up ? "Server Online" : "Server not answering";
   const newer = up === true && update ? update : null;
   const built = v && v.built && !Number.isNaN(Date.parse(v.built)) ? new Date(v.built) : null;
@@ -72,22 +72,22 @@ function ServerLine({ v, up, at, update, dotOnly }) {
   const label = [said, about, newer && `Update available: ${newer}, in Settings, Server`].filter(Boolean).join(". ");
   const mood = up === null ? "" : !up ? " down" : newer ? " update" : " up";
   const dot = <span className={`server-dot${mood}`} role="status" aria-label={label} tabIndex={dotOnly && !newer ? 0 : undefined} />;
-  const toUpdates = (children, className) => (
-    <Link className={`${className} server-update`} to="/settings/server#updates" aria-label={label} title={`Update available: ${newer}`}>{children}</Link>
-  );
-  if (dotOnly) return <div className="server-line"><Tip text={label}>{newer ? toUpdates(dot, "server-dot-link") : dot}</Tip></div>;
+  const toServer = (children) => (newer
+    ? <Link className="server-top server-update" to="/settings/server#updates" aria-label={label} title={`Update available: ${newer}`}>{children}</Link>
+    : <Link className="server-top" to="/settings/server" aria-label={label}>{children}</Link>);
+  // on a phone, where a tip does not show, the bar says the server's state only when it is not fine, in a word; an
+  // update shows as a tag on Settings, Server instead
+  if (dotOnly) return up === false ? <div className="server-line server-off">{dot}<span className="server-state">Offline</span></div> : null;
   const words = (
     <>
       {dot}
       <span className="server-state">{state}</span>
-      {v && (newer
-        ? <span className="server-version">{named(v.version)}</span>
-        : <a className="server-version" href={`https://github.com/MaymiPR/rmfakecloud-rs/releases/tag/${v.version}`} target="_blank" rel="noopener noreferrer">{named(v.version)}</a>)}
+      {v && <span className="server-version">{named(v.version)}</span>}
     </>
   );
   return (
     <div className="server-line">
-      <Tip text={label}>{newer ? toUpdates(words, "server-top") : <span className="server-top">{words}</span>}</Tip>
+      <Tip text={label}>{admin ? toServer(words) : <span className="server-top">{words}</span>}</Tip>
     </div>
   );
 }
@@ -150,11 +150,11 @@ export default function Shell({ children }) {
       <aside className="rail">
         <Link className="brand" to="/tablet"><Logo /><span className="brand-name">rmfakecloud-rs</span></Link>
         <nav className="places" aria-label="Main">{place()}</nav>
-        <div className="rail-foot"><ServerLine {...server} /></div>
+        <div className="rail-foot"><ServerLine {...server} admin={admin} /></div>
       </aside>
       <div className="frame">
         <header className="top">
-          {/* on a phone, where the rail is not shown: the logo and the server's dot */}
+          {/* on a phone, where the rail is not shown: the logo, and the server's state when it is not answering */}
           <div className="top-start">
             <Link className="brand" to="/tablet" aria-label="rmfakecloud-rs"><Logo /></Link>
             <ServerLine {...server} dotOnly />

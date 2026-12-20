@@ -69,7 +69,7 @@ export default function Design() {
         </Group>
       </div>
 
-      <Label>Groups that open one at a time</Label>
+      <Label>Groups that open each on its own</Label>
       <div data-folds>
         <Folds items={[
           { id: "design-link", icon: "cloud", title: "Link to this server", sub: "Syncing, proxy running", children: (
@@ -195,7 +195,7 @@ export default function Design() {
       <Group>
         <Progress step="Copying 1,280 documents" pct={42} steps={["Reading the tablet", "Copying documents", "Checking"]} at={1} detail="512 of 1,280" time="About 1 min left" />
         <Result title="Backed up" sub="1,280 documents · 1.1 GB" />
-        <Result failed title="Could not back up: the tablet stopped answering"><Button small>Try again</Button></Result>
+        <Result failed title="The tablet stopped sending. Wake it, then try again." details="the tablet stopped sending for 60 seconds"><Button small>Try again</Button></Result>
       </Group>
 
       <Label>Notices and toasts</Label>
@@ -203,7 +203,7 @@ export default function Design() {
       <Away name="reMarkable 2" seen="3 days ago" />
       <div className="k-chips" style={{ gap: 8, marginTop: 12 }}>
         <Button onClick={() => toast.success("Backed up")}>Show a toast</Button>
-        <Button onClick={() => toast.error("Could not reach the tablet")}>Show a failure</Button>
+        <Button onClick={() => toast.error("The connection to the tablet broke. Wake the tablet, then try again.", "SSH: connection reset by peer")}>Show a failure</Button>
       </div>
 
       <Label>Empty, loading and error</Label>

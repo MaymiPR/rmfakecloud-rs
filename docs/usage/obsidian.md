@@ -43,7 +43,7 @@ Nothing syncs until you choose folders there.
 ![The Obsidian settings: the status, what needs you and what syncs](../screenshots/obsidian.png)
 
 One page: the status, **Needs you** when something waits, **Folders**, then four groups that open one at a time,
-**reMarkable**, **Obsidian Vault**, **File management** and **Advanced**. Lists and the folder tree open in a dialog. **Choose folders** changes nothing
+**reMarkable notes**, **Obsidian notes**, **File management** and **Advanced**. Lists and the folder tree open in a dialog. **Choose folders** changes nothing
 until **Save**. A vault folder is listed once it holds a note, since LiveSync syncs notes, not empty folders. What
 deletes or disconnects asks first.
 
@@ -54,10 +54,10 @@ deletes or disconnects asks first.
 | Needs you, changed in both places | Notes changed on the reMarkable and in the vault before the two met. **Compare** shows both; keep one, or keep both (every line of either version, once, in order) |
 | Waiting for the settings file | After a start, nothing is sent, brought in or removed until the vault's settings file is read: without it the server does not know which folders are chosen. **Recent activity** says so once; it goes on by itself when the file syncs, or when the settings are saved again |
 | Folders | The vault folders to send and the reMarkable folders to bring in (a folder follows its parent until you choose for it), and **Vault under Import files** |
-| reMarkable | The notes' text size, and whether handwriting comes back into the note |
-| Obsidian Vault | Whether edits in the vault change the reMarkable, whether typed pages get an image, and the reMarkable's list numbers |
+| reMarkable notes | The notes' text size, and whether handwriting comes back into the note |
+| Obsidian notes | Whether edits in the vault change the reMarkable, whether typed pages get an image, and the reMarkable's list numbers |
 | File management | When a note changes in both places: always ask; join and ask about the rest; or join and let the reMarkable or the vault win. What happens when a copy is deleted: keep the original, restore the copy, or delete the original too. **When a note is removed**: **To Trash**, or **Delete for good**, which asks first. **Keep handwriting**, off unless you switch it on: off, a removed note's notebook, or its document that is written on, follows the rule for removals like the note; on, it moves to `Obsidian/Archive` on the reMarkable instead. What is there already stays. What no longer syncs, with **Sync again**; the vault's trash with **Restore**, and **Empty** |
-| Advanced | The database; an address called after every good sync, at most once a minute (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example); **Recent activity**; **Disconnect**. The database and that address may be in the server's own network only for an administrator's account, or when `RM_OUTBOUND_ALLOW` names the host ([CONFIGURATION.md](../CONFIGURATION.md)) |
+| Advanced | The database; an address called once a minute while the sync works, and not while it fails (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example); **Recent activity**; **Disconnect**. The database and that address may be in the server's own network only for an administrator's account, or when `RM_OUTBOUND_ALLOW` names the host ([CONFIGURATION.md](../CONFIGURATION.md)) |
 
 Every setting is written to the rmObsidian plugin's settings file in the vault (`reMarkable/rmObsidian settings.json`),
 and the status to `reMarkable/rmObsidian status.json`, so the plugin, when installed, shows and changes the same

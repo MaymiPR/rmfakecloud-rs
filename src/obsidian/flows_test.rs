@@ -2269,6 +2269,63 @@ async fn renaming_engine(case_sensitive: bool, uid: &str) -> (tempfile::TempDir,
     (dir, e)
 }
 
+/// Requests as files: the status says the server reads them; they run by `at`, the newest switch of a kind stands,
+/// each is deleted once done and its id is in `done`; a file that is not a request is left alone.
+#[tokio::test]
+async fn the_plugin_asks_through_request_files() {
+    let (_dir, mut e) = renaming_engine(true, "erin").await;
+    let listed = |e: &Engine| crate::integrations::vault_files(&e.acc.st.get_user("erin").unwrap());
+    e.vault.write(SETTINGS_FILE, serde_json::json!({"send": {"Notes": true}}).to_string().as_bytes(), OLD).await.unwrap();
+    e.run_once().await.unwrap();
+    assert_eq!(e.status_value()["requestFiles"], serde_json::json!(true));
+    let put = |id: &str, body: serde_json::Value| (format!("{REQUESTS_DIR}/{id}.json"), body.to_string().into_bytes());
+    let ms = |ago_days: f64| ((now() - ago_days * 86400.0) * 1000.0) as i64;
+    // asked on, then off, then on again: the last word stands, the two before it are done unrun
+    for (path, data) in [
+        put("on1", serde_json::json!({"id": "on1", "type": "importFiles", "target": "on", "at": ms(0.4)})),
+        put("off2", serde_json::json!({"id": "off2", "type": "importFiles", "target": "off", "at": ms(0.3)})),
+        put("on3", serde_json::json!({"id": "on3", "type": "importFiles", "target": "on", "at": ms(0.2)})),
+        put("s4", serde_json::json!({"id": "s4", "type": "sync", "at": ms(0.35)})),
+        put("nope", serde_json::json!({"id": "other", "type": "importFiles", "target": "off"})),
+    ] {
+        e.vault.write(&path, &data, OLD + 1).await.unwrap();
+    }
+    e.vault.write(&format!("{REQUESTS_DIR}/Notes.md"), b"not a request", OLD + 1).await.unwrap();
+    e.run_once().await.unwrap();
+    assert!(listed(&e), "{:?}", e.log);
+    for id in ["on1", "off2", "on3", "s4"] {
+        assert!(e.state.done.iter().any(|x| x == id), "{id}: {:?}", e.state.done);
+        assert!(!e.exists(&format!("{REQUESTS_DIR}/{id}.json")), "{id} is deleted once done");
+    }
+    assert_eq!(e.log.iter().filter(|l| l.contains("gives way to a newer request")).count(), 2, "{:?}", e.log);
+    assert!(e.exists(&format!("{REQUESTS_DIR}/nope.json")) && e.exists(&format!("{REQUESTS_DIR}/Notes.md")));
+    assert!(!e.state.done.iter().any(|x| x == "other"));
+    assert_eq!(e.log.iter().filter(|l| l.contains("is left as it is")).count(), 2, "{:?}", e.log);
+    // said once only, and a request done already is not run again when its file comes back
+    e.vault.write(&format!("{REQUESTS_DIR}/off2.json"), serde_json::json!({"id": "off2", "type": "importFiles", "target": "off", "at": ms(0.1)}).to_string().as_bytes(), OLD + 2).await.unwrap();
+    e.run_once().await.unwrap();
+    assert!(listed(&e) && !e.exists(&format!("{REQUESTS_DIR}/off2.json")), "{:?}", e.log);
+    assert_eq!(e.log.iter().filter(|l| l.contains("is left as it is")).count(), 2, "{:?}", e.log);
+
+    // an emptyTrash from before the done window comes back (a device offline for a month): closed, never run, as are
+    // one with no time and one dated two days ahead (a wrong clock)
+    e.vault.write("reMarkable/Trash/Old.md", b"old", OLD + 3).await.unwrap();
+    e.state.trash.push(TrashItem { id: "t1".into(), r#where: "vault".into(), path: "reMarkable/Trash/Old.md".into(), from: "Notes/Old.md".into(), at: now() as i64 });
+    for (path, data) in [
+        put("old5", serde_json::json!({"id": "old5", "type": "emptyTrash", "at": ms(DONE_DAYS + 1.0)})),
+        put("bare6", serde_json::json!({"id": "bare6", "type": "emptyTrash"})),
+        put("ahead7", serde_json::json!({"id": "ahead7", "type": "emptyTrash", "at": ms(-2.0)})),
+    ] {
+        e.vault.write(&path, &data, OLD + 3).await.unwrap();
+    }
+    e.run_once().await.unwrap();
+    assert_eq!(e.state.trash.len(), 1, "nothing is emptied: {:?}", e.log);
+    for id in ["old5", "bare6", "ahead7"] {
+        assert!(e.state.done.iter().any(|x| x == id) && !e.exists(&format!("{REQUESTS_DIR}/{id}.json")), "{id}: {:?}", e.log);
+    }
+    assert_eq!(e.log.iter().filter(|l| l.contains("closed without being run")).count(), 3, "{:?}", e.log);
+}
+
 const OLD_SETTINGS: &str = "reMarkable/rMObsidian settings.json";
 /// What the plugin asks for through the settings file's requests: a sync, and the vault under Import files. A file
 /// written without them, as an older plugin writes it, changes nothing.
@@ -2585,4 +2642,46 @@ async fn the_settings_file_moves_to_its_new_spelling_where_case_is_kept() {
     e.refresh_index().await.unwrap();
     e.write_status().await;
     assert!(e.exists(STATUS_FILE) && !e.exists(OLD_STATUS));
+}
+
+/// The heartbeat goes on once a pace between passes while the sync is healthy, and stops while a failure stands.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_heartbeat_beats_between_passes_and_stops_on_a_failure() {
+    use std::sync::atomic::Ordering;
+    let url = match std::env::var("RM_TEST_COUCHDB") {
+        Ok(url) => url,
+        Err(_) => super::fakecouch::start().await,
+    };
+    let user = std::env::var("RM_TEST_COUCHDB_USER").unwrap_or_else(|_| "admin".into());
+    let pass = std::env::var("RM_TEST_COUCHDB_PASSWORD").unwrap_or_else(|_| "admin".into());
+    let db = new_db(&url, &user, &pass).await;
+    let link = Link { couchdb_uri: url, couchdb_user: user, couchdb_password: pass, couchdb_dbname: db, ..Default::default() };
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = crate::config::Config::for_tests();
+    cfg.data_dir = dir.path().to_path_buf();
+    let app = crate::api::App::new(Arc::new(cfg)).unwrap();
+    let uid = "beat";
+    app.st.register_user(&crate::user::User::new(uid, "pw").unwrap()).unwrap();
+    app.st.create_empty_root(uid).unwrap();
+    let (monitor, hits) = crate::integrations::heartbeat::tests::monitor(200).await;
+    app.obsidian.save_config(uid, &super::Config { link, token_sha256: String::new(), heartbeat: monitor }).unwrap();
+    app.obsidian.launch(uid);
+    let r = app.obsidian.runner(uid).unwrap();
+    r.beat.set_every(std::time::Duration::from_millis(300));
+    for _ in 0..200 {
+        if hits.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(r.healthy(), "a pass went through");
+    let first = hits.load(Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert!(hits.load(Ordering::SeqCst) >= first + 3, "beats between passes, which come every two minutes at most");
+    *r.error.lock() = Some("the vault cannot be reached".into());
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    let stopped = hits.load(Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    assert_eq!(hits.load(Ordering::SeqCst), stopped, "no beat while a failure stands");
+    app.obsidian.stop(uid);
 }

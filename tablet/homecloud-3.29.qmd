@@ -14,12 +14,12 @@
 ;
 ; The server's address and the tablet's token are read from /home/root/.config/homecloud/config.qml, which the
 ; server's tablet link writes with the patches (url: the server's address; token: good for this page and Archive to
-; server only). A tablet set up before reads rMObsidian's /home/root/.config/rmobsidian/config.qml instead. Without
+; server only). A tablet set up before reads rmObsidian's /home/root/.config/rmobsidian/config.qml instead. Without
 ; either the panel keeps the reMarkable's own description and Archive to server says to check the settings.
 ;
 ; Pieces other patches may use, defined here once: in ActionHeader.qml, homeCloudWorker (tell, syncNow, allHere,
 ; listed, settings, and begin, which runs a step for one document after the other and a finish at the end); in
-; MyFilesMoreFoldout.qml, homeCloudMenu (ids, plain, worker, drawWith). While a patch of rMObsidian's from before
+; MyFilesMoreFoldout.qml, homeCloudMenu (ids, plain, worker, drawWith). While a patch of rmObsidian's from before
 ; this split still has its own "Archive to server" (the id rmArchiveItem), this one stays hidden, so the menu has one.
 ;
 ; Hook points, checked against 3.29.1's Cloud.qml: Item#root > ScrollArea#flickable > Item#itemWrapper > ColumnLayout,
@@ -65,7 +65,7 @@ AFFECT /qml/device/view/settings/Cloud.qml
                             visible: false
                             Layout.preferredHeight: 0
 
-                            // reads the settings once: the cloud patches' own, else rMObsidian's from before; the
+                            // reads the settings once: the cloud patches' own, else rmObsidian's from before; the
                             // object made from config.qml is gone again at once
                             function loadSettings() {
                                 if (loaded) return url !== "";
@@ -164,7 +164,7 @@ AFFECT /qml/device/view/settings/Cloud.qml
                             function livesyncLine() {
                                 if (!livesync) return "";
                                 var s = livesync.state;
-                                if (s === "unreachable") return qsTr("Obsidian: cannot reach the vault");
+                                if (s === "unreachable") return qsTr("Obsidian: failed");
                                 if (s === "starting") return qsTr("Obsidian: starting");
                                 if (paused) return qsTr("Obsidian: paused") + lastSync(livesync);
                                 if (s === "syncing") return qsTr("Obsidian: syncing");
@@ -175,11 +175,12 @@ AFFECT /qml/device/view/settings/Cloud.qml
                             function paprikaLine() {
                                 if (!paprika) return "";
                                 var s = paprika.state;
+                                // the page's words: Connected, Paused, Failed, Starting; paused is absent on an older server
+                                if (s === "starting") return qsTr("Paprika: starting");
+                                if (paprika.paused === true || s === "waiting") return qsTr("Paprika: paused") + lastSync(paprika);
                                 if (s === "syncing") return qsTr("Paprika: syncing");
                                 if (s === "refused") return qsTr("Paprika: sign in again on the server");
-                                if (s === "waiting") return qsTr("Paprika: asked for fewer requests, waiting") + lastSync(paprika);
-                                if (s === "unreachable") return qsTr("Paprika: cannot reach Paprika") + lastSync(paprika);
-                                if (s === "starting") return qsTr("Paprika: starting");
+                                if (s === "unreachable") return qsTr("Paprika: failed") + lastSync(paprika);
                                 return qsTr("Paprika: connected") + lastSync(paprika);
                             }
 
@@ -250,7 +251,7 @@ END AFFECT
 ; it: one worker that runs a step for one document after the other. Hook points, checked against 3.29.1's
 ; ActionHeader.qml (HeaderContainer#actionHeader, its notificationQueue, selection, explorer and cancel()) and
 ; MyFilesMoreFoldout.qml (FoldoutOverlay#root > ColumnLayout of ArkControls.FoldoutItem, the reMarkable's archive
-; entries last). The way a document's icon is set and the open list is walked follows rMObsidian's menu patch, which
+; entries last). The way a document's icon is set and the open list is walked follows rmObsidian's menu patch, which
 ; was written after createDocumentFromPages and duplicateAnnotatedPages by Mitchell Scott
 ; (github.com/rmitchellscott/xovi-qmd-extensions, GPL-3.0-only).
 AFFECT /qml/device/view/navigator/ActionHeader.qml
@@ -333,7 +334,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                 }
 
                 // the server's address, the path its answers are under and the tablet's token: the cloud patches'
-                // own config.qml, else rMObsidian's from before; null without either
+                // own config.qml, else rmObsidian's from before; null without either
                 function settings() {
                     var files = [["file:///home/root/.config/homecloud/config.qml", "/api/v1"], ["file:///home/root/.config/rmobsidian/config.qml", "/api"]];
                     for (var i = 0; i < files.length; i++) {
@@ -564,7 +565,7 @@ AFFECT /qml/device/view/navigator/MyFilesMoreFoldout.qml
                     readonly property string serverPicture: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIzIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxyZWN0IHg9IjYiIHk9IjI3IiB3aWR0aD0iMzYiIGhlaWdodD0iOCIgcng9IjIiLz48cmVjdCB4PSI2IiB5PSIzNyIgd2lkdGg9IjM2IiBoZWlnaHQ9IjgiIHJ4PSIyIi8+PHBhdGggZD0iTTEyIDMxaC4wMU0xMiA0MWguMDEiLz48cGF0aCBkPSJNMjQgM3YxN00xNyAxM2w3IDcgNy03Ii8+PC9zdmc+"
                     readonly property string cloudPicture: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIzIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xNCA0MmgyMWE4IDggMCAwIDAgMS0xNiAxMiAxMiAwIDAgMC0yMy0zIDkuNSA5LjUgMCAwIDAgMSAxOXoiLz48cGF0aCBkPSJNMjQgMjV2MTJNMTkgMzJsNSA1IDUtNSIvPjwvc3ZnPg=="
 
-                    // true while a patch of rMObsidian's from before the split has its own Archive to server
+                    // true while a patch of rmObsidian's from before the split has its own Archive to server
                     function another() {
                         try {
                             return !!rmArchiveItem;
@@ -604,7 +605,7 @@ AFFECT /qml/device/view/navigator/MyFilesMoreFoldout.qml
                             }
                         } catch (e) {}
                         // which Archive to server the menu has, said once each time it opens
-                        console.log("rmfakecloud-rs: Archive to server " + (another() ? "is rMObsidian's own here" : "is this patch's"));
+                        console.log("rmfakecloud-rs: Archive to server " + (another() ? "is rmObsidian's own here" : "is this patch's"));
                         // once this entry has built its own icon from archiveIcon
                         Qt.callLater(drawIcons);
                     }

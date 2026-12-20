@@ -16,11 +16,20 @@ page.route("**/ui/api/admin/updates**", answer_updates)
 page.goto(base + "/settings")
 hub = [t.split("\n")[0] for t in page.locator(".k-row .t").all_inner_texts()]
 check(hub[:3] == ["Users", "Server", "Drawing pages"] and "Your account" in hub, "Settings lists Users, Server and Drawing pages: %s" % hub)
+check(page.locator(".k-pagehead .k-lead, .k-pagehead p").count() == 0 and page.locator(".k-row .main .s").count() == 0,
+      "Settings is names only: no sentence under the title or under a row")
 page.locator("a.k-row", has_text="Server").first.click()
 page.wait_for_url("**/settings/server", timeout=15000)
 check(page.get_by_role("link", name="Settings").count() >= 1 and page.get_by_role("tab").count() == 0, "Server is a page of its own, with the way back to Settings")
 page.get_by_text("Version 1.1.0").wait_for(timeout=15000)
 updates = page.locator(".ob-group", has_text="Updates")
+# the project and the release that runs, each in a tab of its own; the rail's line opens this page for an admin
+outward = [(a.inner_text().strip(), a.get_attribute("href"), a.get_attribute("target"), a.get_attribute("rel")) for a in updates.locator("a[href^='https://github.com/']").all()]
+check(sorted(outward) == [("1.1.0", "https://github.com/MaymiPR/rmfakecloud-rs/releases/tag/1.1.0", "_blank", "noopener noreferrer"), ("Source", "https://github.com/MaymiPR/rmfakecloud-rs", "_blank", "noopener noreferrer")],
+      "Server's version opens its release and Source the project, each in a new tab: %s" % outward)
+rail_line = page.locator(".rail a.server-top")
+check(rail_line.count() == 1 and rail_line.get_attribute("href").endswith("/settings/server") and page.locator(".rail .server-line a[target]").count() == 0,
+      "for an admin the rail's server line opens Settings, Server: %s" % rail_line.get_attribute("href"))
 check(page.locator(".rail .server-dot.up").count() == 1 and page.locator(".server-update").count() == 0 and updates.locator("pre").count() == 0, "no update: a green dot, no link to the updates and no commands")
 updates.get_by_role("button", name="Check for updates").click()
 updates.get_by_text("Update available: 1.2.0").wait_for(timeout=15000)
@@ -31,7 +40,7 @@ line = page.locator(".rail a.server-update")
 check(line.get_attribute("href").endswith("/settings/server#updates") and "Update available: 1.2.0" in line.get_attribute("aria-label")
       and line.inner_text().replace("\n", " ").strip().startswith("Server Online v") and "Update available" not in page.locator(".rail").inner_text(),
       "an update makes the rail's dot blue, with no sentence: the line opens the Updates tab and names the version: %r" % line.inner_text())
-check(updates.get_by_label("Commands to update").inner_text() == "docker compose pull\ndocker compose up -d", "an update shows the two commands to run on the host")
+check(updates.get_by_label("Update steps").inner_text() == "docker compose pull\ndocker compose up -d", "an update shows the two lines to run on the host")
 page.context.grant_permissions(["clipboard-read", "clipboard-write"])
 updates.get_by_role("button", name="Copy").click()
 copied = page.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n")
@@ -51,14 +60,19 @@ page.route("**/ui/api/admin/backup", lambda r: r.fulfill(status=200, content_typ
 page.reload()
 page.locator("#backup").wait_for(timeout=15000)
 said = page.locator("#backup").inner_text()
-check("Documents and accounts only" in said and "RM_S3_PASSPHRASE" in said and "in clear" in said, "without a passphrase the line says what the bucket leaves out: %r" % said)
+check("Backup: documents and accounts only." in said and "Storage passwords are copied unencrypted." in said and "RM_S3_PASSPHRASE" in said and "Documents only" in said,
+      "without a passphrase the line says what the bucket leaves out, with its status: %r" % said)
+backup_state.update({"scope": "wrongPassphrase"})
+page.reload()
+page.locator("#backup").get_by_text("The passphrase does not match the bucket.").wait_for(timeout=15000)
+check("Wrong passphrase" in page.locator("#backup").inner_text(), "a wrong passphrase says so in its status")
 backup_state.update({"scope": "everything", "lastPass": "2026-01-01T00:00:00Z", "failed": 2, "error": "queue.json: s3 PUT: 503"})
 page.reload()
-page.locator("#backup").get_by_text("The whole data folder, encrypted.").wait_for(timeout=15000)
+page.locator("#backup").get_by_text("Backup: everything, encrypted.", exact=False).wait_for(timeout=15000)
 said = page.locator("#backup").inner_text()
-check("2 files could not be copied" in said and "503" not in page.locator("#backup summary").inner_text(), "a failed pass names how many files, its error under Details: %r" % said)
+check("Encrypted" in said and "Last copied" in said and "2 files were not copied." in said and "503" not in page.locator("#backup summary").inner_text(), "a failed pass names how many files, its error under Details: %r" % said)
 page.locator("#backup summary", has_text="Details").click()
-page.locator("#backup code", has_text="503").wait_for(timeout=15000)
+page.locator("#backup pre", has_text="503").wait_for(timeout=15000)
 page.unroute("**/ui/api/admin/backup")
 # the older address of the Users tab opens the Users page
 page.goto(base + "/settings/server#users")
@@ -256,6 +270,11 @@ page.reload()
 page.goto(base + "/screenshare")
 page.wait_for_selector("h1:has-text('Screen share')", timeout=15000)
 check(True, "screen share page opens")
+# Screen share: no explaining sentence under the title; the waiting line is a kit notice that says what to do
+share = page.locator(".page").first
+check(share.locator(".page-head p").count() == 0 and "Start Screen share on it" in share.locator(".k-notice").first.inner_text()
+      and "screenshare session" not in share.inner_text(),
+      "screen share has a name only and a waiting notice that says what to do: %r" % share.locator(".k-notice").first.inner_text())
 page.goto(base + "/account")
 page.wait_for_url("**/settings/account", timeout=15000)
 page.get_by_role("button", name="Change password").wait_for(timeout=15000)

@@ -7,7 +7,7 @@ export default function Drawing() {
   return (
     <div className="page narrow">
       <BackLink to="/settings">Settings</BackLink>
-      <PageHead title="Drawing pages" lead="So PDFs and previews here look as on the tablet. Copies only: nothing on the tablet changes." />
+      <PageHead title="Drawing pages" />
       <FontsAndTemplates />
     </div>
   );

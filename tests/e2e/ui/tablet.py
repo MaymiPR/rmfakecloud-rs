@@ -34,12 +34,16 @@ page.locator(".way.open").get_by_role("button", name="Copy").first.click()
 page.wait_for_timeout(300)
 copied = page.evaluate("navigator.clipboard.readText()")
 check(copied.replace("\r\n", "\n").strip() == setup.strip(), "Copy puts the commands on the clipboard: %r" % copied)
-check("homecloud-setup.sh" in setup and re.search(r' [a-z]{8}"$', setup.rstrip()), "Add a tablet shows the commands with the pairing code: %s" % setup)
-check(page.get_by_role("link", name="homecloud-setup.sh").get_attribute("href") == "/tablet/setup.sh", "Set up from a computer downloads the setup script")
-check(page.get_by_label("Line to paste after an update").inner_text().strip().endswith("--repair"), "Repair after update is one command")
-served = page.request.get(base + "/tablet/setup.sh")
+check("rmfakecloud-rs-setup.sh" in setup and "homecloud" not in setup and re.search(r' [a-z]{8}"$', setup.rstrip()), "Add a tablet shows the commands with the pairing code: %s" % setup)
+link = page.get_by_role("link", name="rmfakecloud-rs-setup.sh")
+check(link.get_attribute("href") == "/tablet/rmfakecloud-rs-setup.sh" and link.get_attribute("download") == "rmfakecloud-rs-setup.sh", "Set up from a computer downloads rmfakecloud-rs-setup.sh")
+repair_line = page.get_by_label("Line to paste after an update").inner_text().strip()
+check("sh /home/root/rmfakecloud-rs-setup.sh --repair" in repair_line and "sh /home/root/homecloud-setup.sh --repair" in repair_line, "Repair after update is one line, which also finds the file under its earlier name: %s" % repair_line)
+served = page.request.get(base + "/tablet/rmfakecloud-rs-setup.sh")
+old_address = page.request.get(base + "/tablet/setup.sh")
+check(old_address.ok and old_address.body() == served.body(), "the earlier address still serves the same script")
 check(served.ok and served.text().startswith("#!/bin/sh") and "#==> pairing-3.29.qmd" in served.text(), "the setup script is served with its patches")
-check("echo '%s  /home/root/homecloud-setup.sh' | sha256sum -c && sh " % hashlib.sha256(served.body()).hexdigest() in setup,
+check("echo '%s  /home/root/rmfakecloud-rs-setup.sh' | sha256sum -c && sh " % hashlib.sha256(served.body()).hexdigest() in setup,
       "the reMarkable checks the served script's sha256 before it runs it: %s" % setup)
 page.goto(base + "/devices")
 page.locator(".device-row").first.wait_for(timeout=15000)
@@ -321,6 +325,8 @@ mods_set_up = page.evaluate("async () => !!(await (await fetch('/ui/api/mods')).
 check(cards == ["Sync", "Backup", "reMarkable OS"] + (["Mods"] if mods_set_up else []) + ["Upgrades", "This tablet"],
       "a linked tablet's Overview has the cards Sync, Backup, reMarkable OS, Mods once mods are set up, Upgrades and This tablet: %s" % cards)
 check(card("reMarkable OS").locator(".v").inner_text() == "3.29.1.0", "the reMarkable OS card says the version that runs")
+check(any(w in card("reMarkable OS").inner_text() for w in ("Supported", "Not supported yet")) and "Tested" not in card("reMarkable OS").inner_text(),
+      "the OS card says Supported or Not supported yet: %s" % card("reMarkable OS").inner_text())
 check(page.locator("button.ob-nav").count() == 0 and page.locator(".tablet-page .state-row").count() == 0 and page.locator(".tablet-more").count() == 0
       and page.locator(".ov-cards .k-tile button:not(.card-press), .ov-cards .k-tile .btn").count() == 0,
       "a linked tablet's Overview has no header card, no folder rows and no button inside a card")
@@ -359,8 +365,9 @@ def log_covered():
       return bad.length ? [li.innerText.slice(0, 40) + ': ' + bad.join(', ')] : [];
     })""")
 long_events = [{"at": "2026-12-19T12:00:00Z", "kind": "sync", "title": "Synced 3 documents", "cause": "They changed on the tablet.", "mood": "ok"},
-               {"at": "2026-12-19T11:00:00Z", "kind": "mods", "title": "Could not remove Vellum", "mood": "bad",
-                "cause": "The tablet did not run vellum-uninstall keep: cat: cannot open a file that is not there, and the unit ended without saying how."}]
+               {"at": "2026-12-19T11:00:00Z", "kind": "error", "title": "Removing Vellum did not work", "mood": "bad",
+                "cause": "Removing Vellum did not finish on the tablet. Try again; if it fails again, restart the tablet.",
+                "details": "the tablet did not run vellum-uninstall keep: cat: can't open '/home/root/.vellum/state/x': No such file or directory"}]
 page.route("**/ui/api/tablets/*/events*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(long_events)))
 front()
 page.locator(".k-tl li.ev").first.wait_for(timeout=15000)
@@ -372,6 +379,13 @@ for w in (1600, 1280, 1000, 800, 375):
     covered = log_covered()
     check(page.locator(".k-tl li.ev").count() == 2 and covered == [], "at %d px each Log line is whole and uncovered: %s" % (w, covered))
 page.set_viewport_size({"width": 1280, "height": 800})
+# a failure's line is one plain sentence; what the tablet said folds under Details, shut until it is opened
+failed_line = page.locator(".k-tl li.ev", has_text="Removing Vellum did not work")
+fold = failed_line.locator("details.k-details")
+check(fold.count() == 1 and fold.get_attribute("open") is None and not failed_line.locator("pre").is_visible()
+      and "/home/root" not in failed_line.locator(".s").inner_text(), "a failed Log line says what failed and what to do, the raw text folded under Details")
+fold.locator("summary").click()
+check(failed_line.locator("pre").is_visible() and "No such file or directory" in failed_line.locator("pre").inner_text(), "Details opens to what the tablet said, as it said it")
 page.unroute("**/ui/api/tablets/*/events*")
 # six cards, or five when Mods is not set up (the connection not added, or the tablet without xovi and Vellum): the
 # five fill their rows, three and then two sharing a row, and two to a row when narrow, the last across both
@@ -480,7 +494,7 @@ patchrow = TOOLS_ROW("rmfakecloud-rs patches")
 check(tbuttons("rmfakecloud-rs patches") == ["Reinstall"] and tmarks("rmfakecloud-rs patches") == ["Installed"] and patchrow.locator(".k-dot.ok").count() == 1, "installed at the pinned version: Installed in green, with a quiet Reinstall")
 check(tbuttons("Reconnect") == ["Reconnect"] and tbuttons("Syncing") == ["Sync now"] and TOOLS_ROW("Health check").get_by_role("button", name="Check now").count() == 1,
       "the Tools tab opens on the health check, then Syncing with Sync now and Reconnect for after a software update")
-check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet"], "with nothing read on the tablet, three folders; the tablet itself is Manage, from Overview: %s" % FOLDERS())
+check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "This tablet"], "with nothing read on the tablet, four folders, the tablet itself last: %s" % FOLDERS())
 # a folder: one line while closed, saying whether it needs you; opening one closes the others
 tab = folder("Tools")
 heads = page.locator(".k-foldg-head")
@@ -489,11 +503,14 @@ check(all(h.locator(".k-status", has_text="Needs you").count() == 0 for h in hea
 check(page.locator(".k-foldg").nth(1).locator(".k-foldg-rows").is_hidden() and page.locator(".k-foldg").nth(1).locator(".k-foldg-head .s").inner_text().strip() != "",
       "a closed folder shows one line and none of its rows")
 open_folder("On the tablet")
-check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "true"] and TOOLS_ROW("File Browser").is_visible(), "opening one folder closes the others")
+check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "true", "false"] and TOOLS_ROW("File Browser").is_visible(), "opening one folder closes the others")
 page.locator(".k-foldg-head", has=page.locator(".t").filter(has_text=re.compile("^On the tablet$"))).click()
-check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "false"], "pressing an open folder's head closes it")
-check(page.locator(".k-foldg-head", has=page.locator(".t").filter(has_text=re.compile("^This tablet$"))).count() == 0,
-      "Tools has no This tablet folder: the Overview's This tablet card opens Manage")
+check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "false", "false"], "pressing an open folder's head closes it")
+# the tablet itself is on Tools too, as the Overview's This tablet card opens it: Manage's rows in the folder's own frame
+manage_fold = open_folder("This tablet")
+check(TOOLS_ROW("Name").is_visible() and manage_fold.get_by_role("button", name="Remove tablet").count() == 1 and manage_fold.locator(".k-label").count() == 0 and manage_fold.locator(".k-group .k-group").count() == 0,
+      "This tablet holds Manage's rows, Name and Remove tablet among them, in the folder's own frame")
+page.locator(".k-foldg-head", has=page.locator(".t").filter(has_text=re.compile("^This tablet$"))).click()
 check(page.locator(".tablet-health").is_visible() and page.locator(".tablet-health, .k-foldg").first.evaluate("e => e.classList.contains('tablet-health')"), "the health check stays above the folders, never in one")
 # Keep awake: the tablet's own mod. Installed, a switch shows the tablet's answer and what holds it; a press sends the
 # switch and shows the line the tablet gives back. Not installed, the row says what it does and Install asks first;
@@ -602,6 +619,7 @@ tab = folder("Tools")
 tools_text("By rmfakecloud-proxy-rs.")
 check(TOOLS_ROW("Cloud proxy").get_by_role("button").count() == 0 and "Version 1.0.0." in TOOLS_ROW("Cloud proxy").text_content() and TOOLS_ROW("Reconnect").get_by_role("button").count() == 0,
       "the Rust proxy shows its own version and no button that would replace it")
+check("By " not in TOOLS_ROW("rmTripletap").text_content(), "a server package's row is named after it, with no By line")
 check(TOOLS_ROW("rmTripletap").count() == 1 and TOOLS_ROW("rmTripletap").get_by_role("button").count() == 0 and TOOLS_ROW("rmConverter").count() == 1,
       "rmTripletap and rmConverter are Server packages on Tools, the Rust rmTripletap with no button that would replace it")
 mine["pieces"] = original
@@ -641,6 +659,8 @@ check(tmarks("Mods") == ["Not set up"] and setup.get_attribute("href").endswith(
 # the extras show their projects' own icons
 check(all(tab.locator(".k-row .ri.brand svg[data-brand=%s]" % b).count() == 1 for b in ["rmobsidian", "rmpaprika"]),
       "rmObsidian patches and the rmPaprika app show their repositories' own icons")
+check(all(TOOLS_ROW(r).locator(".ri.brand svg[data-brand=%s]" % b).count() == 1 for b, r in [("rmkeepawake", "rmKeepAwake"), ("tailscale", "Tailscale")] if TOOLS_ROW(r).count()),
+      "rmKeepAwake and Tailscale show their own icons where their rows are")
 check(icons_off() == [], "Server packages' icons are on one column at one size: %s" % icons_off())
 # Update all: one confirmation naming each installed extra with an update and its versions, one restart
 mine["pieces"]["paprika"] = {"state": "update", "installed": "0.3.0", "pinned": "0.4.0"}
@@ -732,7 +752,7 @@ tools_text("Worked on this tablet on 3.30.0.1.")
 # safe to do now: the line under the name says it in short, with the server's sentence on hover, for each answer
 ready_base = {"reachable": True, "lastSeen": None, "battery": None, "restarts": {"count": 0, "windowMin": 10, "nextOkAt": None}, "busy": None, "goodTime": True, "reason": "Now is a good time: the tablet answers and nothing else runs on it."}
 ready_cases = [
-    ({"battery": {"percent": 82, "charging": False}}, "ok", ["A good time for changes", "battery 82%"]),
+    ({"battery": {"percent": 82, "charging": False}}, "ok", ["Ready", "battery 82%"]),
     ({"busy": {"what": "a backup"}, "goodTime": False, "reason": "Not now: a backup runs on the tablet. Changes wait until it ends."}, "busy", ["A backup runs", "changes wait until it ends"]),
     ({"reachable": False, "goodTime": False, "reason": "Not now: the tablet is asleep or off the network. Wake it, then try again."}, "away", ["Asleep or away", "changes wait until it is back"]),
     ({"restarts": {"count": 3, "windowMin": 10, "nextOkAt": "2030-01-01T14:32:00Z"}, "goodTime": False, "reason": "Not now for anything that restarts the interface: it was started 3 times in the last 10 minutes. It is free again in 4 minutes."}, "warn", ["Restarted 3 times in 10 minutes", "restarts wait until"]),
@@ -996,14 +1016,17 @@ page.locator("dialog[open]").get_by_role("button", name="Reset").click()
 TOOLS_ROW("Sleep screen").locator(".k-status", has_text="Default").wait_for(timeout=10000)
 check(acted[-1] == ("POST", device + "/actions/sleep-screen-reset") and tmarks("Sleep screen") == ["Default"] and "Reset" not in tbuttons("Sleep screen"),
       "Reset puts the tablet's own back: the state word Default, and only Choose: %s %s" % (acted[-1:], tbuttons("Sleep screen")))
-# one grid for every Tools row: the state words start in one column, and the buttons and switches end in one line
+# one grid for every Tools row: the state words start in one column, and a row with no state word ends its buttons
+# and switches at the row's right edge, in line with the arrow of the folder's head
 open_folder("On the tablet")
-edges = page.evaluate("""() => [...document.querySelectorAll('.tools-tab .k-foldg.open .k-foldg-rows > .k-row')].map((r) => {
-  const x = r.querySelector(':scope > .x'), m = r.querySelector(':scope > .m');
-  return [x ? Math.round(x.getBoundingClientRect().right) : null, m ? Math.round(m.getBoundingClientRect().left) : null]; })""")
-ends = {e[0] for e in edges if e[0] is not None}
-starts = {e[1] for e in edges if e[1] is not None}
-check(len(ends) == 1 and len(starts) <= 1, "On the tablet: every row's controls end at one line, and its state words start at one: %s" % edges)
+edges = page.evaluate("""() => { const g = document.querySelector('.tools-tab .k-foldg.open');
+  const inner = (el) => Math.round(el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
+  return [inner(g.querySelector(':scope > .k-foldg-head')), ...[...g.querySelectorAll(':scope > .k-foldg-rows > .k-row')].map((r) => {
+    const x = r.querySelector(':scope > .x'), m = r.querySelector(':scope > .m');
+    return [m ? null : Math.round(x.getBoundingClientRect().right), m ? Math.round(m.getBoundingClientRect().left) : null]; })]; }""")
+last_ends = {e[0] for e in edges[1:] if e[0] is not None}
+starts = {e[1] for e in edges[1:] if e[1] is not None}
+check(last_ends == {edges[0]} and len(starts) <= 1, "On the tablet: a row's controls end flush at its right edge, under the head's arrow, and the state words start at one line: %s" % edges)
 for r in ["**/actions/stock-start", "**/actions/rebuild-hashtable", "**/actions/sleep-screen-reset", "**/sleep-screen"]:
     page.unroute(r)
 shot("tablet-interface")
@@ -1018,7 +1041,7 @@ page.unroute("**/ui/api/devices/*")
 # installer, whose button names what goes
 tab = folder("Tools")
 check(all(TOOLS_ROW(n).count() == 1 for n in ["System partition mods", "xovi-extensions", "Vellum", "Check OS"]), "When something is off has each tool where the tablet has the mods")
-check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "When something is off"], "the Tools tab's four folders, in order: %s" % FOLDERS())
+check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "When something is off", "This tablet"], "the Tools tab's five folders, in order: %s" % FOLDERS())
 removed = []
 page.route("**/actions/vellum-uninstall*", lambda r: (removed.append(r.request.url.split("/actions/")[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 0, "output": "removed"}))))
 # what removing Vellum takes with it, named from the packages it installed: their programs live in its folder
@@ -1702,6 +1725,8 @@ check(krow("Waiting on the tablet").locator(".k-status").inner_text().strip() ==
 tab = folder("Tools")
 check(tmarks("Mods") == ["Not running"] and tmarks("Hashtable") == ["Rebuild"] and "Built for 3.28.0.1; the tablet runs 3.29.1.0." in tab.inner_text() and tmarks("Vellum") == ["Upgrade"],
       "mods not running, an index built for other software and the mod installer set up on other software are said, in yellow and red")
+check("Set up on 3.28.0.1. Upgrade Vellum from Mods." in TOOLS_ROW("Vellum").inner_text() and "vellum upgrade" not in tab.inner_text(),
+      "a Vellum set up on other software says to upgrade it from Mods, with no line to run on the tablet: %s" % TOOLS_ROW("Vellum").inner_text())
 check(tab.locator(".k-notice", has_text="is away").count() == 1, "a tablet that does not answer: the Tools tab says it is away")
 front()
 check(page.locator(".tablet-page .state-row").count() == 0 and page.locator("[data-need]").count() == 0, "a tablet that does not answer has no header card and nothing of the link to fix on its Overview")
@@ -1782,7 +1807,7 @@ TOOLS_ROW("Reconnect").get_by_role("button", name="Reconnect").click()
 page.locator("dialog[open]").get_by_role("button", name="Reconnect").click()
 # a folder's head only opens and closes it, so it is not one of the buttons that wait; This tablet's rows are Manage's,
 # which stay pressable and say why they cannot run now
-link_buttons = "() => [...document.querySelectorAll('.tablet-section button:not(.k-foldg-head)')]"
+link_buttons = "() => [...document.querySelectorAll('.tablet-section button:not(.k-foldg-head)')].filter((b) => !b.closest('#tools-manage'))"
 page.wait_for_function("() => (%s)().length > 0 && [...(%s)()].every((b) => b.disabled)" % (link_buttons, link_buttons), timeout=10000)
 check(len(held_action) == 1, "while an action runs on the tablet, every button of the link waits")
 held_action[0].fulfill(status=200, content_type="application/json", body='{}')
@@ -2081,6 +2106,9 @@ page.get_by_label("Compatible only").check()
 page.get_by_label("Hide unmaintained").check()
 # reManager's manner: the views are underlined tabs, Installed with its count; under them the categories, each a
 # button with its count: All, Starred, Server packages, then Vellum's
+# a strip of tabs is one line with no scrollbar of its own: nothing in it reaches past its height
+strips = page.evaluate("() => [...document.querySelectorAll('[role=tablist], .tablet-tabs')].map((e) => [e.className, e.scrollHeight, e.clientHeight, getComputedStyle(e).overflowY])")
+check(len(strips) >= 2 and all(st[1] == st[2] and st[3] == "hidden" for st in strips), "every tab strip is as high as its tabs and scrolls sideways only: %s" % strips)
 views = page.locator(".mods-views").get_by_role("tab").all_inner_texts()
 check([" ".join(v.split()) for v in views] == ["Discover", "Installed 3", "Upgrades"] and page.locator(".mods-views [aria-selected=true]").inner_text() == "Discover",
       "the views are Discover, Installed with its count and Upgrades: %s" % views)
@@ -2117,6 +2145,26 @@ page.locator("dialog[open]").get_by_role("button", name="Install").click()
 page.locator(".k-result", has_text="rmConverter installed").wait_for(timeout=10000)
 check(link_ran[-1:] and link_ran[-1].startswith("install-converter"), "Install in Mods runs the package's own action once: %s" % link_ran)
 link_ran.clear()
+# a press's result sits under the name on its own line, so the name keeps its width at every width
+narrow = {}
+for w in (375, 790, 1280):
+    page.set_viewport_size({"width": w, "height": 800})
+    narrow[w] = srv("rmConverter").locator(":scope > .main").evaluate("e => e.getBoundingClientRect().width")
+check(all(v > 80 for v in narrow.values()), "a Server package's name keeps its width beside a press's result: %s" % narrow)
+page.set_viewport_size({"width": 1280, "height": 800})
+# an action of a package that runs, read from the server: its row says so, from any page, and its buttons are off
+mods_ready["body"] = json.dumps({**ready_base, "goodTime": False, "reason": "Another action runs.",
+                                 "busy": {"what": "another action (installing Tailscale)", "action": "install-tailscale", "since": "2026-01-01T00:00:00Z",
+                                          "sent": 12000000, "total": 30000000}})
+page.reload()
+page.wait_for_selector(".mods-row", timeout=15000)
+page.get_by_role("button", name=re.compile("^Server packages")).click()
+srv("Tailscale").locator(":scope > .m", has_text="Installing").wait_for(timeout=15000)
+offs = srv("Tailscale").get_by_role("button").evaluate_all("bs => bs.map(b => b.disabled)")
+check(offs and all(offs), "while its install runs, Tailscale's row says Installing and its buttons are off: %s" % offs)
+check("12.0 of 30.0 MB sent" in srv("Tailscale").locator(":scope > .m").inner_text(), "the row says the bytes sent: %s" % srv("Tailscale").locator(":scope > .m").inner_text())
+check(srv("rmConverter").locator(":scope > .m", has_text="Installing").count() == 0, "another package's row does not say Installing")
+mods_ready["body"] = json.dumps(ready_base)
 page.unroute("**/ui/api/tablets")
 mine["pieces"] = had_pieces
 page.goto(base + "/tablet/" + device + "/mods")

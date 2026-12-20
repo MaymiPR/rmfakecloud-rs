@@ -250,9 +250,9 @@ check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Needs y
 check(page.locator(".ob-folders").get_by_role("button", name="Choose folders").nth(1).is_visible() and page.get_by_role("switch", name="Vault under Import files").is_visible(),
       "the folders that sync are chosen on the page itself, not in a closed group")
 heads = [t.split("\n") for t in page.locator(".k-foldg-head").all_inner_texts()]
-check([h[0] for h in heads] == ["reMarkable", "Obsidian Vault", "File management", "Advanced"]
-      and page.locator(".k-foldg-head[aria-expanded=true]").count() == 0 and heads[0][1:] == ["Medium"] and heads[2][1:] == ["Ask · Trash"],
-      "the rest is one list of groups, closed, each with one state word: %s" % heads)
+check([[w for w in h if w.strip()] for h in heads] == [["reMarkable notes"], ["Obsidian notes"], ["File management"], ["Advanced"]]
+      and page.locator(".k-foldg-head[aria-expanded=true]").count() == 0,
+      "the rest is one list of groups, closed, each head its name and its arrow and no other word: %s" % heads)
 ob_open("ob-notes")
 ob_open("ob-rules")
 check(page.locator(".k-foldg-head[aria-expanded=true]").count() == 1 and page.get_by_role("switch", name="Bring handwriting back").is_hidden(), "one group is open at a time")

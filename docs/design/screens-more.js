@@ -95,7 +95,7 @@ route("connections", "conn", "Connections", () => {
     <p class="faint" style="margin-top:10px">Each shows in the tablet's menu with its name. Removing one leaves the files at the other end alone.</p></div>`;
 });
 route("conn-add", "conn", "Add a connection", () => `<div class="read">${backlink("Connections", "#connections")}${pagehead("What do you want on the tablet?", "Pick one. Each takes a minute or two.")}
-  <div class="kinds">${KINDS.map(([i, n, s, h]) => `<a class="kind" href="#${h}"><span class="ri" style="width:32px;height:32px;border-radius:var(--r-sm);background:var(--c-raised);display:grid;place-items:center;color:var(--c-muted)">${ic(i)}</span><b>${n}</b><span class="s">${s}</span></a>`).join("")}</div></div>`);
+  <div class="kinds">${KINDS.map(([i, n, s, h]) => `<a class="kind" href="#${h}"><span class="ri" style="width:32px;height:32px;border-radius:8px;background:var(--c-raised);display:grid;place-items:center;color:var(--c-muted)">${ic(i)}</span><b>${n}</b><span class="s">${s}</span></a>`).join("")}</div></div>`);
 const stepsPage = (title, lead, items) => `<div class="read">${backlink("Add a connection", "#conn-add")}${pagehead(title, lead)}<ol class="numbered">${items.map(([h, body]) => `<li><h3>${h}</h3>${body}</li>`).join("")}</ol></div>`;
 route("setup-obsidian", "conn", "Connect Obsidian", () => stepsPage("Connect Obsidian", "Notes go to the tablet as documents. What you write by hand comes back into the notes.", [
   ["In Obsidian, copy a setup link", `<p class="muted">Settings, Self-hosted LiveSync, Setup, then Copy current settings as a new setup URI. Choose a passphrase. <a href="#">LiveSync's guide</a></p>`],

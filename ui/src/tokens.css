@@ -28,12 +28,13 @@
   /* type: one family, six sizes, two weights */
   --font: "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --fs-xs: 12px;   /* labels above groups, tags */
-  --fs-sm: 13px;   /* second lines, help */
-  --fs-md: 14px;   /* body, rows, buttons */
-  --fs-lg: 16px;   /* dialog titles, tile values */
-  --fs-xl: 20px;   /* section titles */
-  --fs-2xl: 26px;  /* page titles */
+  /* in rem, so the browser's own text size scales them: 12, 13, 14, 16, 20 and 26 px at its default */
+  --fs-xs: 0.75rem;     /* labels above groups, tags */
+  --fs-sm: 0.8125rem;   /* second lines, help */
+  --fs-md: 0.875rem;    /* body, rows, buttons */
+  --fs-lg: 1rem;        /* dialog titles, tile values */
+  --fs-xl: 1.25rem;     /* section titles */
+  --fs-2xl: 1.625rem;   /* page titles */
   --lh: 1.5;
   --lh-tight: 1.25;
   --fw-regular: 400;
@@ -43,11 +44,9 @@
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
 
   /* shape */
-  /* one corner everywhere, near square as reManager's (the owner's decision, 2026-12-20); the three names stay so a
-     page says what it is */
-  --r-sm: 2px;   /* chips, tags, inputs inside rows */
-  --r-md: 2px;   /* buttons, inputs, groups */
-  --r-lg: 2px;   /* tiles, dialogs */
+  --r-sm: 6px;   /* chips, tags, inputs inside rows */
+  --r-md: 10px;  /* buttons, inputs, groups */
+  --r-lg: 14px;  /* tiles, dialogs */
   --r-pill: 999px; /* round marks only (a count, a step number); never a button, filter or choice */
 
   /* size */

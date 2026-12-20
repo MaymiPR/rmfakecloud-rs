@@ -21,7 +21,8 @@ pub struct Loop {
     /// The panics in a row, up to the last pass that ended well.
     #[serde(skip)]
     pub in_a_row: u32,
-    /// The last panic's words and when, RFC 3339.
+    /// Where the last panic happened (file and line of the server's code) and when, RFC 3339. Its words are not kept:
+    /// a panic on an error can quote the value it met.
     pub last_panic: Option<(String, String)>,
 }
 
@@ -57,9 +58,14 @@ pub fn pause(n: u32) -> Duration {
     Duration::from_secs(1u64 << n.saturating_sub(1).min(16)).min(MOST_PAUSE)
 }
 
-/// The words a panic carried.
-pub fn panic_words(p: &(dyn std::any::Any + Send)) -> String {
-    p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "a panic with no words".into())
+std::thread_local! {
+    /// Where the last panic on this thread happened, set by the hook of [`log_panics`] before the unwinding starts.
+    static PLACE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Where the panic just caught on this thread happened; "an unknown place" when the hook is not set.
+fn place() -> String {
+    PLACE.with(|p| p.borrow_mut().take()).unwrap_or_else(|| "an unknown place".into())
 }
 
 /// Runs one pass of the loop `name`. A panic is logged and counted, and the loop is paused ([`pause`]) before `None`
@@ -75,29 +81,39 @@ pub async fn pass<T>(name: &str, work: impl Future<Output = T>) -> Option<T> {
             Some(t)
         }
         Err(p) => {
-            let words = panic_words(&*p);
+            drop(p);
+            let at = place();
             let n = with_loops(|all| {
                 let l = all.entry(name.to_string()).or_default();
                 l.panics += 1;
                 l.in_a_row += 1;
-                l.last_panic = Some((words.clone(), stamp()));
+                l.last_panic = Some((at.clone(), stamp()));
                 l.in_a_row
             });
             let wait = pause(n);
-            tracing::error!("{name}: a pass panicked ({words}); the loop goes on in {}s", wait.as_secs());
+            tracing::error!("{name}: a pass panicked at {at}; the loop goes on in {}s", wait.as_secs());
             tokio::time::sleep(wait).await;
             None
         }
     }
 }
 
-/// Logs every panic with where it happened, once, in the server's own log (the default hook writes to stderr only).
+/// Logs every panic with where it happened, once, in the server's own log, and keeps the place for [`pass`]. Its words
+/// are left out: a panic on an `unwrap` quotes the error, and that can quote a password or a token met in a file. With
+/// `RUST_BACKTRACE` set, the default hook also writes them and the backtrace to stderr. Setting it again does nothing.
 pub fn log_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(set_hook);
+}
+
+fn set_hook() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
-        tracing::error!("panic at {at}: {}", panic_words(info.payload()));
-        if std::env::var_os("RUST_BACKTRACE").is_some() {
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_else(|| "an unknown place".into());
+        PLACE.with(|p| *p.borrow_mut() = Some(at.clone()));
+        tracing::error!("panic at {at}; set RUST_BACKTRACE=1 for its words and backtrace on stderr");
+        // the tests keep the default output, where a failed assertion says what failed
+        if cfg!(test) || std::env::var_os("RUST_BACKTRACE").is_some() {
             default(info);
         }
     }));
@@ -115,11 +131,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_panicking_pass_is_counted_and_the_next_pass_runs() {
+        log_panics();
         assert_eq!(pass("test loop a", async { 7 }).await, Some(7));
-        let none: Option<()> = pass("test loop a", async { panic!("bad input") }).await;
+        let line = line!() + 1;
+        let none: Option<()> = pass("test loop a", async { panic!("bad input token-CHANGE_ME") }).await;
         assert_eq!(none, None);
         let l = loops()["test loop a"].clone();
-        assert_eq!((l.panics, l.in_a_row, l.last_panic.as_ref().map(|p| p.0.as_str())), (1, 1, Some("bad input")));
+        let place = format!("{}:{line}", file!());
+        assert_eq!((l.panics, l.in_a_row, l.last_panic.as_ref().map(|p| p.0.as_str())), (1, 1, Some(place.as_str())));
+        assert!(!format!("{l:?}").contains("CHANGE_ME"));
         assert_eq!(pass("test loop a", async { 8 }).await, Some(8));
         assert_eq!(loops()["test loop a"].in_a_row, 0);
     }

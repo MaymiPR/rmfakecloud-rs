@@ -98,7 +98,7 @@ certificate authority, and no device on that network can reach reMarkable's clou
 
 On a reMarkable with SSH and rmfakecloud-proxy installed, **Settings**, **Devices and apps**, **Other ways to connect**, **Set up from a
 computer** downloads
-`homecloud-setup.sh` from this server ([`tablet/setup.sh`](../../tablet/setup.sh) with the reMarkable patches
+`rmfakecloud-rs-setup.sh` from this server ([`tablet/setup.sh`](../../tablet/setup.sh) with the reMarkable patches
 added) and shows two commands for a computer: they copy it to `/home/root/` on the reMarkable and run it there with
 the pairing code. The second command first checks the copy against the script's sha256, which the page shows, with
 [`sha256sum -c`](https://www.gnu.org/software/coreutils/manual/html_node/sha2-utilities.html), and runs it only when
@@ -119,8 +119,9 @@ when that is not one of those names; with the web ui opened at one and `STORAGE_
 for example `http://192.0.2.10:3000`.
 
 It never touches the bootloader, the partitions, the update mechanism or the firmware. The repair command below it runs
-step 2 only, `sh /home/root/homecloud-setup.sh --repair`: a software update replaces the hosts file and the
-certificate store, and keeps `/home`.
+step 2 only, `sh /home/root/rmfakecloud-rs-setup.sh --repair`: a software update replaces the hosts file and the
+certificate store, and keeps `/home`. On a reMarkable set up before the file had this name, it runs
+`/home/root/homecloud-setup.sh`, the same script under its earlier name.
 
 Two options run it without questions, for the cloud only (never rmPaprika's sidebar entry):
 

@@ -118,17 +118,24 @@ export function Fold({ icon, title, sub, meta, open, children }) {
   );
 }
 
-// Groups that open one at a time, as a tablet's Tools has them: each closed group is one row that says its state in a
-// few words; the group that needs the person opens by itself, and so does the one the address names (#its-id). Each
-// item: { id, icon, title, sub, mood, word, children }, its children the group's rows. A closed group's rows stay
-// mounted, so a dialog or a run in progress inside it is kept.
+// Groups that open and close each on its own, as a tablet's Tools has them, so a second look costs no press: each
+// closed group is one row that says its state in a few words; the group that needs the person opens by itself, and so
+// does the one the address names (#its-id). Each item: { id, icon, title, sub, mood, word, children }, its children
+// the group's rows. A closed group's rows stay mounted, so a dialog or a run in progress inside it is kept. `open`, when
+// the page holds it, is the list of open ids (or one id, for a page that keeps one open at a time).
 export function Folds({ items, open: shown, onOpen }) {
   const needs = items.find((i) => i.mood === "warn" || i.mood === "bad");
   const named = typeof window !== "undefined" ? items.find((i) => `#${i.id}` === window.location.hash) : null;
-  const [own, setOwn] = useState(() => (named || needs || {}).id || null);
-  const open = shown !== undefined ? shown : own;
-  const pick = (id) => { const next = open === id ? null : id; setOwn(next); onOpen?.(next); };
-  return <div className="k-folds">{items.map((i) => <FoldGroup key={i.id} item={i} open={open === i.id} onPick={() => pick(i.id)} />)}</div>;
+  const [own, setOwn] = useState(() => [...new Set([named?.id, needs?.id].filter(Boolean))]);
+  const one = shown !== undefined && !Array.isArray(shown);
+  const open = shown === undefined ? own : one ? (shown ? [shown] : []) : shown;
+  const pick = (id) => {
+    if (one) return onOpen?.(open.includes(id) ? null : id);
+    const next = open.includes(id) ? open.filter((o) => o !== id) : [...open, id];
+    setOwn(next);
+    onOpen?.(next);
+  };
+  return <div className="k-folds">{items.map((i) => <FoldGroup key={i.id} item={i} open={open.includes(i.id)} onPick={() => pick(i.id)} />)}</div>;
 }
 
 // One group of Folds. While it is closed, a run inside it still shows on its head: Working while a row's progress
@@ -210,7 +217,7 @@ export const SetupSteps = ({ steps }) => (
 
 // What happened, newest first, under a label for each day: the time, a dot in the event's colour on a rail, what
 // happened and why. `days` is [{ day, items: [{ key, when, mood, title, sub }] }]; `children` go below the list.
-export function Timeline({ days, label = "What happened", children }) {
+export function Timeline({ days, label = "Log", children }) {
   return (
     <div className="k-group k-timeline">
       <ul className="k-tl" aria-label={label}>
@@ -221,7 +228,7 @@ export function Timeline({ days, label = "What happened", children }) {
               <li key={e.key} className="ev">
                 <span className="when">{e.when}</span>
                 <span className="rail"><StatusDot mood={e.mood} /></span>
-                <div className="what"><div>{e.title}</div>{e.sub && <div className="s">{e.sub}</div>}</div>
+                <div className="what"><div>{e.title}</div>{e.sub && <div className="s">{e.sub}</div>}{e.details && <Details text={e.details} />}</div>
               </li>
             ))}
           </Fragment>
@@ -340,13 +347,24 @@ export function Progress({ step, pct, steps, at = 0, detail, time }) {
 }
 
 // The line that stays after an action: what happened, and the next step if there is one (children).
-export function Result({ failed, title, sub, children }) {
+export function Result({ failed, title, sub, details, children }) {
   return (
     <div className={cx("k-result", failed && "failed")} role={failed ? "alert" : "status"}>
       <span className="tick"><Icon name={failed ? "x" : "check"} /></span>
-      <div className="main"><b>{title}</b>{sub && <div className="muted">{sub}</div>}</div>
+      <div className="main"><b>{title}</b>{sub && <div className="muted">{sub}</div>}{details && <Details text={details} />}</div>
       {children}
     </div>
+  );
+}
+
+// What the tablet or the system said, as it said it, folded under "Details" below a plain sentence: never the sentence
+// itself (the owner's decision on the UI review, M5).
+export function Details({ text }) {
+  return (
+    <details className="k-details">
+      <summary>Details</summary>
+      <pre>{text}</pre>
+    </details>
   );
 }
 
@@ -394,7 +412,7 @@ export function ErrorBox({ what, why, onRetry }) {
   return (
     <div className="k-group">
       <Empty icon="alert" title={`Could not read ${what}`} action={onRetry && <Button onClick={onRetry}>Try again</Button>}>
-        {why || "The server did not answer in time. Your data is safe."}
+        {why || "Your data is safe."}
       </Empty>
     </div>
   );

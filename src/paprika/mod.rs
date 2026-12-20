@@ -163,7 +163,8 @@ pub struct Runner {
     retry_at: Mutex<(f64, f64)>,
     /// sendings that failed in a row
     send_failures: std::sync::atomic::AtomicU32,
-    beat: Mutex<Option<std::time::Instant>>,
+    /// the heartbeat: called once a minute while the sync is healthy
+    beat: crate::integrations::heartbeat::Beat,
     /// when the last check finished without an error (since the server started)
     synced: Mutex<Option<f64>>,
     /// the number of the last `state.json` written, so an older one never overwrites a newer one
@@ -488,23 +489,17 @@ impl Runner {
                 }
             }
         }
-        if self.due(now()) && self.checked().await.is_ok() {
-            let url = self.cfg.lock().heartbeat.clone();
-            let due = self.beat.lock().is_none_or(|b| b.elapsed() >= Duration::from_secs(60));
-            if !url.is_empty() && due {
-                *self.beat.lock() = Some(std::time::Instant::now());
-                let reach = self.reach;
-                tokio::spawn(async move {
-                    let sent = match net::check_url(&url, reach).and_then(|()| net::client(false, reach, Duration::from_secs(10))) {
-                        Ok(http) => http.get(&url).send().await.map(|_| ()).map_err(|e| e.without_url().to_string()),
-                        Err(e) => Err(e.to_string()),
-                    };
-                    if let Err(e) = sent {
-                        tracing::warn!("paprika: the heartbeat address did not answer: {e}");
-                    }
-                });
-            }
+        if self.due(now()) {
+            let _ = self.checked().await;
         }
+        // once a minute while the sync is healthy, between reads too; a pause is no outage, so it goes on then
+        let url = self.cfg.lock().heartbeat.clone();
+        self.beat.tick("paprika", self.healthy(), url, self.reach);
+    }
+
+    /// Whether the sync is healthy: the last read went through, and no failure stands since.
+    fn healthy(&self) -> bool {
+        self.synced.lock().is_some() && self.error.lock().is_none() && now() >= self.core.lock().state.pause_until
     }
 }
 
@@ -553,7 +548,9 @@ impl Manager {
     }
 
     /// How the account's Paprika sync stands, for the reMarkable's Home cloud page; None without Paprika connected.
-    /// Kinds of state only, never Paprika's own words, so nothing in it names the account.
+    /// Kinds of state only, never Paprika's own words, so nothing in it names the account. `paused` is "Pause
+    /// everything" on the Paprika page, beside `state` rather than one of its values, so a panel from before it
+    /// still reads `state` as it did.
     pub fn home_cloud(&self, uid: &str) -> Option<Value> {
         let r = self.runner(uid)?;
         let t = now();
@@ -561,7 +558,9 @@ impl Manager {
         let failed = r.error.lock().is_some();
         let synced = *r.synced.lock();
         let busy = r.net.try_lock().is_err();
-        Some(home_cloud_state(busy, r.login_refused.load(Ordering::SeqCst), t < pause_until, failed, synced.map(|s| t - s)))
+        let mut v = home_cloud_state(busy, r.login_refused.load(Ordering::SeqCst), t < pause_until, failed, synced.map(|s| t - s));
+        v["paused"] = r.paused().into();
+        Some(v)
     }
 
     /// The account whose app token this is.
@@ -608,7 +607,7 @@ impl Manager {
             login_refused: AtomicBool::new(false),
             retry_at: Mutex::new((0.0, 0.0)),
             send_failures: Default::default(),
-            beat: Mutex::new(None),
+            beat: Default::default(),
             synced: Mutex::new(None),
             written: Mutex::new(0),
             library: Mutex::new(recipes::Library::load(&dir)),
