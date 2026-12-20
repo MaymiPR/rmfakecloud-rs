@@ -43,7 +43,11 @@ export default function Archive() {
   };
   const restore = () => each((i) => apiService.restoreDocument(i.id), "Restored", "Could not restore");
   const remove = async () => {
-    if (!await confirm({ title: `Delete ${named} forever?`, text: "This can not be undone.", action: "Delete forever", danger: true })) return;
+    // what goes is named, the first five and how many more, as when each was asked about on its own row
+    const names = chosen.slice(0, 5).map((i) => `"${i.name}"`).join(", ");
+    const more = chosen.length > 5 ? ` and ${chosen.length - 5} more` : "";
+    const text = chosen.length > 1 ? `${names}${more}. This can not be undone.` : "This can not be undone.";
+    if (!await confirm({ title: `Delete ${named} forever?`, text, action: "Delete forever", danger: true })) return;
     each((i) => apiService.deleteArchived(i.id), "Deleted", "Could not delete");
   };
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));

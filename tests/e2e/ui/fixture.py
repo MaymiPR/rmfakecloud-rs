@@ -31,10 +31,11 @@ def row_action(name, action):
 def bar_action(name, action):
     # My files, the trash and the archive: the row alone is chosen, then the action is pressed in the bar above the
     # list, or in its More when the width put it there
+    # an action still running clears the choice when it ends: wait for it first, so the choice made here stays
+    page.locator(".docs-act .k-progress").wait_for(state="detached", timeout=15000)
     bar = page.locator(".docs-bar")
-    clear = bar.get_by_role("button", name="Clear", exact=True)
-    if clear.count():
-        clear.click()
+    for box in page.locator(".doc-row .lead input[type=checkbox]:checked").all():
+        box.uncheck()
     row(name).locator(".lead input[type=checkbox]").check()
     bar.get_by_text("1 chosen").wait_for(timeout=5000)
     button = bar.locator(".docs-bar-acts").get_by_role("button", name=action, exact=True)
