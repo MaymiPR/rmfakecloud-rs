@@ -2269,6 +2269,44 @@ async fn renaming_engine(case_sensitive: bool, uid: &str) -> (tempfile::TempDir,
     (dir, e)
 }
 
+/// Requests as files: the status says the server reads them; they run by `at`, the newest switch of a kind stands,
+/// each is deleted once done and its id is in `done`; a file that is not a request is left alone.
+#[tokio::test]
+async fn the_plugin_asks_through_request_files() {
+    let (_dir, mut e) = renaming_engine(true, "erin").await;
+    let listed = |e: &Engine| crate::integrations::vault_files(&e.acc.st.get_user("erin").unwrap());
+    e.vault.write(SETTINGS_FILE, serde_json::json!({"send": {"Notes": true}}).to_string().as_bytes(), OLD).await.unwrap();
+    e.run_once().await.unwrap();
+    assert_eq!(e.status_value()["requestFiles"], serde_json::json!(true));
+    let put = |id: &str, body: serde_json::Value| (format!("{REQUESTS_DIR}/{id}.json"), body.to_string().into_bytes());
+    // asked on, then off, then on again: the last word stands, the two before it are done unrun
+    for (path, data) in [
+        put("on1", serde_json::json!({"id": "on1", "type": "importFiles", "target": "on", "at": 1_000})),
+        put("off2", serde_json::json!({"id": "off2", "type": "importFiles", "target": "off", "at": 2_000})),
+        put("on3", serde_json::json!({"id": "on3", "type": "importFiles", "target": "on", "at": 3_000})),
+        put("s4", serde_json::json!({"id": "s4", "type": "sync", "at": 1_500})),
+        put("nope", serde_json::json!({"id": "other", "type": "importFiles", "target": "off"})),
+    ] {
+        e.vault.write(&path, &data, OLD + 1).await.unwrap();
+    }
+    e.vault.write(&format!("{REQUESTS_DIR}/Notes.md"), b"not a request", OLD + 1).await.unwrap();
+    e.run_once().await.unwrap();
+    assert!(listed(&e), "{:?}", e.log);
+    for id in ["on1", "off2", "on3", "s4"] {
+        assert!(e.state.done.iter().any(|x| x == id), "{id}: {:?}", e.state.done);
+        assert!(!e.exists(&format!("{REQUESTS_DIR}/{id}.json")), "{id} is deleted once done");
+    }
+    assert_eq!(e.log.iter().filter(|l| l.contains("gives way to a newer request")).count(), 2, "{:?}", e.log);
+    assert!(e.exists(&format!("{REQUESTS_DIR}/nope.json")) && e.exists(&format!("{REQUESTS_DIR}/Notes.md")));
+    assert!(!e.state.done.iter().any(|x| x == "other"));
+    assert_eq!(e.log.iter().filter(|l| l.contains("is left as it is")).count(), 2, "{:?}", e.log);
+    // said once only, and a request done already is not run again when its file comes back
+    e.vault.write(&format!("{REQUESTS_DIR}/off2.json"), serde_json::json!({"id": "off2", "type": "importFiles", "target": "off", "at": 9_000}).to_string().as_bytes(), OLD + 2).await.unwrap();
+    e.run_once().await.unwrap();
+    assert!(listed(&e) && !e.exists(&format!("{REQUESTS_DIR}/off2.json")), "{:?}", e.log);
+    assert_eq!(e.log.iter().filter(|l| l.contains("is left as it is")).count(), 2, "{:?}", e.log);
+}
+
 const OLD_SETTINGS: &str = "reMarkable/rMObsidian settings.json";
 /// What the plugin asks for through the settings file's requests: a sync, and the vault under Import files. A file
 /// written without them, as an older plugin writes it, changes nothing.
