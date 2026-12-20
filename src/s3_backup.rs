@@ -37,6 +37,8 @@ pub const PLAIN_MANIFEST_OBJECT: &str = ".rmfakecloud/manifest.json";
 const SENT_FILE: &str = ".s3-sent.json";
 const DB_FILE: &str = "rmfakecloud.db";
 pub const PASSPHRASE_MIN: usize = 12;
+/// How long after the mirror's last file the manifest goes up.
+const MANIFEST_AFTER: Duration = Duration::from_secs(3);
 /// How often a pass looks for files that changed.
 pub const PASS_EVERY: Duration = Duration::from_secs(600);
 /// The largest file a restore takes: the largest tablet backup, and some.
@@ -180,6 +182,10 @@ pub struct Entry {
     /// The local file's size and time when it was sent (the database's: of the file and its journal), to see a change.
     #[serde(default)]
     pub seen: String,
+    /// A library's root (64 bytes) itself: a restore writes the root the manifest covers, whatever the bucket's
+    /// object holds by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inline: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -330,15 +336,17 @@ impl Write for Parts {
     }
 }
 
-/// Encrypts the file at `path` to `to` as it is read, and uploads it as `key`: whole when it fits one part,
-/// otherwise as a multipart upload. Returns the sha256 and size of what the file held.
-pub async fn put_encrypted(s3: &S3, key: &str, path: &Path, to: &age::pq::Recipient) -> Result<(String, u64)> {
+/// Encrypts the file at `path` to `to` as it is read, behind the header for `relative`, and uploads it as
+/// `key`: whole when it fits one part, otherwise as a multipart upload. Returns the sha256 and size of what the file
+/// held (the header left out).
+pub async fn put_encrypted(s3: &S3, key: &str, path: &Path, to: &age::pq::Recipient, relative: &str) -> Result<(String, u64)> {
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
-    let (path, to, part) = (path.to_path_buf(), to.clone(), s3.part_size);
+    let (path, to, part, head) = (path.to_path_buf(), to.clone(), s3.part_size, header(relative));
     let encrypting = tokio::task::spawn_blocking(move || -> Result<(String, u64)> {
         let mut input = std::fs::File::open(&path)?;
         let enc = age::Encryptor::with_recipients(std::iter::once(&to as &dyn age::Recipient))?;
         let mut w = enc.wrap_output(Parts { buf: Vec::new(), part, sent: 0, tx })?;
+        w.write_all(&head)?;
         let mut h = Sha256::new();
         let mut buf = vec![0u8; 1 << 16];
         let mut n = 0u64;
@@ -392,19 +400,56 @@ pub async fn put_encrypted(s3: &S3, key: &str, path: &Path, to: &age::pq::Recipi
     }
 }
 
-/// Encrypts `data` (small: the manifest) to `to`.
-fn seal(data: &[u8], to: &age::pq::Recipient) -> Result<Vec<u8>> {
+/// Encrypts `data` (small: the manifest) to `to`, with the header for `relative`.
+fn seal(data: &[u8], to: &age::pq::Recipient, relative: &str) -> Result<Vec<u8>> {
     let enc = age::Encryptor::with_recipients(std::iter::once(to as &dyn age::Recipient))?;
     let mut out = Vec::new();
     let mut w = enc.wrap_output(&mut out)?;
+    w.write_all(&header(relative))?;
     w.write_all(data)?;
     w.finish()?;
     Ok(out)
 }
 
-fn open_sealed(data: &[u8], id: &age::pq::Identity) -> Result<Vec<u8>> {
+/// The first word of the header inside every encrypted object.
+const HEADER_WORD: &str = "rmfakecloud-backup 1";
+
+/// The header inside an encrypted object, before the file's bytes: the format, the object's own path (below the data
+/// folder) and when it was sent. A restore takes an object only at the path it names, and a copy that differs from the
+/// manifest only when it was sent after it.
+fn header(relative: &str) -> Vec<u8> {
+    format!("{HEADER_WORD}\n{relative}\n{}\n", chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)).into_bytes()
+}
+
+/// Reads and checks the header: the time the object was sent, when it names `relative`.
+fn read_header(r: &mut impl Read, relative: &str) -> Result<chrono::DateTime<chrono::Utc>> {
+    let mut lines = Vec::new();
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    while lines.len() < 3 {
+        if r.read(&mut byte)? == 0 || line.len() > 4096 {
+            bail!("no header");
+        }
+        if byte[0] == b'\n' {
+            lines.push(String::from_utf8(std::mem::take(&mut line))?);
+        } else {
+            line.push(byte[0]);
+        }
+    }
+    if lines[0] != HEADER_WORD {
+        bail!("an unknown format");
+    }
+    if lines[1] != relative {
+        bail!("made for another path");
+    }
+    Ok(chrono::DateTime::parse_from_rfc3339(&lines[2])?.to_utc())
+}
+
+/// A small sealed object (the manifest): its bytes, checked to be the one for `relative`.
+fn open_sealed(data: &[u8], id: &age::pq::Identity, relative: &str) -> Result<Vec<u8>> {
     let dec = age::Decryptor::new_buffered(data)?;
     let mut r = dec.decrypt(std::iter::once(id as &dyn age::Identity))?;
+    read_header(&mut r, relative)?;
     let mut out = Vec::new();
     r.read_to_end(&mut out)?;
     Ok(out)
@@ -489,6 +534,12 @@ pub struct PassReport {
 
 impl Backup {
     pub fn new(s3: Arc<S3>, data_dir: PathBuf, passphrase: Option<SecretString>) -> Backup {
+        // a pass killed while it sent the database leaves its snapshot behind
+        for e in std::fs::read_dir(&data_dir).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with(".tmp-s3-") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
         let record = std::fs::read(data_dir.join(SENT_FILE)).ok().and_then(|b| serde_json::from_slice::<SentRecord>(&b).ok()).unwrap_or_default();
         let scope = if passphrase.is_some() { "keyUnreachable" } else { "documents" };
         Backup {
@@ -585,7 +636,19 @@ impl Backup {
         let path = self.data_dir.join(relative);
         let meta = tokio::fs::symlink_metadata(&path).await?;
         let seen = format!("{}:{}", meta.len(), stamp(&meta));
+        let mut inline = None;
         let (sha256, size) = match kind {
+            // a small file is summed from the very bytes that go up: a file renamed over it meanwhile (a root) cannot
+            // make the sum and the object differ
+            Kind::Plain if meta.len() <= SUMMED_UP_TO => {
+                let bytes = tokio::fs::read(&path).await?;
+                let summed = (hex::encode(Sha256::digest(&bytes)), bytes.len() as u64);
+                if relative.ends_with("/sync/root") {
+                    inline = String::from_utf8(bytes.clone()).ok();
+                }
+                self.s3.put_bytes(&self.s3.key(relative), bytes).await?;
+                summed
+            }
             Kind::Plain => {
                 let p = path.clone();
                 let summed = tokio::task::spawn_blocking(move || sum_file(&p)).await??;
@@ -594,12 +657,12 @@ impl Backup {
             }
             Kind::Age => {
                 let Some(to) = self.recipient() else { return Ok(None) };
-                let summed = put_encrypted(&self.s3, &self.s3.key(&object_of(relative, kind)), &path, &to).await?;
+                let summed = put_encrypted(&self.s3, &self.s3.key(&object_of(relative, kind)), &path, &to, relative).await?;
                 self.take_out_plain_profile(relative).await;
                 summed
             }
         };
-        Ok(Some(Entry { kind, size, sha256, seen }))
+        Ok(Some(Entry { kind, size, sha256, seen, inline }))
     }
 
     /// Once a profile is in the bucket encrypted, its plain copy from before the passphrase is taken out.
@@ -689,7 +752,7 @@ impl Backup {
             if kind == Kind::Plain && immutable(&relative) && in_bucket.contains(&self.s3.key(&relative)) {
                 let p = self.data_dir.join(&relative);
                 if let Ok(Ok((sha256, size))) = tokio::task::spawn_blocking(move || sum_file(&p)).await {
-                    self.sent.lock().unwrap().insert(relative, Entry { kind, size, sha256, seen });
+                    self.sent.lock().unwrap().insert(relative, Entry { kind, size, sha256, seen, inline: None });
                     report.unchanged += 1;
                     continue;
                 }
@@ -768,9 +831,19 @@ impl Backup {
         let snap = Removed(self.data_dir.join(format!(".tmp-s3-{}", uuid::Uuid::new_v4())));
         let (db, out) = (self.data_dir.join(DB_FILE), snap.0.clone());
         tokio::task::spawn_blocking(move || snapshot_db(&db, &out)).await??;
-        let (sha256, size) = put_encrypted(&self.s3, &self.s3.key(&object_of(DB_FILE, Kind::Age)), &snap.0, to).await?;
-        self.sent.lock().unwrap().insert(DB_FILE.into(), Entry { kind: Kind::Age, size, sha256, seen });
+        let (sha256, size) = put_encrypted(&self.s3, &self.s3.key(&object_of(DB_FILE, Kind::Age)), &snap.0, to, DB_FILE).await?;
+        self.sent.lock().unwrap().insert(DB_FILE.into(), Entry { kind: Kind::Age, size, sha256, seen, inline: None });
         Ok(Some(true))
+    }
+
+    /// Sends the manifest as the record stands, after the mirror sent files: a root and its manifest go up seconds
+    /// apart, not a pass apart. It waits for a pass, so an older manifest from that pass never lands after it.
+    pub async fn publish_manifest(&self) {
+        let _one = self.pass_lock.lock().await;
+        let manifest = Manifest { time: chrono::Utc::now().to_rfc3339(), key: self.sent_key.lock().unwrap().clone(), files: self.sent.lock().unwrap().clone() };
+        if let Err(e) = self.send_manifest(&manifest, self.recipient().as_ref()).await {
+            tracing::warn!("S3 backup: the manifest: {e}");
+        }
     }
 
     async fn send_manifest(&self, manifest: &Manifest, to: Option<&age::pq::Recipient>) -> Result<()> {
@@ -778,7 +851,7 @@ impl Backup {
         match to {
             Some(to) => {
                 let to = to.clone();
-                let sealed = tokio::task::spawn_blocking(move || seal(&json, &to)).await??;
+                let sealed = tokio::task::spawn_blocking(move || seal(&json, &to, MANIFEST_OBJECT)).await??;
                 self.s3.put_bytes(&self.s3.key(MANIFEST_OBJECT), sealed).await
             }
             // with a passphrase but no key yet, the manifest from before stays
@@ -795,6 +868,17 @@ pub fn start(backup: Arc<Backup>) -> tokio::sync::mpsc::UnboundedSender<String> 
     tokio::spawn(async move {
         while let Some(relative) = rx.recv().await {
             mirror.mirror(&relative).await;
+            // the manifest follows once nothing more came for a few seconds
+            loop {
+                match tokio::time::timeout(MANIFEST_AFTER, rx.recv()).await {
+                    Ok(Some(next)) => mirror.mirror(&next).await,
+                    Ok(None) => return,
+                    Err(_) => {
+                        mirror.publish_manifest().await;
+                        break;
+                    }
+                }
+            }
         }
     });
     tokio::spawn(async move {
@@ -825,6 +909,14 @@ pub struct RestoreReport {
     pub manifest_time: Option<String>,
     /// What makes the whole restore unsure: an encrypted bucket without a manifest, or without the passphrase.
     pub problem: Option<String>,
+    /// Objects of an encrypted bucket its manifest does not list (or lists in the other form): not written.
+    pub unlisted: Vec<String>,
+    /// Encrypted files sent after the manifest, taken in their newer form.
+    pub newer: usize,
+    /// Sync files sent after the manifest that nothing it covers needs, and history lines after it: left out.
+    pub newer_left_out: usize,
+    /// Encrypted objects of files removed before the manifest: left out.
+    pub removed: usize,
 }
 
 impl RestoreReport {
@@ -834,6 +926,15 @@ impl RestoreReport {
             None => "no manifest to check against".into(),
         };
         let mut line = format!("restored {}, already there {}, {against}, failed {}, missing {}", self.restored, self.kept, self.failed.len(), self.missing.len());
+        if self.newer > 0 {
+            line.push_str(&format!(", {} newer than the manifest", self.newer));
+        }
+        if self.newer_left_out > 0 {
+            line.push_str(&format!(", {} sync files newer than the manifest left out", self.newer_left_out));
+        }
+        if !self.unlisted.is_empty() {
+            line.push_str(&format!(", {} objects the manifest does not list not written ({})", self.unlisted.len(), self.unlisted.join(", ")));
+        }
         if self.skipped_encrypted > 0 {
             line.push_str(&format!(", {} encrypted files left out (set RM_S3_PASSPHRASE to restore them)", self.skipped_encrypted));
         }
@@ -844,7 +945,7 @@ impl RestoreReport {
     }
 
     pub fn ok(&self) -> bool {
-        self.failed.is_empty() && self.missing.is_empty() && self.skipped_encrypted == 0 && self.problem.is_none()
+        self.failed.is_empty() && self.missing.is_empty() && self.unlisted.is_empty() && self.skipped_encrypted == 0 && self.problem.is_none()
     }
 }
 
@@ -869,7 +970,7 @@ pub async fn restore(s3: &S3, data_dir: &Path, passphrase: Option<&SecretString>
     let sealed = keys.iter().any(|k| *k == s3.key(KEY_OBJECT));
     let manifest: Option<Manifest> = match &identity {
         Some(id) => match s3.get_bytes(&s3.key(MANIFEST_OBJECT), SMALL_OBJECT).await? {
-            Some(sealed) => Some(serde_json::from_slice(&open_sealed(&sealed, id).context("the manifest does not open with the bucket's key")?)?),
+            Some(sealed) => Some(serde_json::from_slice(&open_sealed(&sealed, id, MANIFEST_OBJECT).context("the manifest does not open with the bucket's key")?)?),
             None => None,
         },
         None => None,
@@ -888,6 +989,9 @@ pub async fn restore(s3: &S3, data_dir: &Path, passphrase: Option<&SecretString>
     } else if sealed && manifest.is_none() {
         report.problem = Some("the bucket is encrypted but has no manifest: nothing could be checked".into());
     }
+    // an encrypted bucket whose manifest opened: only what it lists, in the form it lists
+    let strict = sealed && identity.is_some() && manifest.is_some();
+    let manifest_at = manifest.as_ref().and_then(|m| chrono::DateTime::parse_from_rfc3339(&m.time).ok()).map(|t| t.to_utc());
     let strip = s3.key_prefix();
     let all: HashSet<&str> = keys.iter().map(String::as_str).collect();
     let mut done: HashSet<String> = HashSet::new();
@@ -910,14 +1014,40 @@ pub async fn restore(s3: &S3, data_dir: &Path, passphrase: Option<&SecretString>
             report.skipped_encrypted += 1;
             continue;
         }
-        // a profile in both forms: the encrypted one is the newer
-        if kind == Kind::Plain && identity.is_some() && all.contains(format!("{key}.age").as_str()) {
-            continue;
-        }
         let expected = manifest.as_ref().and_then(|m| m.files.get(relative));
-        // an encrypted file the manifest no longer lists was removed here (a sync blob is kept: harmless)
-        if kind == Kind::Age && manifest.is_some() && expected.is_none() {
-            continue;
+        if strict {
+            match expected {
+                // blobs and roots a sync sent after the manifest: what the manifest's root names does not need them
+                None if kind == Kind::Plain && in_sync_folder(relative) => {
+                    report.newer_left_out += 1;
+                    continue;
+                }
+                // a file removed here since (only this server holds the key that encrypted it): it stays removed
+                None if kind == Kind::Age => {
+                    report.removed += 1;
+                    continue;
+                }
+                None => {
+                    report.unlisted.push(name.to_string());
+                    continue;
+                }
+                Some(e) if e.kind != kind => {
+                    report.unlisted.push(name.to_string());
+                    continue;
+                }
+                // written from the manifest itself, below
+                Some(e) if e.inline.is_some() => continue,
+                Some(_) => {}
+            }
+        } else {
+            // a profile in both forms: the encrypted one is the newer
+            if kind == Kind::Plain && identity.is_some() && all.contains(format!("{key}.age").as_str()) {
+                continue;
+            }
+            // an encrypted file the manifest no longer lists was removed here
+            if kind == Kind::Age && manifest.is_some() && expected.is_none() {
+                continue;
+            }
         }
         let path = data_dir.join(relative);
         if path.exists() {
@@ -929,14 +1059,30 @@ pub async fn restore(s3: &S3, data_dir: &Path, passphrase: Option<&SecretString>
         private_dirs(dir)?;
         let tmp = dir.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
         let got = match kind {
-            Kind::Plain => fetch_plain(s3, key, &tmp).await,
-            Kind::Age => fetch_encrypted(s3, key, &tmp, identity.as_ref().expect("checked above")).await,
+            Kind::Plain => fetch_plain(s3, key, &tmp).await.map(|o| o.map(|(sha, n)| (sha, n, None))),
+            Kind::Age => fetch_encrypted(s3, key, &tmp, identity.as_ref().expect("checked above"), relative).await.map(|o| o.map(|(sha, n, t)| (sha, n, Some(t)))),
         };
-        let checked = got.and_then(|summed| match (summed, expected) {
-            (None, _) => Ok(false),
-            (Some((sha, size)), Some(e)) if e.sha256 != sha || e.size != size => bail!("does not match the manifest"),
-            (Some(_), _) => Ok(true),
-        });
+        let checked = match (got, expected) {
+            (Err(e), _) => Err(e),
+            (Ok(None), _) => Ok(false),
+            (Ok(Some(_)), None) => Ok(true),
+            (Ok(Some((sha, size, sent))), Some(e)) => {
+                if sha == e.sha256 && size == e.size {
+                    Ok(true)
+                } else if kind == Kind::Plain && relative.ends_with("/.root.history") {
+                    // append-only: the part the manifest covers
+                    take_prefix(&tmp, e).map(|()| {
+                        report.newer_left_out += 1;
+                        true
+                    })
+                } else if sent.zip(manifest_at).is_some_and(|(sent, at)| sent > at) {
+                    report.newer += 1;
+                    Ok(true)
+                } else {
+                    Err(anyhow!("does not match the manifest"))
+                }
+            }
+        };
         match checked {
             Ok(true) => {
                 restrict(&tmp);
@@ -955,9 +1101,47 @@ pub async fn restore(s3: &S3, data_dir: &Path, passphrase: Option<&SecretString>
         }
     }
     if let Some(m) = &manifest {
+        // the roots the manifest covers, from the manifest itself
+        for (relative, e) in m.files.iter().filter(|(_, e)| e.inline.is_some()) {
+            let content = e.inline.as_deref().unwrap_or_default();
+            let path = data_dir.join(relative);
+            if !safe_relative(relative) || classify(relative, true) != Some(Kind::Plain) {
+                report.failed.push(relative.clone());
+            } else if path.exists() {
+                report.kept += 1;
+                done.insert(relative.clone());
+            } else if hex::encode(Sha256::digest(content.as_bytes())) != e.sha256 || content.len() as u64 != e.size {
+                report.failed.push(relative.clone());
+            } else {
+                private_dirs(path.parent().ok_or_else(|| anyhow!("no parent"))?)?;
+                crate::storage::write_atomic(&path, content.as_bytes())?;
+                report.restored += 1;
+                done.insert(relative.clone());
+            }
+        }
         report.missing = m.files.keys().filter(|r| !done.contains(*r) && !report.failed.contains(r)).cloned().collect();
     }
     Ok(report)
+}
+
+/// `users/<uid>/sync/<name>`.
+fn in_sync_folder(relative: &str) -> bool {
+    matches!(relative.split('/').collect::<Vec<_>>().as_slice(), ["users", _, "sync", _])
+}
+
+/// Cuts the downloaded file at `tmp` to the part the manifest's entry covers, when that part is what it summed.
+fn take_prefix(tmp: &Path, e: &Entry) -> Result<()> {
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(tmp)?;
+    if f.metadata()?.len() < e.size {
+        bail!("shorter than the manifest");
+    }
+    let mut h = Sha256::new();
+    std::io::copy(&mut (&mut f).take(e.size), &mut h)?;
+    if hex::encode(h.finalize()) != e.sha256 {
+        bail!("does not match the manifest");
+    }
+    f.set_len(e.size)?;
+    Ok(())
 }
 
 /// Folders as the server makes them: only its own user enters them.
@@ -991,15 +1175,16 @@ async fn fetch_plain(s3: &S3, key: &str, tmp: &Path) -> Result<Option<(String, u
 
 /// An encrypted object decrypted to `tmp` as it arrives: the sha256 and size of what it holds. Fails, writing
 /// nothing that stays, when any part of it does not authenticate.
-async fn fetch_encrypted(s3: &S3, key: &str, tmp: &Path, id: &age::pq::Identity) -> Result<Option<(String, u64)>> {
+async fn fetch_encrypted(s3: &S3, key: &str, tmp: &Path, id: &age::pq::Identity, relative: &str) -> Result<Option<(String, u64, chrono::DateTime<chrono::Utc>)>> {
     use futures::TryStreamExt;
     let Some(resp) = s3.get_response(key).await? else { return Ok(None) };
     let body = tokio_util::io::StreamReader::new(resp.bytes_stream().map_err(std::io::Error::other));
-    let (tmp, id) = (tmp.to_path_buf(), id.clone());
-    let summed = tokio::task::spawn_blocking(move || -> Result<(String, u64)> {
+    let (tmp, id, relative) = (tmp.to_path_buf(), id.clone(), relative.to_string());
+    let summed = tokio::task::spawn_blocking(move || -> Result<(String, u64, chrono::DateTime<chrono::Utc>)> {
         let input = tokio_util::io::SyncIoBridge::new(body);
         let dec = age::Decryptor::new(input)?;
         let mut r = dec.decrypt(std::iter::once(&id as &dyn age::Identity))?;
+        let sent = read_header(&mut r, &relative)?;
         let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         let mut h = Sha256::new();
         let mut buf = vec![0u8; 1 << 16];
@@ -1017,7 +1202,7 @@ async fn fetch_encrypted(s3: &S3, key: &str, tmp: &Path, id: &age::pq::Identity)
             out.write_all(&buf[..got])?;
         }
         out.sync_all()?;
-        Ok((hex::encode(h.finalize()), n))
+        Ok((hex::encode(h.finalize()), n, sent))
     })
     .await??;
     Ok(Some(summed))
@@ -1242,7 +1427,7 @@ mod tests {
         put(dir.path(), "queue.json", b"[1,2,3]");
         put(dir.path(), "mods/settings.json", b"{}");
         assert_eq!(backup_of(&s3, dir.path(), Some(PASS)).pass(true).await.failed, 0);
-        for key in ["backup/queue.json.age", "backup/users/u/sync/root"] {
+        for key in ["backup/queue.json.age", "backup/users/u/archive/d.rmdoc", "backup/users/u/sync/root"] {
             let mut objects = store.objects.lock().unwrap();
             let o = objects.get_mut(key).unwrap();
             let last = o.len() - 1;
@@ -1253,9 +1438,10 @@ mod tests {
         assert!(!report.ok());
         let mut failed = report.failed.clone();
         failed.sort();
-        assert_eq!(failed, ["queue.json", "users/u/sync/root"]);
-        assert!(!fresh.path().join("queue.json").exists() && !fresh.path().join("users/u/sync/root").exists());
-        assert_eq!(std::fs::read(fresh.path().join("users/u/archive/d.rmdoc")).unwrap(), b"archived");
+        assert_eq!(failed, ["queue.json", "users/u/archive/d.rmdoc"]);
+        assert!(!fresh.path().join("queue.json").exists() && !fresh.path().join("users/u/archive/d.rmdoc").exists());
+        // the root is the one the manifest itself holds, whatever the bucket's object says
+        assert_eq!(std::fs::read(fresh.path().join("users/u/sync/root")).unwrap(), b"root hash");
         assert!(fresh.path().join("mods/settings.json").exists());
     }
 
@@ -1424,6 +1610,98 @@ mod tests {
         assert_eq!(b.pass(true).await.sent, 1);
         b.mirror("users/u/sync/inner").await;
         assert!(store.objects.lock().unwrap().keys().all(|k| !k.contains("mods.json") && !k.contains("inner")));
+    }
+
+    /// Objects the manifest does not list, or lists in the other form, are not written, and the restore says so.
+    #[tokio::test]
+    async fn what_the_manifest_does_not_list_is_not_written() {
+        let (s3, store) = bucket().await;
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "users/u/.userprofile", b"profile");
+        put(dir.path(), "users/u/sync/root", b"r");
+        backup_of(&s3, dir.path(), Some(PASS)).pass(true).await;
+        {
+            let mut objects = store.objects.lock().unwrap();
+            objects.insert("backup/users/intruder/.userprofile".into(), b"is_admin: true".to_vec());
+            objects.insert("backup/queue.json".into(), b"[]".to_vec());
+            objects.insert("backup/users/u/.userprofile".into(), b"is_admin: true".to_vec());
+            objects.insert("backup/users/u/sync/0123".into(), b"a blob after the manifest".to_vec());
+        }
+        let fresh = tempfile::tempdir().unwrap();
+        let report = restore(&s3, fresh.path(), Some(&pass(PASS))).await.unwrap();
+        assert!(!report.ok(), "{}", report.line());
+        let mut unlisted = report.unlisted.clone();
+        unlisted.sort();
+        assert_eq!(unlisted, ["queue.json", "users/intruder/.userprofile", "users/u/.userprofile"]);
+        assert!(!fresh.path().join("users/intruder").exists() && !fresh.path().join("queue.json").exists());
+        assert_eq!(std::fs::read(fresh.path().join("users/u/.userprofile")).unwrap(), b"profile", "the listed, encrypted profile");
+        assert!(!fresh.path().join("users/u/sync/0123").exists() && report.newer_left_out == 1);
+    }
+
+    /// An encrypted object at another path than its own, or an older copy put back, is refused.
+    #[tokio::test]
+    async fn a_moved_or_older_copy_is_refused() {
+        let (s3, store) = bucket().await;
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "users/u/.userprofile", b"u's profile");
+        put(dir.path(), "users/v/.userprofile", b"v's profile");
+        put(dir.path(), "queue.json", b"[1]");
+        let b = backup_of(&s3, dir.path(), Some(PASS));
+        b.pass(true).await;
+        let old_queue = store.objects.lock().unwrap()["backup/queue.json.age"].clone();
+        std::fs::write(dir.path().join("queue.json"), b"[2]").unwrap();
+        b.pass(false).await;
+        {
+            let mut objects = store.objects.lock().unwrap();
+            let v = objects["backup/users/v/.userprofile.age"].clone();
+            objects.insert("backup/users/u/.userprofile.age".into(), v);
+            objects.insert("backup/queue.json.age".into(), old_queue);
+        }
+        let fresh = tempfile::tempdir().unwrap();
+        let report = restore(&s3, fresh.path(), Some(&pass(PASS))).await.unwrap();
+        let mut failed = report.failed.clone();
+        failed.sort();
+        assert_eq!(failed, ["queue.json", "users/u/.userprofile"], "{}", report.line());
+        assert!(!fresh.path().join("queue.json").exists() && !fresh.path().join("users/u/.userprofile").exists());
+        assert_eq!(std::fs::read(fresh.path().join("users/v/.userprofile")).unwrap(), b"v's profile");
+    }
+
+    /// The server dies after a sync and before the manifest that covers it: the restore gives the root and history
+    /// the manifest covers, the newer profile, and an ok run.
+    #[tokio::test]
+    async fn a_sync_after_the_manifest_restores_cleanly() {
+        let (s3, _store) = bucket().await;
+        let dir = tempfile::tempdir().unwrap();
+        let blob = "ab".repeat(32);
+        put(dir.path(), &format!("users/u/sync/{blob}"), b"tree");
+        put(dir.path(), "users/u/sync/root", blob.as_bytes());
+        put(dir.path(), "users/u/sync/.root.history", format!("1 {blob}\n").as_bytes());
+        put(dir.path(), "users/u/.userprofile", b"profile 1");
+        let b = backup_of(&s3, dir.path(), Some(PASS));
+        assert_eq!(b.pass(true).await.failed, 0);
+        // a sync: a new blob, a new root, a history line, the profile; mirrored, and no manifest after them
+        let newer = "cd".repeat(32);
+        put(dir.path(), &format!("users/u/sync/{newer}"), b"newer tree");
+        put(dir.path(), "users/u/sync/root", newer.as_bytes());
+        put(dir.path(), "users/u/sync/.root.history", format!("1 {blob}\n2 {newer}\n").as_bytes());
+        put(dir.path(), "users/u/.userprofile", b"profile 2");
+        for f in [format!("users/u/sync/{newer}"), "users/u/sync/root".into(), "users/u/sync/.root.history".into(), "users/u/.userprofile".into()] {
+            b.mirror(&f).await;
+        }
+        let fresh = tempfile::tempdir().unwrap();
+        let report = restore(&s3, fresh.path(), Some(&pass(PASS))).await.unwrap();
+        assert!(report.ok(), "{}", report.line());
+        assert_eq!(std::fs::read_to_string(fresh.path().join("users/u/sync/root")).unwrap(), blob, "the root the manifest covers");
+        assert_eq!(std::fs::read_to_string(fresh.path().join("users/u/sync/.root.history")).unwrap(), format!("1 {blob}\n"));
+        assert!(fresh.path().join(format!("users/u/sync/{blob}")).exists());
+        assert_eq!(std::fs::read(fresh.path().join("users/u/.userprofile")).unwrap(), b"profile 2", "the newer profile");
+        assert_eq!((report.newer, report.newer_left_out), (1, 2), "{}", report.line());
+        // once the manifest follows the mirror, the newest state restores
+        b.publish_manifest().await;
+        let fresh = tempfile::tempdir().unwrap();
+        let report = restore(&s3, fresh.path(), Some(&pass(PASS))).await.unwrap();
+        assert!(report.ok() && report.newer == 0, "{}", report.line());
+        assert_eq!(std::fs::read_to_string(fresh.path().join("users/u/sync/root")).unwrap(), newer);
     }
 
     #[test]

@@ -211,8 +211,15 @@ Left out either way: files the server is writing, downloads and transfers to a t
 - **The database:** a snapshot made by SQLite while the server runs.
 - **Large files:** a file larger than 16 MiB, such as a tablet backup, goes up in parts, and only once.
 
-Each pass ends with a manifest of every file's size and checksum, which a restore checks every file against. A file
-removed on the server stays in the bucket but leaves the manifest, so a restore does not bring it back.
+Each pass ends with a manifest of every file's size and checksum, and it goes up again a few seconds after the server
+copies a document or a profile. A restore of an encrypted bucket writes only what the last manifest lists, checked
+against it:
+- **Libraries:** each library comes back at the root the manifest holds.
+- **Profiles and other encrypted files** written after the manifest come back in their newer form.
+- **Not written:** anything the manifest does not list, apart from sync files that are newer than it, which are left
+  out.
+
+A file removed on the server stays in the bucket but leaves the manifest, so a restore does not bring it back.
 
 The server takes the plain profiles from before the passphrase out of the bucket once their encrypted copies are
 there, so the bucket's login needs the right to delete. Once a bucket has a key, the server never puts a plain profile
@@ -225,6 +232,8 @@ there again: without the passphrase, or with a wrong one, it copies only the doc
   restore ends with the time of the manifest it checked against: compare it with when the server last ran.
 - **Versioned buckets:** a bucket that keeps old versions still holds the plain profiles the server took out. Delete
   those versions, or change the passwords of the connected storage.
+- **Replays:** a copy of an encrypted file that the server sent after the last manifest, put back later, cannot be told
+  from the newest one.
 
 ### Commands
 
