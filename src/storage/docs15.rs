@@ -35,12 +35,13 @@ pub enum FirstPage {
 }
 
 impl FirstPage {
-    /// The validator of the picture: the file's hash, and for a drawn page also the drawing's version, so a change
-    /// to how pages are drawn gives every row a new picture.
+    /// The validator of the picture: the file's hash, and for a drawn page also the drawing's version and the fonts
+    /// its typed text is set in, so a change to how pages are drawn, or a font added in Settings, gives every row a
+    /// new picture.
     pub fn etag(&self) -> String {
         match self {
             FirstPage::Stored(h) => format!("\"{h}\""),
-            FirstPage::Drawn(h) => format!("\"ink1-{h}\""),
+            FirstPage::Drawn(h) => format!("\"ink2-{}-{h}\"", crate::pages::fonts().tag()),
         }
     }
 }
@@ -552,8 +553,9 @@ impl Storage {
     }
 
     /// The picture [`Self::first_page_picture`] found, with its type: the stored PNG of at most [`THUMBNAIL_MAX`]
-    /// bytes, or the page of at most [`PAGE_MAX`] bytes drawn as an SVG of at most [`DRAWN_MAX`] bytes (its ink
-    /// only, as the tablet's screen shows it). None when it is larger, not a PNG, or not a page this server reads.
+    /// bytes, or the page of at most [`PAGE_MAX`] bytes drawn as an SVG of at most [`DRAWN_MAX`] bytes, as the
+    /// tablet's screen shows it: its typed text in the server's fonts (Settings, Drawing pages), the marks of typed
+    /// text and its ink; the template is not drawn. None when it is larger, not a PNG, or not a page this server reads.
     pub fn read_first_page_picture(&self, uid: &str, which: &FirstPage) -> Result<Option<(Vec<u8>, &'static str)>> {
         let blobs = self.blobs(uid);
         match which {
@@ -563,7 +565,8 @@ impl Storage {
             }
             FirstPage::Drawn(hash) => {
                 let Some(page) = blobs.read_at_most(hash, PAGE_MAX)? else { return Ok(None) };
-                let Ok(svg) = rmapi::ink::svg(&page, rmapi::ink::Frame::of_page(&page)) else { return Ok(None) };
+                let fonts = crate::pages::fonts();
+                let Ok(svg) = rmapi::ink::page_svg(&page, rmapi::ink::Frame::of_page(&page), &fonts) else { return Ok(None) };
                 Ok((svg.len() as u64 <= DRAWN_MAX).then_some((svg.into_bytes(), "image/svg+xml")))
             }
         }
