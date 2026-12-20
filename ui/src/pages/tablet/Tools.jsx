@@ -38,7 +38,8 @@ function OutputDialog({ title, result, onClose }) {
 
 // Before a software update: which of the tablet's mods work on a version, from the mod list. Nothing on the tablet is
 // asked or changed.
-const CHECKED = { works: ["good", "Works"], other: ["warn", "Other version"], none: ["bad", "Does not work"], unknown: ["unknown", "Not known"] };
+// The words are the Overview card's for the OS check.
+const CHECKED = { works: ["good", "Supported"], other: ["warn", "Other version"], none: ["bad", "Not supported yet"], unknown: ["unknown", "Not known"] };
 function CheckSoftware({ device, now, onClose }) {
   const [version, setVersion] = useState("");
   const [result, setResult] = useState(null);

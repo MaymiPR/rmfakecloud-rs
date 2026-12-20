@@ -1042,6 +1042,18 @@ page.unroute("**/ui/api/devices/*")
 tab = folder("Tools")
 check(all(TOOLS_ROW(n).count() == 1 for n in ["System partition mods", "xovi-extensions", "Vellum", "Check OS"]), "When something is off has each tool where the tablet has the mods")
 check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "When something is off", "This tablet"], "the Tools tab's five folders, in order: %s" % FOLDERS())
+# Check OS says Supported or Not supported yet for each mod, as the Overview card says it for the OS
+page.route("**/ui/api/mods/tablets/*/check-os/*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"os": "3.30.0.1", "now": "3.29.1.0", "rows": [
+    {"name": "demo", "installed": "1.0", "state": "works", "version": "", "why": ""}, {"name": "other", "installed": "1.0", "state": "none", "version": "", "why": ""}]})))
+TOOLS_ROW("Check OS").get_by_role("button", name="Check").click()
+sheet = page.locator("dialog[open]")
+sheet.get_by_label("reMarkable OS version").fill("3.30.0.1")
+sheet.get_by_role("button", name="Check", exact=True).click()
+sheet.locator(".tools-checked").wait_for(timeout=15000)
+checked = sheet.locator(".tools-checked").inner_text()
+check("Supported" in checked and "Not supported yet" in checked and "Works" not in checked and "Does not work" not in checked, "Check OS says Supported and Not supported yet: %s" % checked)
+sheet.get_by_role("button", name="Close").first.click()
+page.unroute("**/ui/api/mods/tablets/*/check-os/*")
 removed = []
 page.route("**/actions/vellum-uninstall*", lambda r: (removed.append(r.request.url.split("/actions/")[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 0, "output": "removed"}))))
 # what removing Vellum takes with it, named from the packages it installed: their programs live in its folder
