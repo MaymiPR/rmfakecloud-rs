@@ -42,7 +42,7 @@ A change to what the server does comes with a test. A change to the web ui comes
 4. A change to what a reMarkable sees or loses runs on a device: say in the pull request which model and software.
 5. Open a pull request into `main`; CI runs on it. Squash merge when it passes, with the CHANGELOG line in a new file
    in `changelog.d/` ([its format](changelog.d/README.md)) rather than in `CHANGELOG.md` itself. The merge publishes
-   the image `latest`.
+   the image `edge`.
 6. [Dependabot](.github/dependabot.yml) opens pull requests for new versions of crates, web ui packages, Actions
    and base images every week. They pass the same CI; merge them like any other change.
 
@@ -72,9 +72,10 @@ Never describe an unfixed weakness in a public issue, pull request, commit messa
    `## x.y.z (YYYY-MM-DD)`, commit and push `main`.
 4. On approval, tag the commit with the version and a leading `v` (`v1.2.0`) and push the tag. Build and release
    checks the tag against `Cargo.toml`, whose version has no `v`, and publishes `ghcr.io/maymipr/rmfakecloud-rs:vx.y.z`
-   for amd64 and arm64.
+   for amd64 and arm64, and moves `latest` to it (a pre-release such as `v1.2.0-rc.1` gets its own tag only).
 
-The image's tags are `vx.y.z` for a release, `latest` and `sha-<commit>` for every change to `main` that passed CI.
+The image's tags are `vx.y.z` for a release, `latest` for the newest release, and `edge` and `sha-<commit>` for every
+change to `main` that passed CI.
 The releases `1.0.0` and `1.1.0` were tagged without the `v`; their tags and images stay as they are.
 
 ## Repository layout
@@ -121,8 +122,6 @@ and paired reMarkables depend on them.
   release.
 - The patches under `tablet/` are qmldiff (`.qmd`) and QML, and the setup scripts there are POSIX shell, because the
   reMarkable's interface is QML and its system runs a shell.
-- `latest` is the newest build of `main` that passed CI, not the newest release, so the ready-made image follows the
-  code until releases are made regularly.
 - The CI workflow builds Go and rmapi from source and installs playwright from PyPI, for the parity and end-to-end
   checks.
 - There is no `scripts/bump_version.py`, `release_notes.py` or `check_repo.py`; the version lives in `Cargo.toml`

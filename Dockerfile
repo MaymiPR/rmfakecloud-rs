@@ -14,7 +14,7 @@ RUN pnpm install --frozen-lockfile && pnpm build
 FROM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS builder
 # the commit, shown in the web ui next to the version
 ARG REVISION=""
-# "latest" for an image built from main, empty for a release; and when its commit was made
+# "edge" for an image built from main, empty for a release; and when its commit was made
 ARG CHANNEL=""
 ARG BUILT=""
 ENV RM_REVISION=$REVISION RM_CHANNEL=$CHANNEL RM_BUILT=$BUILT
