@@ -1025,7 +1025,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (80, "dc74fbc5af21dd1a07ac8a768a62d763d161d5410bc300107dae3aa354c554e2");
+const DISPATCHER_PIN: (u32, &str) = (80, "af47d02e563bd94883d7d29d77ae7e8fbae41ea3b2af40522a7717fa1a2e9400");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -2015,7 +2015,7 @@ fn the_dispatcher_resets_the_start_limit_and_leaves_a_failing_interface_alone() 
     let said = run("pieces", "").1;
     let pieces: Vec<(&str, &str)> = said.strip_prefix("homecloud-link pieces ").unwrap().split(' ').map(|kv| kv.split_once('=').unwrap()).collect();
     let keys: Vec<&str> = pieces.iter().map(|(k, _)| *k).collect();
-    assert_eq!(keys, ["homecloud", "pairing", "rmobsidian", "rmpaprika", "sidebar", "installer", "tripletap", "converter", "proxyrs", "tripletaprs", "keepawake", "tailscale"], "{said}");
+    assert_eq!(keys, ["homecloud", "pairing", "rmobsidian", "rmpaprika", "sidebar", "installer", "tripletap", "converter", "proxyrs", "tripletaprs", "keepawake", "tailscale", "agent"], "{said}");
     let rmobsidian = super::proxy::sha256(entry);
     assert!(pieces.contains(&("homecloud", "none")) && pieces.contains(&("rmobsidian", rmobsidian.as_str())) && pieces.contains(&("rmpaprika", "none")), "{said}");
     // the icons rmObsidian's entry no longer uses go, and nothing else can be removed
@@ -3806,6 +3806,7 @@ const ACTION_WORDS: &[(&str, u8, u8, &str)] = &[
     ("keepawake", 1, 1, "status"), ("keepawake-file", 1, 1, "837fef38dacebf196b0ff012b59c10440f3ff23a2270d7c70b4f01aa6a608535"), ("keepawake-setup", 1, 1, "repair"),
     ("tailscale-file", 1, 1, "e900b0e6e25023a1e504b2c237ce2a32ea0535e006f8c1a1097a490886493b6c"), ("tailscale-setup", 1, 1, "state"),
     ("link-keys", 0, 0, ""), ("link-keys-drop", 1, 1, "old"),
+    ("agent-state", 0, 0, ""), ("agent-put", 1, 1, "837fef38dacebf196b0ff012b59c10440f3ff23a2270d7c70b4f01aa6a608535"), ("agent-back", 0, 0, ""),
 ];
 
 /// Words no action takes: each must be refused before anything runs or changes.

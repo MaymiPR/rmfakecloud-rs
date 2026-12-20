@@ -890,11 +890,6 @@ case "$action $arg" in
         ;;
 esac
 
-# the actions the agent does, handed to it (from dispatcher 80)
-case $action in
-    facts) hand_off "$@" ;;
-esac
-
 case $action in
     proof)
         # the one-time secret the pasted command left, proving to the server that this is the tablet the command ran
@@ -2768,6 +2763,10 @@ HOOK
             left=cleared
         fi
         echo "homecloud-link guard $left"
+        ;;
+    facts)
+        # what the server's readiness and health check read, in one line: handed to the link's agent (dispatcher 80)
+        hand_off "$@"
         ;;
     steady)
         # whether the interface runs without failing by itself, so the link may start it
