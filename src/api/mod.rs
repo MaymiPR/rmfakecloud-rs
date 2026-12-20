@@ -627,6 +627,10 @@ fn logged_path(path: &str) -> String {
 /// One log line per request: failures always, everything with LOGLEVEL=debug.
 /// Only the path is logged; query strings carry signatures, and a storage path its token.
 async fn access_log(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    crate::logging::REQUEST.scope(crate::logging::request_id(), logged(req, next)).await
+}
+
+async fn logged(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let method = req.method().clone();
     let path = logged_path(req.uri().path());
     let agent = req.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("-").chars().take(60).collect::<String>();
@@ -764,6 +768,7 @@ fn router_with(app: S, extra: axum::Router<S>) -> axum::Router {
         .merge(crate::queue::api::routes())
         .merge(crate::updates::routes())
         .merge(crate::needs::routes())
+        .merge(crate::health::routes())
         .merge(crate::find::routes())
         .merge(extra)
         .fallback(fallback)
