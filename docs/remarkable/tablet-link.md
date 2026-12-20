@@ -517,7 +517,7 @@ without a pinned archive. Vellum's is shown as changed: an install puts the link
 `GET /ui/api/tablets/<device>/readiness` says whether now is a good time for changes on one of the caller's tablets,
 in one plain sentence (`reason`), with what it is made of:
 
-- `busy`: a backup, a put back, a software install or another action that holds the tablet now, from the server's
+- `busy`: a backup, a restore, a software install or another action that holds the tablet now, from the server's
   own state. A read of the tablet is not counted: it ends within seconds.
 - `reachable`: one quiet read over the link, kept for 20 seconds, beside whatever holds the tablet and within 30
   seconds. It runs `status` and, from dispatcher 75, `facts`: one line with the tablet's own battery and whether it
@@ -562,7 +562,7 @@ time:
   `used` that `backup-size` said plus 64 MiB, never more than the tablet's storage (`used` and `free` together) plus
   64 MiB, nor 64 GB; a tablet that says neither gets no backup. It starts only with room on the server's disk for
   what the tablet said and `RM_DISK_FLOOR_MB` left free, and stops once the disk is down to that floor. It is kept
-  only once it reads back whole, a check that writes no second copy. A put back starts only with room for the stream
+  only once it reads back whole, a check that writes no second copy. A restore starts only with room for the stream
   it sends and the floor. From dispatcher 40 the tablet sends its settings without their `[wifinetworks]` section, as
   `.homecloud/send/xochitl.conf`, so the Wi-Fi passwords stay on the tablet. The rest of `[General]` comes with it,
   so a backup holds the tablet's cloud token (`devicetoken` and `usertoken`) and its developer password
@@ -571,12 +571,12 @@ time:
   like the link's key. **Download** gives a copy once confirmed: the confirmation says it holds the tablet's cloud
   token and its developer password, and the server sends it only with `?confirmed=token`.
 - A backup is the account's that made or loaded it: the server writes the account's key and the host key of the
-  tablet linked then beside it, in `<time>Z.tar.owner`, and lists, downloads, puts back and deletes it only for that
+  tablet linked then beside it, in `<time>Z.tar.owner`, and lists, downloads, restores and deletes it only for that
   account, whatever tablet is linked under the id. The key is the account's own, kept in the server's database: a
-  renamed account keeps it, and a new account under a name used before gets another. A backup or put back running
+  renamed account keeps it, and a new account under a name used before gets another. A backup or restore running
   on the tablet, its state and its error, are shown to that account alone, which alone cancels it. A backup whose
   host key is not the one pinned now (the tablet was reset or replaced) is listed with a note, downloads as usual,
-  and **Put back** asks a second time, naming that.
+  and **Restore** waits for a tick that names it.
 - Backups no account owns are on disk and no page shows them. When the server starts, a record that holds an
   account's name gets that account's key only when the account of that name today (after any rename) was made
   before the record; a record whose account is gone, or was made again since, waits. On a server with one account
@@ -588,7 +588,7 @@ time:
   it (413); each stops when the server's disk falls below `RM_DISK_FLOOR_MB` free (507). A transfer file goes however
   its request ends, a closed page or a reset stream included, and the server removes at start the work files a stop
   left: `.transfer-*` in a tablet's folder, and `.part`, `.check` and `.restore` beside its backups.
-- **Put back** asks first, saying that documents changed since the backup go back to how they were then. It runs
+- **Restore** asks first, saying that documents changed since the backup go back to that day. It runs
   `restore SIZE SHA256` (dispatcher 31) with a tar the server makes from the backup: only its folders and files
   under the documents folder, and its settings as a copy for **Settings**
   (`.homecloud/backup/xochitl.conf.<time>Z.0`), never over the tablet's own. A backup with an entry of any other
@@ -603,19 +603,26 @@ time:
   - A journal, `.homecloud/swap.journal`, notes each step before it is taken (dispatcher 37). From dispatcher 42 a
     swap cut off is finished before the interface starts again: a run that is killed finishes it on its way out,
     and after a battery gone flat the first action that takes the lock finishes it before it runs. `replaced-list`
-    says `swap pending` meanwhile, and the Backups row says so with **Finish it**, which runs `swap-finish`.
+    says `swap pending` meanwhile, and **Backups** says **Restore did not finish** with **Finish restore**, which runs
+    `swap-finish`.
   - It starts the interface again.
 
   It does not run while the interface fails by itself, nor on software the link was not tested on, nor through an
   older dispatcher.
 
-  Each put back keeps what it replaced in a folder of its own for 30 days. **Backups** lists these folders under
-  **Before restore** (`replaced-list`), beside its own backups under **Tablet backup**, and **Take back** swaps one in the same way (`replaced-restore NAME`). It keeps the documents
-  it replaces in a new folder, so taking back can be taken back too.
+  Each restore keeps what it replaced in a folder of its own for 30 days. **Backups** lists these folders under
+  **Before restore** (`replaced-list`), beside its own backups under **Tablet backup**, and **Undo restore** swaps
+  one in the same way (`replaced-restore NAME`). It keeps the documents it replaces in a new folder, so an undo can
+  be undone too.
+- **Delete** removes a backup from this server, which can not be undone, so it waits for a tick.
+
+The page says **Restore** for all of it. The code keeps its older names, as stored data and the api carry them: the
+timeline's event kind `putBack`, the job kind `restore`, the routes `/backups/NAME/restore` and `/replaced`, and the
+dispatcher's `restore`, `replaced-restore` and `swap-finish`.
 
 A backup or a restore runs on its own, holding the tablet until it ends, and the row shows how far it is.
 
-**Put back** has not yet run on a real tablet, only on a stand-in.
+**Restore** has not yet run on a real tablet, only on a stand-in.
 
 ## Over Tailscale
 
@@ -849,7 +856,7 @@ mod or a software version, what it is about. The server records an event as it d
   refusal before the tablet is reached, or while another action holds it, is no event.
 - each Vellum install, removal or update of a mod, by name; one held back by the start guard is no event until it
   runs.
-- a backup or a put back, once it ends; a restart into the other slot; Link, Unlink and Forget this tablet.
+- a backup or a restore, once it ends; a restart into the other slot; Link, Unlink and Forget this tablet.
 - a read that finds another software version than the last read did.
 - a sync by the account the link belongs to (the one that paired the tablet through it): the documents the tablet's
   new root has that the root before did not, counted into one event while the syncs are less than 30 minutes apart.
@@ -870,7 +877,7 @@ keeps the timeline, with the unlink in it, as the tablet's record; forgetting th
 makes, and answers what it found wrong. That read changes things on the tablet, as every Check link does: the
 masks a killed run left behind are cleared, and the guard's marker in `/run` is removed. Once after a link replaced
 another, it also takes the replaced links' key lines out of `authorized_keys`; that step takes the tablet's lock, so
-it first finishes a trial or a put back a cut off run left open, as any action under the lock does. On the server it keeps the
+it first finishes a trial or a restore a cut off run left open, as any action under the lock does. On the server it keeps the
 link record as Check link does (the version, the pieces, whether the software changed). It answers each problem
 with an id, a title, its cause in plain words and the one existing action that fixes it (`fix: { action, label }`, with `args` for
 `repair-config`), or `fix: null` where the owner fixes it elsewhere. An empty list means all is well. It never runs
