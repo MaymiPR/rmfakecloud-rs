@@ -73,8 +73,9 @@ last two. Restart xovi (`/home/root/xovi/start`) to load the entry. To remove it
 ssh root@10.11.99.1 "rm /home/root/xovi/exthome/qt-resource-rebuilder/rmpaprika-sidebar-3.29.qmd && /home/root/xovi/start"
 ```
 
-The key is made once. For a new one, disconnect Paprika and connect again: the old key stops at once, and
-**Install** or **Repair** on the tablet's Tools, or the download above, makes the new one. The file's `tickedLast` and
+The key is made once. To replace it, for example one someone may have copied: **Repair** on a linked tablet's Tools
+writes a new key there, or disconnect Paprika and connect again, after which **Install** or **Repair**, or the
+download above, makes the new one. The old key stops at once either way. The file's `tickedLast` and
 `scrolling` are the starting values of the two choices on the app's own settings screen (ticked items go to the
 bottom; long lists scroll instead of pages); a choice made in the app wins.
 
