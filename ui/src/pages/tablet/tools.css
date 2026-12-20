@@ -7,3 +7,8 @@
 .tools-updateall .t { color: var(--c-muted); font-size: var(--fs-sm); }
 .tools-also { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-3); }
 .tools-checked { margin-top: var(--s-3); }
+/* One grid for every Tools row, in every folder: the name at the left, the state word in one right-hand column of the
+   same width whether a row has one or not, the buttons and switches right before it, their right edges in one line. */
+.tools-tab .k-row { --k-st: minmax(var(--k-st-w), max-content); }
+@media (min-width: 701px) { .tools-tab .k-row > .x { flex-wrap: nowrap; } }
+@media (min-width: 701px) { .tools-tab .k-row > .m { justify-self: start; justify-content: flex-start; } }

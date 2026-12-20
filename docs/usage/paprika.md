@@ -31,8 +31,9 @@ password is never shown again and never written to the log. The Paprika page ope
 
 The app needs a reMarkable in developer mode with [xovi](https://github.com/asivery/xovi). It opens from AppLoad, or
 from its own sidebar entry without AppLoad ([below](#the-sidebar-entry)). On a tablet linked to this server, the app
-is an extra: the tablet's **Tools** installs, updates and repairs it. Without a linked tablet, the Paprika page's fold
-**Without a linked tablet** walks through putting it there by hand:
+is a server package: the Paprika page's **rmPaprika app** row, and the tablet's **Tools**, install, update and repair
+it. Without a linked tablet, the fold **Without a linked tablet** under **Account** walks through putting it there by
+hand:
 
 1. **Download rmPaprika** saves the app's zip from the release of
    [rmPaprika](https://github.com/MaymiPR/rmPaprika/releases) this server is made for, so the app and the server
@@ -84,20 +85,19 @@ pen was removed when it sends a written line; everything else in it keeps workin
 
 ## The Paprika page
 
-![The Paprika page: the status, the app on the tablet and how often](../screenshots/paprika.png)
+![The Paprika page: the status, the rmPaprika app and how often](../screenshots/paprika.png)
 
-One page: how the sync with Paprika is doing, then **The app on the tablet**, **How often** and **Account**.
+One page: how the sync with Paprika is doing and the **rmPaprika app** on each linked tablet, then **How often** and
+**Account**.
 
 | Part | What it does |
 |---|---|
 | Status | The account, when Paprika was last read, how many items the pantry and each list hold, and changes on their way to Paprika, with a dot and a word: **Works**, **The app is open**, or why not. A failed check, or a pause Paprika asked for, shows at the top of the page. **Check now** asks Paprika at once |
-| The app on each linked tablet | Its state in a word (**Installed**, **Update waits**, **Not installed**, **App stopped**). When its key no longer works, **Repair** writes its `config.qml` again; that restarts the tablet's app once and asks first. Otherwise **Open Tools** goes to the tablet's extras |
-| Without a linked tablet | The steps above, folded; open at first when no tablet is linked and no key was made |
-| Make a new key | A new `config.qml`, after a question; the old key stops at once |
+| rmPaprika app, on each linked tablet | Its version and its state in a word (**Installed**, **Update waits**, **Not installed**, **Stopped**), and one button: **Install**, **Update**, or **Repair**, which writes its `config.qml` again when its key no longer works and puts the app on again otherwise. Each restarts the tablet's interface once and asks first. On software the app was not tested on, **Open Tools** leaves the choice to the tablet's Tools. With no linked tablet the row says so and links **Devices** |
 | How often, while the app is open | How often Paprika is asked whether something changed: every minute unless set otherwise, or **Only on refresh**: only when the app's refresh button is tapped |
 | How often, while the app is closed | The same while nobody looks: every 15 minutes unless set otherwise, or never. The app asks Paprika when it opens |
 | How often, an address after every good check | At most once a minute (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example), checked like every integration's address (see `RM_OUTBOUND_ALLOW` in [the settings](../CONFIGURATION.md)) |
-| Account | **Change the login** signs in again; another account replaces the lists of this one. **Disconnect** asks first |
+| Account | **Change the login** signs in again; another account replaces the lists of this one. **Make a new key**: a new `config.qml`, after a question; the old key stops at once. **Without a linked tablet**: the steps above, folded; open at first when no tablet is linked and no key was made. **Disconnect** asks first |
 
 ## How it treats Paprika
 
