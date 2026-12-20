@@ -1,11 +1,11 @@
 //! Safe to do now: whether this is a good time for changes on a tablet. It is read from what the server knows (an
 //! action or job that holds the tablet, the device's last contact, its notification socket) and from one quiet read
-//! of the tablet over the link, which writes nothing and takes no lock: its software line and, from dispatcher
-//! [`FACTS_DISPATCHER`], its `facts` line (the battery, the clock, the room under /home/root and the interface's starts
+//! of the tablet over the link, which writes nothing and takes no lock: its software line and, from a dispatcher at
+//! the floor ([`FLOOR_DISPATCHER`]), its `facts` line (the battery, the clock, the room under /home/root and the interface's starts
 //! in this boot's last 10 minutes). A read is kept a short while, so a page that asks often does not reach the tablet
 //! each time.
 
-use super::{status, LinkError, Links};
+use super::{status, FLOOR_DISPATCHER, LinkError, Links};
 use crate::api::{Admin, S};
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
@@ -26,8 +26,6 @@ pub const WINDOW_MIN: u64 = 10;
 const ROOM: u32 = 2;
 /// How long one read of the tablet is used again.
 const KEPT: Duration = Duration::from_secs(20);
-/// The dispatcher that says its `facts`.
-pub const FACTS_DISPATCHER: u32 = 75;
 
 /// What the tablet's `facts` line says.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -52,7 +50,7 @@ pub struct Read {
     pub starts: Option<(u32, u64)>,
     /// The tablet's own battery in percent, and whether it charges, when the tablet says.
     pub battery: Option<(u8, bool)>,
-    /// The tablet's `facts` as read, for the health check: none from a dispatcher before [`FACTS_DISPATCHER`].
+    /// The tablet's `facts` as read, for the health check: none from a dispatcher below the floor.
     pub facts: Option<Facts>,
     /// When the read was made.
     pub at: chrono::DateTime<chrono::Utc>,
@@ -92,7 +90,7 @@ impl Links {
         job.map(str::to_string).or_else(|| self.holder(device).filter(|h| !h.starts_with(super::READ)))
     }
 
-    /// One quiet read: the link's status and, from dispatcher [`FACTS_DISPATCHER`], its facts. It runs beside whatever
+    /// One quiet read: the link's status and, from a dispatcher at the floor, its facts. It runs beside whatever
     /// holds the tablet, takes no lock there and writes nothing, and lets go within [`super::READ_LIMIT`].
     pub async fn ready_read(&self, device: &str) -> Read {
         let at = chrono::Utc::now();
@@ -108,7 +106,7 @@ impl Links {
             let mut conn = Self::reach(&info).await?;
             conn.key(&key).await?;
             let (_, dispatcher, _) = status(&mut conn).await?;
-            let facts = if dispatcher >= FACTS_DISPATCHER { conn.run_for("facts", b"", super::READ_LIMIT).await.ok().and_then(|o| facts_line(&o.stdout)) } else { None };
+            let facts = if dispatcher >= FLOOR_DISPATCHER { conn.run_for("facts", b"", super::READ_LIMIT).await.ok().and_then(|o| facts_line(&o.stdout)) } else { None };
             conn.close().await;
             Ok::<_, LinkError>(facts)
         });

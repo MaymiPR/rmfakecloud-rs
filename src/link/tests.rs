@@ -994,7 +994,10 @@ async fn an_older_dispatcher_asks_for_the_link_again() {
     let links = Links::new(data.path());
     let (address, _) = tablet_with(host_key(1), "SSH-2.0-dropbear_2025.89", false, 1).await;
     links.probe(DEVICE, &address).await.unwrap();
-    assert_eq!(confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap_err(), LinkError::Outdated);
+    let linked = confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
+    assert_eq!(linked.dispatcher, 1, "its status is read, and no more of it");
+    let templates = data.path().join("templates");
+    assert_eq!(links.run(DEVICE, Action::FetchTemplates, &Input { templates, ..Input::default() }).await.unwrap_err(), LinkError::Outdated);
 }
 
 #[test]
@@ -1004,7 +1007,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (79, "b56ff7b0e55c23ca48f1b22d40ee209eb932964beafa540bc4abd3d5c8763436");
+const DISPATCHER_PIN: (u32, &str) = (80, "a54c84061d9c332b20836d97c4c9168943f11b2102917981a35ca10f73c17e17");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -1389,23 +1392,17 @@ async fn one_action_runs_on_a_tablet_at_a_time_and_a_reboot_mid_action_is_said()
 }
 
 #[tokio::test]
-async fn a_link_with_the_older_dispatcher_keeps_working_and_asks_again_for_the_new_actions() {
+async fn a_link_below_the_floor_runs_nothing_until_it_is_linked_again() {
     let data = tempfile::tempdir().unwrap();
     let links = Links::new(data.path());
-    let (address, state) = tablet_with(host_key(1), "SSH-2.0-dropbear_2025.89", false, 2).await;
+    let (address, state) = tablet_with(host_key(1), "SSH-2.0-dropbear_2025.89", false, FLOOR_DISPATCHER - 1).await;
     links.probe(DEVICE, &address).await.unwrap();
     let linked = confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
-    assert!(linked.linked && linked.dispatcher == 2);
+    assert!(linked.linked && linked.dispatcher == FLOOR_DISPATCHER - 1);
     let templates = data.path().join("templates");
-    assert!(links.run(DEVICE, Action::FetchTemplates, &Input { templates, ..Input::default() }).await.is_ok());
+    assert_eq!(links.run(DEVICE, Action::FetchTemplates, &Input { templates, ..Input::default() }).await.unwrap_err(), LinkError::Outdated);
     assert_eq!(links.run(DEVICE, Action::InstallPatches, &Input { cloud_url: "https://cloud.example.com".into(), uid: "admin".into(), ..Input::default() }).await.unwrap_err(), LinkError::Outdated);
     assert!(state.lock().patches.is_empty());
-    // dispatcher 3 to 9 listed no templates: linking again is asked for
-    let (address, _) = tablet_with(host_key(2), "SSH-2.0-dropbear_2025.89", false, 9).await;
-    links.probe("RM03B0000000000", &address).await.unwrap();
-    confirm_link(&links, "RM03B0000000000", Secret::new(PASSWORD)).await.unwrap();
-    let templates = data.path().join("templates");
-    assert_eq!(links.run("RM03B0000000000", Action::FetchTemplates, &Input { templates, ..Input::default() }).await.unwrap_err(), LinkError::Outdated);
 }
 
 #[tokio::test]
@@ -1445,7 +1442,7 @@ async fn triple_tap_is_installed_from_its_pinned_files_and_shows_its_version() {
     assert_eq!(state.lock().updates_runs, 2);
     for a in [Action::UpdatesOff, Action::UpdatesOn] {
         let plan = a.plan();
-        assert!(plan.check().is_ok() && Action::from_name(a.name()) == Some(a) && a.needs() == 20, "{plan:?}");
+        assert!(plan.check().is_ok() && Action::from_name(a.name()) == Some(a), "{plan:?}");
         assert!(plan.steps.iter().any(|s| matches!(s, Step::Restart { .. })), "the plan says the interface restarts: {plan:?}");
         let writes: Vec<_> = plan.steps.iter().filter_map(|s| match s { Step::Write { path, .. } => Some(path.as_str()), _ => None }).collect();
         assert!(writes.len() == 2 && writes[1] == XOCHITL_CONF && writes[0].starts_with(CONF_BACKUPS), "only the settings file and its copy: {writes:?}");
@@ -2916,13 +2913,13 @@ async fn vellum_actions_run_through_the_link_with_their_names_checked_first() {
     assert_eq!(links.vellum(DEVICE, "vellum-del", "demo").await.unwrap_err(), LinkError::Failing);
     state.lock().failing = false;
     assert_eq!(state.lock().vellum.len(), 3);
-    let (older, _) = tablet_with(host_key(4), "SSH-2.0-dropbear_2025.89", false, VELLUM_DISPATCHER - 1).await;
+    let (older, _) = tablet_with(host_key(4), "SSH-2.0-dropbear_2025.89", false, FLOOR_DISPATCHER - 1).await;
     let other = Links::new(data.path());
     other.probe("RM02B0000000002", &older).await.unwrap();
     confirm_link(&other, "RM02B0000000002", Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(other.vellum("RM02B0000000002", "vellum-state", "").await.unwrap_err(), LinkError::Outdated);
-    // a planned version and the log need dispatcher 61
-    let (before, before_state) = tablet_with(host_key(5), "SSH-2.0-dropbear_2025.89", false, VELLUM_TRIAL_DISPATCHER - 1).await;
+    // a planned version and the log too
+    let (before, before_state) = tablet_with(host_key(5), "SSH-2.0-dropbear_2025.89", false, FLOOR_DISPATCHER - 1).await;
     other.probe("RM02B0000000003", &before).await.unwrap();
     confirm_link(&other, "RM02B0000000003", Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(other.vellum_planned("RM02B0000000003", "vellum-add", "demo", "1.0.0-r1").await.unwrap_err(), LinkError::Outdated);
@@ -2934,14 +2931,14 @@ async fn vellum_actions_run_through_the_link_with_their_names_checked_first() {
     let e = links.vellum(DEVICE, "vellum-add", "demo").await.unwrap_err().to_string();
     assert!(e.contains("the link ended before the tablet's Vellum action did") && e.contains("the tablet finishes it"), "{e}");
     assert_eq!(state.lock().vellum_logs, logs + 1, "vellum-log read after");
-    // a writing action needs the dispatcher whose unit carries it whole; reading does not
-    let (unitless, unitless_state) = tablet_with(host_key(6), "SSH-2.0-dropbear_2025.89", false, VELLUM_UNIT_DISPATCHER - 1).await;
+    // reading Vellum's state too
+    let (unitless, unitless_state) = tablet_with(host_key(6), "SSH-2.0-dropbear_2025.89", false, FLOOR_DISPATCHER - 1).await;
     other.probe("RM02B0000000004", &unitless).await.unwrap();
     confirm_link(&other, "RM02B0000000004", Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(other.vellum("RM02B0000000004", "vellum-add", "demo").await.unwrap_err(), LinkError::Outdated);
-    assert!(other.vellum("RM02B0000000004", "vellum-state", "").await.is_ok());
+    assert_eq!(other.vellum("RM02B0000000004", "vellum-state", "").await.unwrap_err(), LinkError::Outdated);
     assert!(unitless_state.lock().vellum.is_empty(), "nothing ran");
-    // several names in one vellum-del: their form is checked first, and they need dispatcher 65
+    // several names in one vellum-del: their form is checked first
     let seventeen = (0..17).map(|i| format!("p{i}")).collect::<Vec<_>>().join(",");
     for arg in [",demo", "demo,", "demo,,other", "demo,all", "demo,-x", "demo other", seventeen.as_str()] {
         assert!(matches!(links.vellum_planned(DEVICE, "vellum-del", arg, "").await, Err(LinkError::Refused(_))), "{arg}");
@@ -2950,7 +2947,7 @@ async fn vellum_actions_run_through_the_link_with_their_names_checked_first() {
     let ran = state.lock().vellum.len();
     let _ = links.vellum(DEVICE, "vellum-del", "demo,other").await;
     assert_eq!(state.lock().vellum.get(ran).map(String::as_str), Some("vellum-del demo,other"), "one action for both");
-    let (single, single_state) = tablet_with(host_key(7), "SSH-2.0-dropbear_2025.89", false, super::VELLUM_MANY_DISPATCHER - 1).await;
+    let (single, single_state) = tablet_with(host_key(7), "SSH-2.0-dropbear_2025.89", false, super::FLOOR_DISPATCHER - 1).await;
     other.probe("RM02B0000000005", &single).await.unwrap();
     confirm_link(&other, "RM02B0000000005", Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(other.vellum("RM02B0000000005", "vellum-del", "demo,other").await.unwrap_err(), LinkError::Outdated);
@@ -4494,15 +4491,12 @@ async fn the_tablet_page_s_own_actions_run_from_dispatcher_59() {
     assert_eq!(links.run(DEVICE, Action::SleepScreenReset, &none).await.unwrap()["set"], false);
     assert_eq!(links.run(DEVICE, Action::Unpair, &none).await.unwrap()["restarted"], true);
     assert!(Action::Unpair.plan().check().is_ok() && Action::from_name("unpair").is_none(), "only with Unpair, never on its own");
-    assert_eq!(Action::Unpair.needs(), super::UNPAIR_DISPATCHER);
     let ran: Vec<String> = state.lock().ran.iter().map(|(c, _)| c.clone()).filter(|c| !matches!(c.as_str(), "steady" | "status" | "configs")).collect();
     let sum = super::proxy::sha256(&png);
     assert!(ran.ends_with(&["stock", "hashtab-rebuild", "xovi-debug", "vellum-reenable", "vellum-uninstall keep", "vellum-uninstall all", &format!("sleep-screen {sum}"), "sleep-screen reset", "unpair"].map(String::from)), "{ran:?}");
     for a in [Action::StockStart, Action::RebuildHashtable, Action::XoviDebug, Action::SleepScreen, Action::SleepScreenReset, Action::VellumReenable, Action::VellumUninstall, Action::VellumUninstallAll] {
         assert_eq!(Action::from_name(a.name()), Some(a));
         assert!(a.plan().check().is_ok(), "{a:?}: everything it writes is allowed");
-        let vellum = matches!(a, Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll);
-        assert_eq!(a.needs(), if vellum { super::VELLUM_UNIT_DISPATCHER } else { super::TOOLS_DISPATCHER }, "{a:?}: Vellum's from the dispatcher whose unit carries them");
     }
     // an interface left stopped, or an earlier action not taken back, is not a success
     state.lock().reenable_ui = "held";
@@ -4537,7 +4531,7 @@ async fn the_tablet_page_s_own_actions_run_from_dispatcher_59() {
     state.lock().reenable_back = "earlier";
     assert_eq!(links.run(DEVICE, Action::VellumReenable, &none).await.unwrap()["earlier"], true);
     // an older dispatcher has none of them
-    let (older, _) = tablet_with(host_key(6), "SSH-2.0-dropbear_2025.89", false, super::TOOLS_DISPATCHER - 1).await;
+    let (older, _) = tablet_with(host_key(6), "SSH-2.0-dropbear_2025.89", false, super::FLOOR_DISPATCHER - 1).await;
     let other = Links::new(data.path());
     other.probe("RM02B0000000002", &older).await.unwrap();
     confirm_link(&other, "RM02B0000000002", Secret::new(PASSWORD)).await.unwrap();
@@ -5268,9 +5262,10 @@ fn a_vellum_action_cut_off_is_taken_back_by_the_next_one_first() {
     }
     let t = VellumTablet::new();
     // a power cut in an earlier action: its kept copy says what it had, and the world has something since
-    std::fs::write(t.at("home/root/.vellum/state/homecloud-before.world"), "demo\n").unwrap();
-    std::fs::write(t.at("home/root/.vellum/state/homecloud-before.installed"), "demo 1.0-r0\nother 2.0-r0\n").unwrap();
-    std::fs::write(t.at("home/root/.vellum/state/homecloud-before.state"), "kept\n").unwrap();
+    std::fs::create_dir_all(t.at("home/root/.homecloud/vellum")).unwrap();
+    std::fs::write(t.at("home/root/.homecloud/vellum/homecloud-before.world"), "demo\n").unwrap();
+    std::fs::write(t.at("home/root/.homecloud/vellum/homecloud-before.installed"), "demo 1.0-r0\nother 2.0-r0\n").unwrap();
+    std::fs::write(t.at("home/root/.homecloud/vellum/homecloud-before.state"), "kept\n").unwrap();
     std::fs::write(t.at("home/root/.vellum/etc/apk/world"), "demo\nhalf-added\n").unwrap();
     let (code, said, log) = t.run("vellum-add other");
     assert_eq!(code, Some(0), "{said}");
@@ -5281,7 +5276,6 @@ fn a_vellum_action_cut_off_is_taken_back_by_the_next_one_first() {
     assert_eq!(t.read("home/root/.vellum/etc/apk/world"), "demo\nother\n", "the earlier action's change gone, the new one there");
     assert_eq!(t.read("home/root/.homecloud/vellum/homecloud-before.state").trim(), "ended");
     assert_eq!(t.read("home/root/.homecloud/vellum/homecloud-before.world"), "demo\n", "the kept copy is the new action's");
-    assert!(!t.at("home/root/.vellum/state/homecloud-before.state").exists(), "a dispatcher before 78's kept copy moves out of Vellum's folder");
 }
 
 #[test]
@@ -5967,14 +5961,14 @@ async fn keep_awake_is_the_tablet_s_own_mod_installed_switched_and_removed_as_it
     // the plans write only its own places, and none restarts the interface; the queue counts none as a restart
     for a in [Action::InstallKeepawake, Action::RepairKeepawake, Action::RemoveKeepawake] {
         let plan = a.plan();
-        assert!(plan.check().is_ok() && Action::from_name(a.name()) == Some(a) && a.needs() == KEEPAWAKE_DISPATCHER, "{plan:?}");
+        assert!(plan.check().is_ok() && Action::from_name(a.name()) == Some(a), "{plan:?}");
         assert!(!plan.steps.iter().any(|s| matches!(s, Step::Restart { .. })), "{plan:?}");
         assert!(!super::api::restarts_interface(a.name()));
     }
     // a dispatcher from before 77 is told to update, and nothing runs
     let older = tempfile::tempdir().unwrap();
     let links = Links::new(older.path());
-    let (address, _) = tablet_with(host_key(2), "SSH-2.0-dropbear_2025.89", false, KEEPAWAKE_DISPATCHER - 1).await;
+    let (address, _) = tablet_with(host_key(2), "SSH-2.0-dropbear_2025.89", false, FLOOR_DISPATCHER - 1).await;
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(links.keep_awake(DEVICE, None).await.unwrap_err(), LinkError::Outdated);
@@ -6115,14 +6109,14 @@ async fn tailscale_is_a_piece_of_the_link_s_own_installed_and_removed_as_the_tab
     // the plans write only the link's own places, and none restarts the interface
     for a in [Action::InstallTailscale, Action::RemoveTailscale] {
         let plan = a.plan();
-        assert!(plan.check().is_ok() && Action::from_name(a.name()) == Some(a) && a.needs() == TAILSCALE_DISPATCHER, "{plan:?}");
+        assert!(plan.check().is_ok() && Action::from_name(a.name()) == Some(a), "{plan:?}");
         assert!(!plan.steps.iter().any(|s| matches!(s, Step::Restart { .. })), "{plan:?}");
         assert!(!super::api::restarts_interface(a.name()));
     }
     // a dispatcher from before 79 is told to update, and nothing is sent
     let older = tempfile::tempdir().unwrap();
     let links = Links::new(older.path());
-    let (address, state) = tablet_with(host_key(2), "SSH-2.0-dropbear_2025.89", false, TAILSCALE_DISPATCHER - 1).await;
+    let (address, state) = tablet_with(host_key(2), "SSH-2.0-dropbear_2025.89", false, FLOOR_DISPATCHER - 1).await;
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     assert_eq!(links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap_err(), LinkError::Outdated);

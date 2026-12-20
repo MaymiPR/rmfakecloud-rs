@@ -119,7 +119,7 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
         };
         out.insert("patches", both);
     }
-    // a Rust tool, as the dispatcher sees it by its own files (dispatcher 49), comes before what the Go proxy or the
+    // a Rust tool, as the dispatcher sees it by its own files, comes before what the Go proxy or the
     // shell triple-tap left beside it: its version is its own, never an update to theirs
     let rust = |key: &str| get(key).filter(|v| !matches!(*v, "" | "none"));
     if let Some(v) = rust("proxyrs") {
@@ -136,9 +136,6 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
             match v {
                 "none" | "" => Piece::new("none", "", tripletap::VERSION),
                 v if v == tripletap::VERSION => Piece::new("current", v, tripletap::VERSION),
-                // a dispatcher before 49 says only the version.txt: the shell triple-tap's versions start with a v
-                // (its tags), xovi-tripletap-rs writes its bare version
-                v if !v.starts_with('v') && get("tripletaprs").is_none() => Piece::rust(RUST_TRIPLETAP, v),
                 // a version is all the tablet says of it: any other one is the update to this server's
                 v => Piece::new("update", v, tripletap::VERSION),
             },
@@ -212,26 +209,6 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
     out
 }
 
-/// What a dispatcher older than 16 says, read into the names of `pieces`: triple-tap's version, the integrations'
-/// main files and the proxy's installer.
-pub fn from_older(tripletap: Option<&str>, clients: Option<&str>, installer: Option<&str>) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    if let Some(t) = tripletap {
-        out.insert("tripletap".into(), t.to_string());
-    }
-    if let Some(mut sums) = clients.and_then(|c| c.trim().strip_prefix("homecloud-link clients")).map(str::split_whitespace) {
-        for name in ["rmobsidian", "rmpaprika", "sidebar"] {
-            if let Some(s) = sums.next() {
-                out.insert(name.into(), s.to_string());
-            }
-        }
-    }
-    if let Some(s) = installer.and_then(|i| i.trim().strip_prefix("homecloud-link installed ")) {
-        out.insert("installer".into(), s.to_string());
-    }
-    out
-}
-
 /// How many pieces wait for an update, or were changed on the tablet.
 pub fn waiting(states: &BTreeMap<&'static str, Piece>) -> usize {
     states.values().filter(|p| p.waiting()).count()
@@ -297,19 +274,6 @@ mod tests {
         // neither
         let st = states(&said(&[("installer", "none"), ("tripletap", "none"), ("proxyrs", "none"), ("tripletaprs", "none")]), CURRENT_DISPATCHER);
         assert_eq!((st["proxy"].state, st["tripletap"].state), ("none", "none"));
-        // a dispatcher before 49 says only triple-tap's version.txt: a bare version is the Rust tool's
-        let st = states(&said(&[("installer", proxy::INSTALLERS[0].1), ("tripletap", "1.0.0")]), 46);
-        assert_eq!((st["tripletap"].state, st["tripletap"].tool, st["tripletap"].installed.as_str()), ("current", RUST_TRIPLETAP, "1.0.0"));
-        let json = serde_json::to_value(&st["tripletap"]).unwrap();
-        assert_eq!(json, serde_json::json!({ "state": "current", "installed": "1.0.0", "pinned": "1.0.0", "tool": RUST_TRIPLETAP }));
-        assert!(serde_json::to_value(&st["proxy"]).unwrap().get("tool").is_none());
-    }
-
-    #[test]
-    fn an_older_dispatcher_says_what_it_can() {
-        let got = from_older(Some("v1.1.1"), Some("homecloud-link clients aa none bb\n"), Some("homecloud-link installed cc\n"));
-        assert_eq!(got, said(&[("tripletap", "v1.1.1"), ("rmobsidian", "aa"), ("rmpaprika", "none"), ("sidebar", "bb"), ("installer", "cc")]));
-        assert!(from_older(None, Some("something else"), None).is_empty());
     }
 
     #[test]

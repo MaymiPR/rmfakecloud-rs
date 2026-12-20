@@ -134,9 +134,14 @@ on this server says so, apart from a node that does not answer.
 ### Link again
 
 **Link again**, for a tablet linked before, needs no password: the server reaches it with the link's own key and the
-pinned host key and sends its newer dispatcher over that key (from dispatcher 45). A dispatcher older than 45 cannot
+pinned host key and sends its newer dispatcher over that key. A dispatcher older than 45 cannot
 take one, so the link dialog opens to link it with the password. A key the tablet no longer takes, or a host key
 that changed, links from the start.
+
+The server works with one dispatcher and newer ones: the floor, which each release sets to its own number (80 for
+this one). A linked tablet with an older dispatcher is read for its `status` alone, runs no action, and is asked to
+**Link again**, which puts this server's dispatcher on it. Until the next release raises the floor, a newer dispatcher
+gates what it adds by its own number.
 
 ### Forget this tablet
 
@@ -193,8 +198,8 @@ These reads only read: the dispatcher's `system` action reads `/etc/os-release`,
 switch writes it, and stops or starts `update-engine`), whether `update-engine` is active and enabled, whether xovi
 is loaded into the running interface, which of xovi, qt-resource-rebuilder, AppLoad, the hash table and Vellum are
 there, their versions from Vellum's package list, the software Vellum was last set up on, the first 128 bytes
-of the hash table, and from dispatcher 78 whether `xochitl.conf` names a sleep screen of its own (`SleepScreenPath`,
-`sleepscreen=custom` or `default`), and from dispatcher 79 Tailscale's state (`tailscale=up` while
+of the hash table, and whether `xochitl.conf` names a sleep screen of its own (`SleepScreenPath`,
+`sleepscreen=custom` or `default`), and Tailscale's state (`tailscale=up` while
 [`tailscale status`](https://tailscale.com/kb/1080/cli#status) says it runs, which it does only signed in, `down`
 where a `tailscale` program is there but not up, `none` without one). It runs none of the updater's scripts and
 changes nothing.
@@ -266,7 +271,7 @@ before its action; a read of the tablet notes in the log when it did.
 A runtime mask does not reach a unit whose own file is in `/etc/systemd/system`, which outranks `/run` in
 [systemd's unit search path](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html#Unit%20File%20Load%20Path).
 On the Paper Pro `emergency.target` is such a unit, and it requires `rm-emergency.service`, whose file is in
-`/usr/lib`. From dispatcher 69 the dispatcher masks `rm-emergency.service` too, so the target's start fails and
+`/usr/lib`. The dispatcher masks `rm-emergency.service` too, so the target's start fails and
 nothing reboots. Before it masks, it reads each unit of its list that has a file in `/etc/systemd/system`: such a unit
 must require at least one unit, each of them in the list and without a file there. When that does not hold, the
 masks would not hold either, so nothing is stopped and the action says so.
@@ -279,7 +284,7 @@ tablet ("a backup runs on this tablet now"); the page's link buttons wait while 
 link, the slots) holds it only briefly: a press made during one waits up to 30 seconds for it to end instead of being
 refused, the slots are read beside whatever holds the tablet, and the page's own reads answer what is known, with what
 holds the tablet, instead of a refusal. A read that does not end lets go of the tablet after 30 seconds (Check link
-after 60), and the log says which read it was. The tablet holds to this too, whichever server asks (dispatcher 33): every action that writes or
+after 60), and the log says which read it was. The tablet holds to this too, whichever server asks: every action that writes or
 stops the interface first takes `/run/homecloud-link.lock`, noted like the guard, and a second one exits 5 with nothing
 changed. A lock whose run is gone is taken over by renaming a fresh lock onto it and reading it back (dispatcher
 41), so of two runs that take it over at once only one goes on. Reads run beside it. When the tablet restarts in the middle of an action, the action says so, and the server checks
@@ -291,7 +296,7 @@ the tablet**; a page whose user has no linked tablet says to link one in **Setti
 | Action | What it does |
 |---|---|
 | **rmObsidian patches** (Obsidian, its status block) | Writes [rmObsidian](https://github.com/MaymiPR/rmObsidian)'s menu entry at its pinned commit into `/home/root/xovi/exthome/qt-resource-rebuilder/rmobsidian-3.29.qmd`, and its `config.qml` (this server's address and a new token) into `/home/root/.config/rmobsidian/`, removes the two icons its older version used there, then restarts the interface through xovi's start. It needs this server's rmfakecloud-rs patch, whose **Archive to server** it leaves to it: without it the action asks for **Install patches** first |
-| **rmPaprika app** (Paprika, **The app on the reMarkable**) | Writes [rmPaprika](https://github.com/MaymiPR/rmPaprika)'s sidebar entry when its release has one, its app from its pinned release into `/home/root/xovi/exthome/appload/rmpaprika/` where AppLoad is installed, and its `config.qml` with a new token into `/home/root/.config/rmpaprika/`, then restarts the interface through xovi's start. From software 3.29.1 on, where the sidebar entry opens the app, the AppLoad copy is not written, and one already there is moved into `/home/root/.homecloud/backup/appload-rmpaprika/` (dispatcher 58), so the tablet shows the app once |
+| **rmPaprika app** (Paprika, **The app on the reMarkable**) | Writes [rmPaprika](https://github.com/MaymiPR/rmPaprika)'s sidebar entry when its release has one, its app from its pinned release into `/home/root/xovi/exthome/appload/rmpaprika/` where AppLoad is installed, and its `config.qml` with a new token into `/home/root/.config/rmpaprika/`, then restarts the interface through xovi's start. From software 3.29.1 on, where the sidebar entry opens the app, the AppLoad copy is not written, and one already there is moved into `/home/root/.homecloud/backup/appload-rmpaprika/`, so the tablet shows the app once |
 
 Their files are downloaded when they are installed, from the owner's own repositories at the pins in
 [`src/link/clients.rs`](../../src/link/clients.rs), and checked against their sha256; the dispatcher keeps each one
@@ -347,14 +352,14 @@ a tablet. Then, on software they were not tested on, the button says **Install a
 once, saying that the entry may not appear or the interface may not start, and that the files before are then put
 back.
 
-**Install anyway** runs as a trial (dispatcher 24). `trial begin` opens it in `/home/root/.homecloud/trial/`; while it
+**Install anyway** runs as a trial. `trial begin` opens it in `/home/root/.homecloud/trial/`; while it
 is open, each patch or client file the action replaces is first copied there, and a file that was not there is
 noted. `trial restart` then starts the interface through xovi's start under the guard, and checks that it runs with
 the mods and is not restarted for 15 seconds. When it does not, the kept files go back, the new ones are removed,
 the interface starts again under the guard, and the row says **Did not work on *version*: put back**. Either way the
 trial folder is removed and the guard lifts its masks. A patch can also make the interface power the tablet off,
 which ends the trial with it: the trial notes the boot it was opened in, and the first action in a later boot that
-takes the lock puts its files back before it runs (dispatcher 41; a read does not). A trial left open in the same boot is put back when the next one
+takes the lock puts its files back before it runs (a read does not). A trial left open in the same boot is put back when the next one
 begins. **Pair anyway** checks the interface the proxy's installer
 started with `trial verify` in the same way. The server remembers the result per piece with the software it was
 tried on, and the row says **Worked on this tablet on *version*** or **Did not work on *version*: put back**. The
@@ -418,7 +423,7 @@ service that keeps the tablet from going to sleep while its switch is on or an a
 does. The package manager offers it and never installs it by default. Its commands, its status line and its files are
 the ones of its [interface](https://github.com/MaymiPR/rmKeepAwake/blob/main/docs/INTERFACE.md).
 
-- **Install** (`install-keepawake`, from dispatcher 77) downloads the pinned release's program for aarch64 from
+- **Install** (`install-keepawake`) downloads the pinned release's program for aarch64 from
   github.com, checks it against the sha256 this server pins, sends it to the tablet, which checks the sum again
   (`keepawake-file`), and runs the program's own `install` (`keepawake-setup install`). That writes its folder
   `/home/root/rmkeepawake`, the switch in the tablet's own settings (loaded at the interface's next start), its
@@ -443,8 +448,7 @@ never a flag the server keeps:
 
 `PUT` with `{"on": true}` or `{"on": false}` runs `keepawake on` or `off`, which writes only its switch file, and
 answers the line the program says once its service took the change. Both run beside whatever holds the tablet. A
-tablet without the mod answers `installed: false` to the `GET`, and its `PUT` is refused; a dispatcher before 77 is
-told to update.
+tablet without the mod answers `installed: false` to the `GET`, and its `PUT` is refused.
 
 ## Tailscale
 
@@ -454,7 +458,7 @@ state Vellum's Tailscale package uses, `/home/root/.local/var/lib/tailscale`, so
 signed in. Nothing of it lives in Vellum's folder, so removing Vellum takes none of it. It starts at each boot by
 itself, from a unit file of its own, whether or not xovi starts.
 
-- **Install** (`install-tailscale`, from dispatcher 79) downloads the archive for the tablet's board (aarch64 for the
+- **Install** (`install-tailscale`) downloads the archive for the tablet's board (aarch64 for the
   Paper Pro family, armv7 for reMarkable 1 and 2) from pkgs.tailscale.com, checks it against the sha256 Tailscale
   publishes beside it, which this server pins, and sends it (`tailscale-file`). The dispatcher pins the same two
   sums and takes only its own board's. It keeps `tailscaled` and `tailscale` only once each answers `--version` on the
@@ -520,32 +524,32 @@ in one plain sentence (`reason`), with what it is made of:
 - `busy`: a backup, a restore, a software install or another action that holds the tablet now, from the server's
   own state. A read of the tablet is not counted: it ends within seconds.
 - `reachable`: one quiet read over the link, kept for 20 seconds, beside whatever holds the tablet and within 30
-  seconds. It runs `status` and, from dispatcher 75, `facts`: one line with the tablet's own battery and whether it
+  seconds. It runs `status` and `facts`: one line with the tablet's own battery and whether it
   charges, its clock, the room under `/home/root` and the interface's starts in the last 10 minutes of this boot. It
   reads only, takes no lock and writes nothing.
 - `restarts`: those starts and when fewer than 2 are left (`nextOkAt`). A restart begins the count again, as systemd's
   own limit does, so right after a restart the boot's own start counts as one. `count` is null where the tablet does
   not say it.
-- `battery`: `{percent, charging}` from `facts`, null from an older dispatcher.
+- `battery`: `{percent, charging}` from `facts`, null where the tablet does not say it.
 - `lastSeen`: the tablet's last contact with the cloud. A tablet that is not reached and has no notification socket
   open is said to be asleep or off the network.
 
 ## Settings
 
-**Settings** (in **Tools**, dispatcher 25) shows the tablet's own settings, `xochitl.conf`, and changes one at a
+**Settings** (in **Tools**) shows the tablet's own settings, `xochitl.conf`, and changes one at a
 time:
 
 - `conf-read` lists each setting whose section and name are plain words. A setting whose name says it holds a secret
   (a token, a password, a passphrase, a key or an e-mail address) is listed without its value, and the link never
-  changes it. From dispatcher 34 the same holds for every key of `[wifinetworks]` and every value Qt stores typed
+  changes it. The same holds for every key of `[wifinetworks]` and every value Qt stores typed
   (`@Variant(...)`, `@ByteArray(...)`), where a Wi-Fi passphrase can be; a new value cannot start with `@`.
 - `conf-set SECTION KEY` sets one setting that is there already to the one line it is given (at most 300 plain
   characters). `conf-restore NAME` puts the whole file back from a copy.
 - Each keeps a copy of the file first in `/home/root/.homecloud/backup/` (the five newest stay), stops the
   interface under the guard, makes the change in what the interface wrote on its way out, checks that nothing else
   changed, and starts it again. They do not run while the interface fails by itself, nor on software they were not
-  tested on. When the interface does not run steadily with the change (dispatcher 36), the file comes back as it
-  was and the interface starts again. Steadily means active and not restarted for 15 seconds; from dispatcher 41
+  tested on. When the interface does not run steadily with the change, the file comes back as it
+  was and the interface starts again. Steadily means active and not restarted for 15 seconds;
   the mods are left out of it, so a mod that does not load does not undo a setting.
 - **Earlier settings** is a row that opens to the copies kept, newest first, each with its time and its own **Put
   back**, which asks first.
@@ -554,7 +558,7 @@ time:
 
 ## Backups
 
-**Backups** (its own tab, dispatcher 26) keeps a tablet's documents and settings on this server:
+**Backups** (its own tab) keeps a tablet's documents and settings on this server:
 
 - **Back up now** runs `backup-size`, then `backup`, which flushes what the interface wrote and sends
   `.local/share/remarkable/xochitl` and `.config/remarkable/xochitl.conf` as one tar. The interface keeps running.
@@ -563,7 +567,7 @@ time:
   64 MiB, nor 64 GB; a tablet that says neither gets no backup. It starts only with room on the server's disk for
   what the tablet said and `RM_DISK_FLOOR_MB` left free, and stops once the disk is down to that floor. It is kept
   only once it reads back whole, a check that writes no second copy. A restore starts only with room for the stream
-  it sends and the floor. From dispatcher 40 the tablet sends its settings without their `[wifinetworks]` section, as
+  it sends and the floor. The tablet sends its settings without their `[wifinetworks]` section, as
   `.homecloud/send/xochitl.conf`, so the Wi-Fi passwords stay on the tablet. The rest of `[General]` comes with it,
   so a backup holds the tablet's cloud token (`devicetoken` and `usertoken`) and its developer password
   (`DeveloperPassword`, the root password for SSH). Keep a backup private, as that password: the server keeps it in
@@ -589,7 +593,7 @@ time:
   its request ends, a closed page or a reset stream included, and the server removes at start the work files a stop
   left: `.transfer-*` in a tablet's folder, and `.part`, `.check` and `.restore` beside its backups.
 - **Restore** asks first, saying that documents changed since the backup go back to that day. It runs
-  `restore SIZE SHA256` (dispatcher 31) with a tar the server makes from the backup: only its folders and files
+  `restore SIZE SHA256` with a tar the server makes from the backup: only its folders and files
   under the documents folder, and its settings as a copy for **Settings**
   (`.homecloud/backup/xochitl.conf.<time>Z.0`), never over the tablet's own. A backup with an entry of any other
   kind (a link, a long name) is refused whole.
@@ -600,15 +604,14 @@ time:
     entries of its uuid (`uuid.metadata`, `uuid.content`, `uuid/` and the rest). All of the ones it has now move
     aside into `.homecloud/replaced/<time>.<run>/` first, then all of the backup's move in. When a move aside fails,
     what moved goes back and that document stays as it was. A document made since stays.
-  - A journal, `.homecloud/swap.journal`, notes each step before it is taken (dispatcher 37). From dispatcher 42 a
+  - A journal, `.homecloud/swap.journal`, notes each step before it is taken. A
     swap cut off is finished before the interface starts again: a run that is killed finishes it on its way out,
     and after a battery gone flat the first action that takes the lock finishes it before it runs. `replaced-list`
     says `swap pending` meanwhile, and **Backups** says **Restore did not finish** with **Finish restore**, which runs
     `swap-finish`.
   - It starts the interface again.
 
-  It does not run while the interface fails by itself, nor on software the link was not tested on, nor through an
-  older dispatcher.
+  It does not run while the interface fails by itself, nor on software the link was not tested on.
 
   Each restore keeps what it replaced in a folder of its own for 30 days. **Backups** lists these folders under
   **Before restore** (`replaced-list`), beside its own backups under **Tablet backup**, and **Undo restore** swaps
@@ -626,7 +629,7 @@ A backup or a restore runs on its own, holding the tablet until it ends, and the
 
 ## Over Tailscale
 
-**Over Tailscale** (in **Manage**, dispatcher 29) runs `tailnet-ssh on`. Where Tailscale runs on the tablet, it
+**Over Tailscale** (in **Manage**) runs `tailnet-ssh on`. Where Tailscale runs on the tablet, it
 writes a hook into xovi's start (`/home/root/xovi/scripts/post-start/homecloud-ssh.sh`) and runs it. The hook starts
 a dropbear of the link's own as the unit `homecloud-ssh`, which is gone at the next boot until xovi's start runs
 it again: on the tablet's tailnet address alone, port 2222, with keys only (`-s`, no password logins), only in
@@ -635,14 +638,14 @@ developer mode, and with the tablet's own host key. So the server's key and its 
 
 The server reaches the tablet there with its key and the pinned host key before it keeps the address, and from then
 on tries it whenever the tablet's own address does not answer. A Tailscale address is taken on port 2222 only.
-Until Tailscale is up, as on a slot whose Vellum packages wait for Re-enable, the unit waits for it without failing
-(dispatcher 74). `tailnet-ssh off` removes the hook and stops the unit, and the server forgets the address.
+Until Tailscale is up, as on a slot whose Vellum packages wait for Re-enable, the unit waits for it without failing.
+`tailnet-ssh off` removes the hook and stops the unit, and the server forgets the address.
 
 Over Tailscale has not yet run on a real tablet, only on a stand-in.
 
 ## Slots
 
-On a Paper Pro on 3.22 or later, the **reMarkable OS** tab (dispatcher 28) reads the tablet's two system slots and
+On a Paper Pro on 3.22 or later, the **reMarkable OS** tab reads the tablet's two system slots and
 changes them only on the owner's own confirmed press. They are two cards, **Partition A** (the lower slot) and
 **Partition B**, each with **Running** or **Standby**, its **Version** and its **Compatibility**: **Not tested**, how
 many of the installed mods work on it, or **Compatible**. A press on the **Standby** card checks that partition and
@@ -654,7 +657,7 @@ the tablet can not take one now (away, another action holds it, a low battery), 
 kept to run later.
 
 - `os-state` reads the software, the running slot, the slot the next restart boots, whether an installed update
-  waits (`swu_status`), an install's state, and the tablet's battery and whether it charges (dispatcher 74), which
+  waits (`swu_status`), an install's state, and the tablet's battery and whether it charges, which
   the reMarkable OS tab shows next to Install.
 - `os-check N` checks the slot that is not running: `e2fsck -fn` and a read-only mount (`ro,noload`, so no journal
   is replayed) under `/run` that reads the version it holds. A slot that is mounted, or that `fuser` finds held,
@@ -662,7 +665,7 @@ kept to run later.
 - `os-switch N` sets the slot the next restart boots. It refuses while an install writes or an installed update
   waits. It switches only on the reMarkable Paper Pro Move (`chiappa` in `/etc/hwrevision`), whose boot partitions
   were read; on another model the page says it is not supported. To the other slot it switches only when all of
-  these hold (dispatcher 38):
+  these hold:
   - the slot passes that check and holds 3.22 or later;
   - its boot partition starts with an i.MX 9 container header (version 0, tag 0x87), read with `dd` and BusyBox's
     `hexdump`;
@@ -677,7 +680,7 @@ kept to run later.
   the tablet's model, 3.22 or later) on the input. It checks first: no update waits, the other slot is free, the
   tablet's own battery (the supply of type `Battery`, not the pen's) is at 50% or more, or at 20% or more while a
   charger is online, and its level is read, the updater's arguments (`/usr/lib/swupdate/conf.d/09-swupdate-args`) name the key that
-  checks an image's signature with `-k` (dispatcher 64), and there is room in `/home`. Once the image is whole it runs the tablet's own updater,
+  checks an image's signature with `-k`, and there is room in `/home`. Once the image is whole it runs the tablet's own updater,
   which checks reMarkable's signature, as a unit of its own (`homecloud-swupdate`), so a dropped link does not stop
   it, and there is no cancel. Once installed, the image boots at the next restart, whatever causes it, and that
   cannot be undone from the page. `os-done` reads how it went once it ends, and removes the image.
@@ -701,7 +704,7 @@ kept to run later.
   dialog, whose button is **Install the older version**; the page sends the version, the model and the host back,
   and the server checks them word for word.
 - An install switches nothing and restarts nothing. Once it has ended, **Reboot into** the new version offers
-  **Reboot**, a confirmed press of its own: `os-reboot N VERSION/SHA256` (dispatcher 72) restarts the tablet with
+  **Reboot**, a confirmed press of its own: `os-reboot N VERSION/SHA256` restarts the tablet with
   `systemctl reboot` only into a slot `os-switch` would boot. The slot must be the one that is not running, and a
   new slot must wait (`swu_status` is 1, or the next boot is not the running slot). Its last install must not have
   failed, and its filesystem must pass the check. It must hold 3.22 or later, and still hold the version and boot
@@ -743,32 +746,32 @@ kept to run later.
   versions: an older interface may not open what a newer one wrote. **Boot slot next** names it too when the other
   slot holds an older version. The install's confirmation says that after the restart the tablet is linked again
   and the cloud proxy, the mods and triple-tap are re-applied, as they live in the system partition it replaces.
-- `os-install` takes the image's size and no more (dispatcher 39), and a run cut off before the updater has the
+- `os-install` takes the image's size and no more, and a run cut off before the updater has the
   image removes it.
 
 These are built and tested against a stand-in tablet only, and have not yet run on a real one.
 
 ## Files
 
-**Files** (in **Tools**, dispatcher 27) browses the tablet. The path goes on the first line of the input (two for a
+**Files** (in **Tools**) browses the tablet. The path goes on the first line of the input (two for a
 rename), absolute, in plain characters, without `.` or `..` parts:
 
-- `files-list` and `files-get` list any folder and send a file (at most 512 MB) as it is. From dispatcher 30 a file
+- `files-list` and `files-get` list any folder and send a file (at most 512 MB) as it is. A file
   is judged by where it really is: keys (`*.key`, `*_key`, `id_*`, `/etc/dropbear`, `/etc/ssh`), the link's own
   files (`.ssh`, `.homecloud`), passwords (`/etc/shadow`), Wi-Fi settings and Tailscale's state are kept back and
-  never sent, and from dispatcher 34 also `*.pem`, `/proc/kcore`, a process's `pagemap` and `/sys/firmware`. From
-  dispatcher 41 a process's open and mapped files (`/proc/*/fd/*`, `fdinfo` and `map_files`, its threads' too) are
+  never sent, and also `*.pem`, `/proc/kcore`, a process's `pagemap` and `/sys/firmware`. A
+  process's open and mapped files (`/proc/*/fd/*`, `fdinfo` and `map_files`, its threads' too) are
   kept back by the path asked for, as what they lead to may be gone and leave nothing to judge.
-  From dispatcher 40 `xochitl.conf` is kept back too, as it holds the Wi-Fi passwords; Settings shows and changes
+  `xochitl.conf` is kept back too, as it holds the Wi-Fi passwords; Settings shows and changes
   it. The clients' `config.qml`, which hold a cloud token, are sent only with `confirmed` on the next line of the
   input, after a confirmation that names the risk. The listing marks each such
-  file, and the server sends no file through an older dispatcher. Every list and download is in the audit log, with
+  file. Every list and download is in the audit log, with
   its path.
 - `files-put`, `files-mkdir`, `files-rename` and `files-delete` change only what is under `/home/root`, checked on
   the real folder it is in, so a link does not lead out of it. The link's own files (`.ssh`, `.homecloud`), the
   folders the documents live in, and `.config/remarkable` with its `xochitl.conf` (changed through Settings) are out
   of reach. A delete takes a file, a link or an empty folder, and asks first.
-- `files-put SIZE [replace]` (dispatcher 36) takes the file's size: it needs room for it and 16 MiB to spare, and
+- `files-put SIZE [replace]` takes the file's size: it needs room for it and 16 MiB to spare, and
   the file must arrive at exactly that size. It is written beside its name and renamed over it. A file of that name
   is replaced only with `replace`, after the page asks. A part an upload cut off leaves behind goes with the next
   upload to that folder.
@@ -787,11 +790,11 @@ of the web ui:
   in Vellum's `repositories` file, in order, each key in its keys folder by the sha256 of the key's body alone (the
   bytes of a private key never leave the tablet), the state of the last action's snapshot, and the starts line below.
 - `vellum-add NAME [VERSION]`, `vellum-del NAMES` and `vellum-upgrade NAME [VERSION]` (or `all`) run `vellum update`
-  first where it applies, then the one Vellum command. From dispatcher 66 `vellum-del` takes up to 16 names joined
+  first where it applies, then the one Vellum command. `vellum-del` takes up to 16 names joined
   by commas (`vellum-del a,b,c`) as one action: one snapshot, one `vellum del a b c`, and one take back for all of
   them; its last line names them joined the same way. Their words are checked before the lock. They run one at a
   time, not while the interface fails by itself, and write only what the package's own recipe writes.
-- From dispatcher 63 the whole action runs in its own transient unit,
+- The whole action runs in its own transient unit,
   [`systemd-run --unit=homecloud-vellum --collect --wait`](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html):
   the dispatcher itself, started again by systemd with `--vellum-unit` in place of the key's tag. The unit takes the
   tablet's lock over from the run that started it, and holds the lock and the guard to its end, so every other action
@@ -803,9 +806,8 @@ of the web ui:
   A run ended there counts as failed. The output of every run goes to
   `/home/root/.homecloud/vellum/homecloud-vellum.log`; `vellum-log` gives its last 200 lines, whether the action still
   runs and its exit code. The log, the exit code and what is kept for a take back live in that folder of the link's
-  own from dispatcher 78, because Vellum's own uninstall deletes `/home/root/.vellum` whole; a dispatcher before 78
-  kept them in `/home/root/.vellum/state`, and the first Vellum action of 78 moves them.
-- `vellum-install SHA256` (from dispatcher 78) puts Vellum on a tablet that has no `/home/root/.vellum`. The server
+  own, because Vellum's own uninstall deletes `/home/root/.vellum` whole.
+- `vellum-install SHA256` puts Vellum on a tablet that has no `/home/root/.vellum`. The server
   downloads vellum-cli's installer,
   [`bootstrap.sh`](https://github.com/vellum-dev/vellum-cli#installation) of release v0.3.3, by that release's own
   address, checks it against the sha256 its README gives, and sends it; the dispatcher takes only that pinned
@@ -825,7 +827,7 @@ of the web ui:
   next Vellum action tries it again first and runs nothing else while it fails.
 - An interface that ran without the mods before the action (a stock interface, or the first install of xovi's
   extensions) and was not started again is judged alone: it only has to keep running, as what Vellum added loads at
-  its next start (dispatcher 73).
+  its next start.
 - The unit does not reset the interface's start counter while it runs. It counts the starts of the last 10 minutes
   as the larger of two counts: those it notes in `/run/homecloud-link.starts` (its own, systemd's restarts while
   Vellum runs, a recipe's hook's, and the one start the link's other actions make after they reset the counter), and
@@ -835,7 +837,7 @@ of the web ui:
   start that would be the 4th, so one stays for a crash restart: the interface then stays stopped (`ui=held`) and
   the answer says to start it from the tablet's page later. When the action is over and the interface runs, the unit resets the
   counter once, under the guard, so a later crash finds it as the link's other actions leave it.
-- From dispatcher 66 a refusal by that count, and `vellum-state`, also say on stdout
+- A refusal by that count, and `vellum-state`, also say on stdout
   `homecloud-link starts count=N clear-in=SECONDS`: the seconds until fewer than 2 starts are in the last 10
   minutes, when the second newest start leaves them, by the notes and by the journal (read with
   [`-o short-unix`](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html)), the later of the two.
@@ -914,7 +916,7 @@ The password is never written or logged. The log has one audit line for each act
 and how it ended, without addresses, keys or passwords.
 
 The dispatcher is the forced command of the server's key, so it reads the command as words and runs none of them.
-From dispatcher 46 it refuses, before it takes its lock or runs anything, a word that is not plain (letters, digits
+It refuses, before it takes its lock or runs anything, a word that is not plain (letters, digits
 and `._/:+-`, not starting with `-`, at most 256 bytes), an action it does not have, and a count of words its
 action does not take. A test runs every action with hostile words and checks that nothing ran and nothing changed.
 

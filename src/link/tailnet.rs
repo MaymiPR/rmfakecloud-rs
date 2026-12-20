@@ -2,13 +2,11 @@
 //! link starts a dropbear of its own there: on the tailnet address alone, port 2222, keys only. The server keeps that
 //! address and uses it when the tablet's own address does not answer; the host key is the same, and checked.
 
-use super::{status, LinkError, Links};
+use super::{status, FLOOR_DISPATCHER, LinkError, Links};
 use serde_json::{json, Value};
 
 /// The link's own SSH port on a tablet's tailnet address.
 pub const TAILNET_PORT: u16 = 2222;
-/// The dispatcher that starts it.
-pub const TAILNET_DISPATCHER: u32 = 29;
 
 /// Whether Tailscale SSH itself is on, as `tailnet-ssh` says from dispatcher 59: yes, no, or unknown.
 fn tssh_of(stdout: &str) -> &'static str {
@@ -141,7 +139,7 @@ impl Links {
         let mut conn = Self::reach(&info).await?;
         conn.key(&key).await?;
         let (_, dispatcher, _) = status(&mut conn).await?;
-        if dispatcher < TAILNET_DISPATCHER {
+        if dispatcher < FLOOR_DISPATCHER {
             conn.close().await;
             return Err(LinkError::Outdated);
         }

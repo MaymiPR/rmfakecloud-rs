@@ -141,7 +141,7 @@ impl Status {
 impl super::Links {
     /// rmKeepAwake's state on the tablet, or its switch turned on or off first (`Some`): its own status line, read
     /// beside whatever holds the tablet, since on and off write only its switch file. A tablet without the mod answers
-    /// not installed; one whose dispatcher is older than [`super::KEEPAWAKE_DISPATCHER`] is outdated.
+    /// not installed; one whose dispatcher is older than [`super::FLOOR_DISPATCHER`] is outdated.
     pub async fn keep_awake(&self, device: &str, on: Option<bool>) -> Result<Status, super::LinkError> {
         use super::LinkError;
         let verb = match on {
@@ -157,7 +157,7 @@ impl super::Links {
             let mut conn = Self::reach(&info).await?;
             conn.key(&key).await?;
             let (_, dispatcher, _) = super::status(&mut conn).await?;
-            if dispatcher < super::KEEPAWAKE_DISPATCHER {
+            if dispatcher < super::FLOOR_DISPATCHER {
                 conn.close().await;
                 return Err(LinkError::Outdated);
             }

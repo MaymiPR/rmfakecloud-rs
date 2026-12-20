@@ -37,7 +37,8 @@ A change to what the server does comes with a test. A change to the web ui comes
    `CURRENT_DISPATCHER` in [`src/link/mod.rs`](src/link/mod.rs), and pins the new number with the script's sha256
    (`git hash-object` is not it: `sha256sum tablet/link.sh` on the LF file) in `DISPATCHER_PIN` in
    [`src/link/tests.rs`](src/link/tests.rs). A branch that merges `main` after another took that number takes the
-   next one.
+   next one. What a new dispatcher adds is gated by its own number until a release sets `FLOOR_DISPATCHER` to its
+   number and drops the gates below it: a tablet below the floor runs no action and is asked to Link again.
    A change to a patch in `tablet/` (`*.qmd`) writes its new sha256 and the files it changes in
    [`tablet/firmware.txt`](tablet/firmware.txt), and a new reMarkable software version follows
    [docs/remarkable/firmware-update.md](docs/remarkable/firmware-update.md).
