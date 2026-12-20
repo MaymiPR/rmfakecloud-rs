@@ -15,6 +15,13 @@ pub const STATUS_FILE: &str = "reMarkable/rmObsidian status.json";
 /// When the settings file was there under two spellings as two files (a vault whose names keep their case) and they
 /// differed, the one that lost (the older) is kept here once.
 pub const SETTINGS_KEPT: &str = "reMarkable/rmObsidian settings.json.bak";
+/// The plugin's requests, one file each, `<id>.json`: the plugin writes them, the server alone deletes them once
+/// done. The settings file's `requests` list, the older way, is still read.
+pub const REQUESTS_DIR: &str = "reMarkable/rmObsidian requests";
+/// How long a done request's id stays in the status file's `done`; a request file older than this is not run.
+pub const DONE_DAYS: f64 = 30.0;
+/// The most done ids kept, the newest: the account's own devices could otherwise grow the list without end.
+pub const MOST_DONE: usize = 2000;
 pub const TOP_LEVEL: &str = "(top level)";
 pub const TRASH_DAYS: f64 = 30.0;
 
@@ -36,6 +43,31 @@ pub struct Request {
     pub target: Option<String>,
     pub kind: Option<String>,
     pub to: Option<String>,
+    /// When the plugin asked, in seconds; only a request file has it.
+    pub at: Option<f64>,
+}
+
+/// The requests that are a switch: of several waiting, the newest by `at` stands and the others are done unrun.
+pub const SWITCHES: [&str; 2] = ["importFiles", "keepHandwriting"];
+
+/// The request in the file `name` (in [`REQUESTS_DIR`]) holding `text`; why not, in words that never quote the file.
+/// Taken only when the name is `<id>.json`, the id is 1 to 32 of `a-z0-9`, and the `id` inside is the same.
+pub fn request_file(name: &str, text: &str) -> Result<Request, String> {
+    let id = name.strip_suffix(".json").filter(|id| (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+    let Some(id) = id else { return Err("its name is not <id>.json with an id of a-z and 0-9".into()) };
+    let Ok(v) = serde_json::from_str::<Value>(text) else { return Err("it is not JSON".into()) };
+    if v.get("id").and_then(|x| x.as_str()) != Some(id) {
+        return Err("the id inside is not its name".into());
+    }
+    let Some(typ) = v.get("type").and_then(|x| x.as_str()) else { return Err("it has no type".into()) };
+    let txt = |k: &str| v.get(k).and_then(|x| x.as_str()).map(String::from);
+    // the plugin's clock: milliseconds since 1970, or an RFC 3339 time
+    let at = match v.get("at") {
+        Some(Value::Number(n)) => n.as_f64().map(|t| if t > 1e11 { t / 1000.0 } else { t }),
+        Some(Value::String(s)) => chrono::DateTime::parse_from_rfc3339(s).ok().map(|t| t.timestamp_millis() as f64 / 1000.0),
+        _ => None,
+    };
+    Ok(Request { id: id.to_string(), typ: typ.to_string(), target: txt("target"), kind: txt("kind"), to: txt("to"), at })
 }
 
 /// The plugin's settings, with rmObsidian's defaults for whatever a file leaves out.
@@ -113,14 +145,15 @@ impl Settings {
             let txt = |r: &Value, k: &str| r.get(k).and_then(|v| v.as_str()).map(String::from);
             s.requests = rs
                 .iter()
-                .filter_map(|r| Some(Request { id: txt(r, "id")?, typ: txt(r, "type")?, target: txt(r, "target"), kind: txt(r, "kind"), to: txt(r, "to") }))
+                .filter_map(|r| Some(Request { id: txt(r, "id")?, typ: txt(r, "type")?, target: txt(r, "target"), kind: txt(r, "kind"), to: txt(r, "to"), at: None }))
                 .take(50)
                 .collect();
         }
         s
     }
 
-    /// The settings written into `base` (the file as it is), keeping whatever else it holds.
+    /// The settings written into `base` (the file as it is), keeping whatever else it holds. The `requests` list is
+    /// the plugin's: it stays as `base` has it.
     pub fn to_json(&self, base: &Value) -> Value {
         let mut v = if base.is_object() { base.clone() } else { json!({}) };
         if v.get("version").is_none() {
@@ -143,20 +176,6 @@ impl Settings {
         set("deletions", "copyDeleted", self.copy_deleted.clone().into());
         set("deletions", "removal", self.removal.clone().into());
         set("deletions", "agreed", self.agreed.into());
-        let reqs: Vec<Value> = self
-            .requests
-            .iter()
-            .map(|r| {
-                let mut o = json!({"id": r.id, "type": r.typ});
-                for (k, val) in [("target", &r.target), ("kind", &r.kind), ("to", &r.to)] {
-                    if let Some(x) = val {
-                        o[k] = x.clone().into();
-                    }
-                }
-                o
-            })
-            .collect();
-        v["requests"] = reqs.into();
         v
     }
 
@@ -261,6 +280,10 @@ pub struct State {
     pub trash: Vec<TrashItem>,
     pub conflicts: Vec<Conflict>,
     pub done: Vec<String>,
+    /// when each id in `done` was done, in seconds: an id goes after [`DONE_DAYS`]. Ids done before this was kept
+    /// are given the time the state is first read with it.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub done_at: BTreeMap<String, f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<Waiting>,
     /// removals allowed from the web ui or the plugin (rmObsidian kept these in memory)
@@ -292,6 +315,34 @@ pub struct State {
     /// without it (by an older plugin, on another device) changes nothing
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_handwriting: bool,
+}
+
+impl State {
+    /// Notes `id` as done at `t`.
+    pub fn mark_done(&mut self, id: &str, t: f64) {
+        if !self.done.iter().any(|d| d == id) {
+            self.done.push(id.to_string());
+        }
+        self.done_at.insert(id.to_string(), t);
+    }
+
+    /// Gives each done id with no time the time `t` (the ids of a state from before the times were kept), then
+    /// drops the ids done more than [`DONE_DAYS`] before `t`. Doing it again changes nothing more.
+    pub fn age_done(&mut self, t: f64) {
+        for id in &self.done {
+            self.done_at.entry(id.clone()).or_insert(t);
+        }
+        let old: BTreeSet<String> = self.done_at.iter().filter(|(_, at)| t - **at > DONE_DAYS * 86400.0).map(|(id, _)| id.clone()).collect();
+        self.done.retain(|id| !old.contains(id));
+        if self.done.len() > MOST_DONE {
+            let mut by_time: Vec<(f64, String)> = self.done.iter().map(|id| (self.done_at.get(id).copied().unwrap_or(t), id.clone())).collect();
+            by_time.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let newest: BTreeSet<String> = by_time.into_iter().take(MOST_DONE).map(|(_, id)| id).collect();
+            self.done.retain(|id| newest.contains(id));
+        }
+        let kept: BTreeSet<&String> = self.done.iter().collect();
+        self.done_at.retain(|id, _| kept.contains(id));
+    }
 }
 
 /// A document that is not a sent note, switched between its PDF and its notebook. The form not on the reMarkable
@@ -330,7 +381,65 @@ mod tests {
         let base = json!({"display": {"remarkableNumbers": true}});
         let out = s.to_json(&base);
         assert_eq!(out["display"]["remarkableNumbers"], true);
-        assert_eq!(Settings::from_json(&out), s);
+        // the requests list is the plugin's: the server never writes it
+        assert!(out.get("requests").is_none());
+        assert_eq!(Settings::from_json(&out), Settings { requests: Vec::new(), ..s.clone() });
+        let kept = s.to_json(&json!({"requests": [{"id": "1", "type": "allow", "target": "w"}]}));
+        assert_eq!(Settings::from_json(&kept), s);
+    }
+
+    /// A request file is taken only by its own name, with the id inside the same; its `at` is read in milliseconds
+    /// or as a time.
+    #[test]
+    fn a_request_file_is_taken_by_its_name_only() {
+        let r = request_file("k3x9a0.json", r#"{"id": "k3x9a0", "type": "importFiles", "target": "on", "at": 1766000000000}"#).unwrap();
+        assert_eq!((r.id.as_str(), r.typ.as_str(), r.target.as_deref(), r.at), ("k3x9a0", "importFiles", Some("on"), Some(1_766_000_000.0)));
+        let r = request_file("a1.json", r#"{"id": "a1", "type": "sync", "at": "2026-12-20T10:00:00Z"}"#).unwrap();
+        assert_eq!(r.at, Some(1_797_760_800.0));
+        assert_eq!(request_file("b2.json", r#"{"id": "b2", "type": "sync"}"#).unwrap().at, None);
+        for (name, text) in [
+            ("A1.json", r#"{"id": "A1", "type": "sync"}"#),
+            ("a-1.json", r#"{"id": "a-1", "type": "sync"}"#),
+            (&*format!("{}.json", "a".repeat(33)), r#"{"type": "sync"}"#),
+            ("a1.txt", r#"{"id": "a1", "type": "sync"}"#),
+            ("a1.json", r#"{"id": "a2", "type": "sync"}"#),
+            ("a1.json", r#"{"id": "a1"}"#),
+            ("a1.json", "{"),
+        ] {
+            assert!(request_file(name, text).is_err(), "{name} {text}");
+        }
+        // why a file was not taken never quotes it
+        let why = request_file("a1.json", r#"{"id": "token-CHANGE_ME", "type": "sync"}"#).unwrap_err();
+        assert!(!why.contains("CHANGE_ME"), "{why}");
+    }
+
+    /// Done ids from before their times were kept get the first reading's time; an id goes 30 days after it was done,
+    /// and aging again changes nothing more.
+    #[test]
+    fn done_ids_go_after_thirty_days() {
+        let mut st: State = serde_json::from_value(json!({"done": ["old1", "old2"]})).unwrap();
+        let t0 = 1_800_000_000.0;
+        st.age_done(t0);
+        assert_eq!(st.done, ["old1", "old2"]);
+        assert_eq!(st.done_at.get("old1"), Some(&t0));
+        let again = st.clone();
+        st.age_done(t0);
+        assert_eq!(st, again);
+        st.mark_done("new", t0 + 20.0 * 86400.0);
+        st.mark_done("new", t0 + 20.0 * 86400.0);
+        st.age_done(t0 + 31.0 * 86400.0);
+        assert_eq!(st.done, ["new"]);
+        assert_eq!(st.done_at.keys().collect::<Vec<_>>(), ["new"]);
+        let back: State = serde_json::from_value(serde_json::to_value(&st).unwrap()).unwrap();
+        assert_eq!(back, st);
+        // within the window, the list keeps the newest ids only
+        for i in 0..MOST_DONE + 5 {
+            st.mark_done(&format!("r{i}"), t0 + 31.0 * 86400.0 + i as f64);
+        }
+        st.age_done(t0 + 32.0 * 86400.0);
+        assert_eq!(st.done.len(), MOST_DONE);
+        assert!(!st.done.iter().any(|d| d == "r0" || d == "new") && st.done.iter().any(|d| *d == format!("r{}", MOST_DONE + 4)));
+        assert_eq!(st.done_at.len(), MOST_DONE);
     }
 
     #[test]

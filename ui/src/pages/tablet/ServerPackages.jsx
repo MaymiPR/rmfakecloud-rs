@@ -9,7 +9,18 @@ import { modsSetUp, tabletPath } from "../../routes";
 import { Action } from "../../ui/action";
 import { ANYWAY_TEXT, pieceMark, triedText } from "../../ui/PieceRow";
 import { Button, LinkButton, Row, Status } from "../../ui/kit";
-import { CONFIG, rustTool, tabletView } from "./shared";
+import { CONFIG, tabletView } from "./shared";
+import { useReadiness } from "../../ui/readiness";
+import "./serverpackages.css";
+
+// an action of a package that runs on the tablet now, as its row says it: "Installing · 4 min"
+const RUNS = { install: "Installing", remove: "Removing", repair: "Repairing" };
+const runsWord = (running) => {
+  const min = Math.max(0, Math.floor((Date.now() - Date.parse(running.since)) / 60000));
+  const mb = (n) => (n / 1e6).toFixed(1);
+  const sent = running.total ? ` · ${mb(running.sent || 0)} of ${mb(running.total)} MB sent` : "";
+  return `${RUNS[running.action.split("-")[0]] || "Running"} · ${min < 1 ? "under a minute" : `${min} min`}${sent}`;
+};
 
 // a row's tone as the kit's mood
 const MOOD = { good: "ok", warn: "warn", bad: "bad", unknown: "none" };
@@ -26,7 +37,7 @@ const QUEUED = new Set(["restart", "install-tripletap", "install-obsidian", "ins
 
 // One piece this server puts on the tablet (the patches, an extra): its state, and the one action that state needs.
 // `run(replace, anyway)` installs it; `remove` takes it off; `repair` writes its config.qml again.
-export function Piece({ over, icon, title, piece, extra, name, busy, current, config, untested, tried, optional, run, remove, repair, removeDoes, does, calm, device, queueAs, removeAs, client }) {
+export function Piece({ over, icon, title, piece, extra, name, busy, current, config, untested, tried, optional, run, remove, repair, removeDoes, does, calm, device, queueAs, removeAs, client, running }) {
   const cfg = piece?.state === "current" || piece?.state === "changed" ? CONFIG[config?.state] : null;
   const broken = cfg && cfg[0] === "bad";
   const [tone, word] = broken ? cfg : piece?.state === "current" && cfg ? cfg : optional && piece?.state === "none" ? ["unknown", "Not installed"] : over && piece?.state === "changed" ? ["warn", piece.installed || "Another"] : pieceMark(piece);
@@ -39,16 +50,21 @@ export function Piece({ over, icon, title, piece, extra, name, busy, current, co
   // what the server's queue runs for a press, when the tablet can not take it now: the press's own action and args,
   // never Install anyway, which the queue does not run
   const waitOn = (action, args) => (device && QUEUED.has(action) ? { device, action, args } : undefined);
+  // while one of its own actions runs, from any page, the row says so and its buttons are off: nothing is queued behind
+  // the same package
+  const off = busy || !!running;
+  const why = running ? `${runsWord(running).split(" ·")[0]} ${title} now` : undefined;
   return (
-    <Row icon={icon} title={title} sub={[line, triedText(tried), extra].filter(Boolean).join(" ")} meta={<Mark tone={tone}>{word}</Mark>}>
+    <Row className="pkg-row" icon={icon} title={title} sub={[line, triedText(tried), extra].filter(Boolean).join(" ")}
+      meta={running ? <Mark tone="warn">{runsWord(running)}</Mark> : <Mark tone={tone}>{word}</Mark>}>
       {remove && piece && piece.state !== "none" && (
         <Action spec={{ title: `Remove ${title}?`, does: removeDoes || "Takes its files off the tablet.", tablet: calm ? CALM : restarts(name), restart: !calm, danger: true, go: "Remove", steps: [`Removing ${title}`], run: remove, done: `${title} removed`, waitOn: waitOn(removeAs, {}) }}>
-          {(press) => <Button small variant="danger" disabled={busy} onClick={press}>Remove</Button>}
+          {(press) => <Button small variant="danger" disabled={off} title={why} onClick={press}>Remove</Button>}
         </Action>
       )}
       {broken && repair && (
         <Action spec={{ title: `Repair ${title}?`, does: "Writes its settings again with a new token.", tablet: restarts(name), restart: true, go: "Repair", steps: [`Repairing ${title}`], run: repair, done: `${title} repaired`, waitOn: client ? waitOn("repair-config", { client }) : undefined }}>
-          {(press) => <Button small disabled={busy} onClick={press}>Repair</Button>}
+          {(press) => <Button small disabled={off} title={why} onClick={press}>Repair</Button>}
         </Action>
       )}
       {!broken && run && label && (
@@ -59,7 +75,7 @@ export function Piece({ over, icon, title, piece, extra, name, busy, current, co
           run: () => run(replace, anyway), done: `${title} ${verb === "Update" ? "updated" : "installed"}`,
           waitOn: anyway ? undefined : waitOn(queueAs, replace ? { replace: true } : {}),
         }}>
-          {(press) => <Button small disabled={busy} onClick={press}>{label}</Button>}
+          {(press) => <Button small disabled={off} title={why} onClick={press}>{label}</Button>}
         </Action>
       )}
     </Row>
@@ -71,7 +87,7 @@ export function Piece({ over, icon, title, piece, extra, name, busy, current, co
 const act = (device, action, replace, anyway, later) => apiService.runTabletAction(device, action, replace, anyway, later);
 
 // each package's icon: its project's own
-const ICONS = { keepawake: "sleep", tripletap: "tripletap", obsidian: "rmobsidian", paprika: "rmpaprika", converter: "rmfakecloud", tailscale: "link" };
+const ICONS = { keepawake: "rmkeepawake", tripletap: "tripletap", obsidian: "rmobsidian", paprika: "rmpaprika", converter: "rmfakecloud", tailscale: "tailscale" };
 
 // Where the buttons are: Mods once the Mods connection is added on this server and the tablet has xovi or Vellum (its
 // Mods tab shows), else Tools.
@@ -79,6 +95,7 @@ export const buttonsIn = (link, added) => (added && modsSetUp(link) ? "mods" : "
 
 // The rows, with their buttons where `place` ("tools" or "mods") is where they are.
 export default function ServerPackages({ device, link, name, busy, onLinks, place }) {
+  const ready = useReadiness(device);
   const [added, setAdded] = useState(place === "mods");
   useEffect(() => {
     if (place === "mods") return undefined;
@@ -113,12 +130,12 @@ export default function ServerPackages({ device, link, name, busy, onLinks, plac
         // the Rust rmTripletap's own uninstall takes it off; the shell one has none
         const removeAs = p.remove && (!p.rust || piece?.tool) ? p.remove : undefined;
         const extra = [
-          p.rust ? rustTool(piece) : "",
           untried && !link.anyway ? `Not tested on ${link.version}.` : "",
           p.field === "converter" && piece && piece.state !== "none" && sys.webui === "false" ? "Needs the USB web interface on, in its Storage settings." : "",
         ].filter(Boolean).join(" ");
         return (
           <Piece key={p.field} icon={ICONS[p.field]} title={p.name} name={name} busy={busy}
+            running={ready?.busy?.action && [p.action, p.remove, p.repairAs].includes(ready.busy.action) ? ready.busy : undefined}
             piece={piece} extra={extra} optional config={p.client ? configs[p.client] : undefined} does={p.does} removeDoes={p.removeDoes} calm={p.calm}
             untested={untried && link.anyway ? link.version : undefined} tried={link.tries?.[p.field]}
             repair={current && p.client ? repair(p.client) : undefined} device={device} client={p.client} queueAs={p.action} removeAs={removeAs}

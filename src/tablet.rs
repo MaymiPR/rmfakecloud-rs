@@ -118,10 +118,14 @@ fn sidebar_parts(zip: &[u8]) -> anyhow::Result<Parts> {
 }
 
 pub fn routes() -> Router<S> {
-    Router::new().route("/tablet/setup.sh", get(setup_script)).route("/ui/api/tablet/setup.sha256", get(setup_sum))
+    // the file is downloaded as rmfakecloud-rs-setup.sh; /tablet/setup.sh, its address before, still answers the same
+    Router::new()
+        .route("/tablet/rmfakecloud-rs-setup.sh", get(setup_script))
+        .route("/tablet/setup.sh", get(setup_script))
+        .route("/ui/api/tablet/setup.sha256", get(setup_sum))
 }
 
-/// GET /ui/api/tablet/setup.sha256, signed in: the sha256 of the script /tablet/setup.sh serves to this same page, which
+/// GET /ui/api/tablet/setup.sha256, signed in: the sha256 of the script /tablet/rmfakecloud-rs-setup.sh serves to this same page, which
 /// the commands the page copies check on the reMarkable before the script runs there as root, so a script changed on
 /// its way from the server does not run.
 async fn setup_sum(State(app): State<S>, ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>, _web: crate::api::Web, headers: HeaderMap) -> impl IntoResponse {
@@ -131,7 +135,7 @@ async fn setup_sum(State(app): State<S>, ConnectInfo(addr): ConnectInfo<std::net
     ([(header::CACHE_CONTROL, "no-store")], axum::Json(serde_json::json!({"sha256": hex::encode(Sha256::digest(script.as_bytes()))})))
 }
 
-/// GET /tablet/setup.sh: public, as it holds nothing of an account; the pairing code is given to it on the reMarkable.
+/// GET /tablet/rmfakecloud-rs-setup.sh (and /tablet/setup.sh): public, as it holds nothing of an account; the pairing code is given to it on the reMarkable.
 /// The address it offers for the cloud proxy is the one the web ui was opened at, which the computer that downloads it
 /// reaches the server by.
 async fn setup_script(State(app): State<S>, ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>, headers: HeaderMap) -> impl IntoResponse {
@@ -324,7 +328,7 @@ mod tests {
         std::fs::write(at("etc/os-release"), "ID=codex\nIMG_VERSION=\"3.29.1.0\"\n").unwrap();
         // the proxy's installer, which here only notes how it was called
         std::fs::write(at("home/root/rmfakecloud/install.sh"), "#!/bin/sh\necho \"$*\" > \"$(dirname \"$0\")/called\"\n").unwrap();
-        let script = at("homecloud-setup.sh");
+        let script = at("rmfakecloud-rs-setup.sh");
         std::fs::write(&script, setup("https://cloud.example.com", None)).unwrap();
         let unix = |p: &std::path::Path| p.to_string_lossy().replace('\\', "/");
         #[cfg(unix)]
@@ -476,7 +480,7 @@ mod tests {
         let qml = format!("import QtQuick 2.5\nItem {{ property var inlineIcons: ({{ \"logo\": \"data:image/png;base64,{}\" }}) }}\n", "A".repeat(40000));
         let parts: Parts = vec![("rmpaprika-sidebar-3.29.qmd", qmd.to_string()), ("rmpaprika.qml", qml.clone())];
         let run = |sidebar: Option<&Parts>, answers: &str| {
-            let script = at("homecloud-setup.sh");
+            let script = at("rmfakecloud-rs-setup.sh");
             std::fs::write(&script, setup("http://192.0.2.10:3000", sidebar)).unwrap();
             std::fs::write(at("answers"), answers).unwrap();
             // no proxy installed: step 2 asks nothing
@@ -492,7 +496,7 @@ mod tests {
         let said = run(Some(&parts), "n\nn\nn\n");
         assert!(said.contains("rmPaprika's sidebar entry") && !app.exists() && !entry.exists(), "{said}");
         // --yes sets up the cloud only: never the sidebar entry
-        let script = at("homecloud-setup.sh");
+        let script = at("rmfakecloud-rs-setup.sh");
         let out = Command::new("sh").arg(unix(&script)).arg("--yes").env("HOMECLOUD_ROOT", unix(root)).output().unwrap();
         let said = String::from_utf8_lossy(&out.stdout).to_string();
         assert!(out.status.success() && !said.contains("sidebar entry") && !app.exists(), "{said}");
@@ -507,9 +511,14 @@ mod tests {
         let (_, panel) = PATCHES[0];
         let shown: Vec<&str> = panel.split("qsTr(\"").skip(1).map(|s| s.split('"').next().unwrap()).collect();
         assert!(shown.contains(&"rmfakecloud-rs") && shown.contains(&"rmfakecloud-rs: connected") && shown.contains(&"Obsidian: connected"), "{shown:?}");
-        for old in ["Home cloud", "LiveSync", "rmfakecloud:", "refused the token", "rMObsidian"] {
+        // the state words are the pages': a pause is Paused for both, a sync that does not reach is Failed
+        for word in ["Obsidian: paused", "Paprika: paused", "Obsidian: failed", "Paprika: failed", "Paprika: starting"] {
+            assert!(shown.contains(&word), "{word}: {shown:?}");
+        }
+        for old in ["Home cloud", "LiveSync", "rmfakecloud:", "refused the token", "rMObsidian", "cannot reach the vault", "cannot reach Paprika", "fewer requests"] {
             assert!(!shown.iter().any(|s| s.contains(old)), "{old}: {shown:?}");
         }
+        assert!(!panel.contains("rMObsidian"), "the plug-in's name is spelled rmObsidian, in comments too");
     }
 
     #[test]

@@ -86,9 +86,33 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "builds $sha as $IMAGE: $tags (publish: $publish)"
 
+  # The tablet's tools once, on amd64: their pins are an amd64 build machine's bytes (an arm64 machine names the crates
+  # that have a build script after itself, and so builds other bytes). Both image jobs take this build, from this run
+  # only, and the image build checks every file against its pin again.
+  tools:
+    name: Tablet tools (amd64)
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - name: Build each tool at its pin
+        run: docker build --target tablet-tools --output type=local,dest=tablet-tools .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: tablet-tools
+          path: tablet-tools/
+          if-no-files-found: error
+          retention-days: 1
+
   image:
     name: Image (${{ matrix.arch }})
-    needs: plan
+    needs: [plan, tools]
     strategy:
       fail-fast: true
       matrix:
@@ -114,10 +138,16 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.plan.outputs.sha }}
 
+      # this run's own artifact: download-artifact reads no other run unless it is given one
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: tablet-tools
+          path: tablet-tools
+
       - name: Build the image
         run: |
           set -o pipefail
-          docker build --pull --build-arg "REVISION=${SHA:0:7}" --build-arg "CHANNEL=$CHANNEL" --build-arg "BUILT=$BUILT" \
+          docker build --pull --build-context tablet-tools=tablet-tools --build-arg "REVISION=${SHA:0:7}" --build-arg "CHANNEL=$CHANNEL" --build-arg "BUILT=$BUILT" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=$SHA" \
             --label "org.opencontainers.image.version=$VERSION" \

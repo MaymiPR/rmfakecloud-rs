@@ -27,7 +27,7 @@ export function Updates() {
       </Row>
       {u.available && (
         <BlockRow name="Install it" desc="On the host, in the folder of the compose file.">
-          <Commands text={u.commands.join("\n")} label="Commands to update" where="" />
+          <Commands text={u.commands.join("\n")} label="Update steps" where="" />
         </BlockRow>
       )}
       <Toggle label="Check automatically" help="About once a day. Sends nothing about this server." checked={u.auto}

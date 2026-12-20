@@ -102,8 +102,10 @@ export function updatesOf(link) {
 }
 
 // A piece the owner's Rust tool does on the tablet: shown at its own version, never replaced with the original from
-// here. Its Update runs the tool's own repair after an OS update took its system files, or installs the pinned build.
-export const rustTool = (piece) => !piece?.tool ? "" : `By ${piece.tool}.`;
+// here. Its Update runs the tool's own repair after an OS update took its system files (the row says so), or installs
+// the pinned build.
+// A Rust tool's line: which tool it is, where the row does not name it.
+export const rustTool = (piece, named = true) => named && piece?.tool ? `By ${piece.tool}.` : "";
 
 export const asSummary = (rows) => rows.map((r) => [r.tone, r.word, r.name, r.brief]);
 

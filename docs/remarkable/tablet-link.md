@@ -423,8 +423,13 @@ once they are set up again, or when the tablet runs from the slot it came from.
 
 ## Convert
 
-**Convert** (on **Tools**, **Server packages**) installs [rm-convert](../usage/convert.md), the converter that runs on the tablet
-itself, from this server's image: its program into `/home/root/rm-convert/rm-convert`, xovi's start hook into
+**Convert** (on **Tools**, **Server packages**) installs [rmConverter](../usage/convert.md), the converter that runs on the
+tablet itself, from this server's image. The image builds [rmConverter](https://github.com/MaymiPR/rmConverter) at the
+commit [`tablet/rmconverter.pin`](../../tablet/rmconverter.pin) names, and its build fails unless each file has the
+sha256 the pin gives; the server checks each file against the pin again before it sends it, and downloads nothing.
+The pinned bytes are an amd64 build machine's, since Cargo names some crates after the machine that builds them, so
+the arm64 image takes the amd64 job's build of the same commit and checks it against the same pin.
+Its program goes into `/home/root/rm-convert/rm-convert`, xovi's start hook into
 `/home/root/xovi/scripts/post-start/rm-convert.sh`, which runs it as a unit that is gone at the next boot, and the
 Convert entry into the qt-resource-rebuilder folder. The interface then restarts through xovi's start, which starts it.
 **Remove** deletes the three files, stops the unit and restarts the interface; the forms it kept stay. It needs the
