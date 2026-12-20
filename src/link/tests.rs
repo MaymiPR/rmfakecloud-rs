@@ -51,6 +51,8 @@ struct State {
     vellum: Vec<String>,
     /// the session of the next Vellum write ends without an exit status, as a dropped link does; then vellum-log runs
     drops_vellum: bool,
+    /// what vellum-log says, in place of its usual answer
+    vellum_log: &'static str,
     /// what vellum-reenable says of the interface after it, and of a take back (running and none when empty)
     reenable_ui: &'static str,
     reenable_back: &'static str,
@@ -408,6 +410,7 @@ impl Tablet {
                 }
                 "facts" => (0, "homecloud-link facts battery=76/1 clock=1800000000 home-free=2048000 starts=2 clear-in=90\n".into(), String::new()),
                 "vellum-state" => (0, "homecloud-link vellum-state present=yes os=3.29.1.0 osver=3.29.1.0 arch=aarch64 machine=x reenable=ok\ninstalled demo 1.0.0-r1\n".into(), String::new()),
+                "vellum-log" if !self.state.lock().unwrap().vellum_log.is_empty() => (0, self.state.lock().unwrap().vellum_log.to_string(), String::new()),
                 "vellum-log" => (0, "vellum says add demo\nhomecloud-link vellum-log running=no code=0\n".into(), String::new()),
                 c if c.starts_with("vellum-") => {
                     self.state.lock().unwrap().vellum.push(c.to_string());
@@ -574,7 +577,8 @@ impl server::Handler for Tablet {
             session.close(channel)?;
             return Ok(());
         }
-        if command.starts_with("vellum-add ") && std::mem::take(&mut self.state.lock().unwrap().drops_vellum) {
+        if (command.starts_with("vellum-add ") || command.starts_with("vellum-install ")) && std::mem::take(&mut self.state.lock().unwrap().drops_vellum) {
+            self.state.lock().unwrap().vellum.push(command.clone());
             session.close(channel)?;
             return Ok(());
         }
@@ -4341,6 +4345,40 @@ fn an_uploaded_backup_is_named_by_the_time_in_its_file_name() {
     }
 }
 
+
+#[tokio::test]
+async fn an_install_whose_link_drops_while_tailscaled_restarts_is_read_again() {
+    let data = tempfile::tempdir().unwrap();
+    let links = Links::new(data.path());
+    let (address, state) = tablet_with(host_key(5), "SSH-2.0-dropbear_2025.89", false, DISPATCHER_VERSION).await;
+    links.probe(DEVICE, &address).await.unwrap();
+    confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
+    *super::clients::VELLUM_BOOT_STAND_IN.lock().unwrap() = Some(b"echo installed\n".to_vec());
+    let none = Input::default();
+    let sum = super::clients::VELLUM_BOOTSTRAP_SUM;
+    // the link drops under tailscaled's restart; the unit writes how it went, read over a new connection
+    state.lock().unwrap().drops_vellum = true;
+    state.lock().unwrap().vellum_log = Box::leak(
+        format!("installed\nhomecloud-link vellum vellum-install {sum}  code=0 ui=running back=none tailscale=restarted\nhomecloud-link vellum-log running=no code=0\n").into_boxed_str(),
+    );
+    let done = links.run(DEVICE, Action::VellumInstall, &none).await.unwrap();
+    assert_eq!((done["code"].as_i64(), done["tailscale"].as_str(), done["output"].as_str()), (Some(0), Some("restarted"), Some("installed")), "{done}");
+    assert_eq!(state.lock().unwrap().vellum, [format!("vellum-install {sum}")], "it ran once");
+    // a daemon that did not start again is said, with Vellum installed
+    state.lock().unwrap().drops_vellum = true;
+    state.lock().unwrap().vellum_log = Box::leak(
+        format!("installed\nhomecloud-link vellum vellum-install {sum}  code=0 ui=running back=none tailscale=down\nhomecloud-link vellum-log running=no code=0\n").into_boxed_str(),
+    );
+    let e = links.run(DEVICE, Action::VellumInstall, &none).await.unwrap_err().to_string();
+    assert!(e.contains("Vellum is installed, but tailscaled did not start again"), "{e}");
+    // a log without the install's last line is not taken for its result
+    state.lock().unwrap().drops_vellum = true;
+    state.lock().unwrap().vellum_log = "homecloud-link vellum-log running=no code=none\n";
+    let e = links.run(DEVICE, Action::VellumInstall, &none).await.unwrap_err().to_string();
+    assert!(e.contains("the link ended before Vellum's install did"), "{e}");
+    *super::clients::VELLUM_BOOT_STAND_IN.lock().unwrap() = None;
+}
+
 #[tokio::test]
 async fn the_tablet_page_s_own_actions_run_from_dispatcher_59() {
     let data = tempfile::tempdir().unwrap();
@@ -4895,7 +4933,7 @@ impl VellumTablet {
                  is-failed) exit 1 ;;\n\
                  show) case \"$3\" in NRestarts) cat \"{r}/restarts\" 2>/dev/null || echo 0 ;; ActiveEnterTimestampMonotonic) cat \"{r}/entered\" 2>/dev/null || echo 1 ;; *) echo 0 ;; esac ;;\n\
                  mask) : > \"{r}/masked\" ;;\n unmask) rm -f \"{r}/masked\" ;;\n\
-                 is-active) case \"$2 $3\" in *homecloud-vellum*) [ -f \"{r}/vrunning\" ]; exit ;; esac\n\
+                 is-active) case \"$2 $3\" in *homecloud-vellum*) [ -f \"{r}/vrunning\" ]; exit ;; *tailscaled*) [ ! -f \"{r}/ts-down\" ]; exit ;; esac\n\
                    if [ \"$2\" = --quiet ]; then [ ! -f \"{r}/down\" ]; exit; fi\n\
                    if [ -f \"{r}/down\" ]; then echo inactive; exit 3; fi; echo active ;;\n\
                  stop) [ \"$2\" = xochitl.service ] && : > \"{r}/down\" ;;\n\
@@ -4928,6 +4966,7 @@ impl VellumTablet {
                 "{guarded}\necho \"vellum $*$(guarded)\" >> \"{r}/log\"\necho \"vellum says $*\"\n\
                  case \"$1\" in\n\
                  add) while [ -f \"{r}/block\" ]; do sleep 0.1; done; shift; for p; do echo \"${{p%%=*}}\" >> \"{r}/home/root/.vellum/etc/apk/world\"; done\n\
+                   [ \"$1\" = tailscale ] && [ ! -f \"{r}/ts-add-fails\" ] && printf '#!/bin/sh\\n' > \"{r}/home/root/.vellum/bin/tailscaled\" && chmod +x \"{r}/home/root/.vellum/bin/tailscaled\"\n\
                    [ -f \"{r}/breaks-on-add\" ] && {{ : > \"{r}/breaks\"; : > \"{r}/down\"; }}\n\
                    [ -f \"{r}/crash-on-add\" ] && echo 1 > \"{r}/restarts\"\n\
                    [ -f \"{r}/hook-starts\" ] && printf 'Started\\nStarted\\n' >> \"{r}/journal\" ;;\n\
@@ -4941,6 +4980,7 @@ impl VellumTablet {
             .replacen("\n", &format!("\nPATH=\"{r}/bin:$PATH\"\n"), 1)
             .replace("/home/root/", &format!("{r}/home/root/"))
             .replace("/run/homecloud-", &format!("{r}/run/homecloud-"))
+            .replace("/etc/systemd/system/tailscaled.service", &format!("{r}/etc/systemd/system/tailscaled.service"))
             .replace("\"/proc/", &format!("\"{r}/proc/"))
             .replace("settle_for=15", "settle_for=1");
         std::fs::write(t.at("link.sh"), dispatcher).unwrap();
@@ -5093,6 +5133,75 @@ fn vellum_installs_with_its_pinned_installer_only_where_it_is_not() {
     assert!(said.contains("installed"), "the installer's output is passed on: {said}");
     assert!(!t.at("home/root/.homecloud/vellum/vellum-bootstrap.sh").exists(), "the installer is not kept");
     assert!(t.at("home/root/.vellum/bin").exists());
+}
+
+#[test]
+fn installing_vellum_brings_back_the_tailscale_its_folder_took() {
+    if no_sh() {
+        return;
+    }
+    let t = VellumTablet::new();
+    let r = t.root.clone();
+    // the tablet as Vellum's uninstall left it: Vellum's folder gone, with Tailscale's program; xovi, AppLoad, the unit
+    // of Tailscale and its state still there, and tailscaled running from the program that went
+    let vellum = std::fs::read_to_string(t.at("home/root/.vellum/bin/vellum")).unwrap();
+    std::fs::remove_dir_all(t.at("home/root/.vellum")).unwrap();
+    for d in ["etc/systemd/system", "home/root/xovi/exthome/appload", "home/root/.local/var/lib/tailscale"] {
+        std::fs::create_dir_all(t.at(d)).unwrap();
+    }
+    std::fs::write(t.at("home/root/.local/var/lib/tailscale/tailscaled.state"), "{}").unwrap();
+    std::fs::write(
+        t.at("etc/systemd/system/tailscaled.service"),
+        format!("[Service]\nExecStart={r}/home/root/.vellum/bin/tailscaled --state={r}/home/root/.local/var/lib/tailscale/tailscaled.state $FLAGS\n"),
+    )
+    .unwrap();
+    // a stand-in for vellum-cli's installer: Vellum's folder with Vellum in it
+    std::fs::write(t.at("vellum.fake"), &vellum).unwrap();
+    let boot = format!("echo bootstrap >> \"{r}/log\"\nmkdir -p \"{r}/home/root/.vellum/bin\" \"{r}/home/root/.vellum/etc/apk\"\ncp \"{r}/vellum.fake\" \"{r}/home/root/.vellum/bin/vellum\"\nchmod +x \"{r}/home/root/.vellum/bin/vellum\"\n");
+    let sum = super::proxy::sha256(boot.as_bytes());
+    let dispatcher = std::fs::read_to_string(t.at("link.sh")).unwrap();
+    std::fs::write(t.at("link.sh"), dispatcher.replace(super::clients::VELLUM_BOOTSTRAP_SUM, &sum)).unwrap();
+    let install = || {
+        let mut c = t.command(&format!("vellum-install {sum}"));
+        c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(boot.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).trim().to_string(), t.read("log"))
+    };
+    let (code, said, log) = install();
+    assert_eq!(code, Some(0), "{said}\n{log}");
+    assert_eq!(VellumTablet::said(&said), format!("homecloud-link vellum vellum-install {sum} code=0 ui=running back=none tailscale=restarted"));
+    // Vellum first, then Tailscale added again, and only then its daemon restarted onto the program that is back
+    let at = |what: &str| log.find(what).unwrap_or_else(|| panic!("{what} not in {log}"));
+    assert!(at("bootstrap") < at("vellum add tailscale") && at("vellum add tailscale") < at("systemctl restart tailscaled.service"), "{log}");
+    assert!(t.at("home/root/.vellum/bin/tailscaled").exists());
+    // its state, xovi and AppLoad as they were; nothing restarts the tablet or its interface
+    assert_eq!(t.read("home/root/.local/var/lib/tailscale/tailscaled.state"), "{}");
+    assert!(t.at("home/root/xovi/exthome/appload").exists());
+    for never in ["systemctl reboot", "systemctl stop xochitl", "systemctl start xochitl", "systemctl restart xochitl", "xovi-start"] {
+        assert!(!log.lines().any(|l| l.starts_with(never)), "{never}: {log}");
+    }
+    assert!(!log.lines().any(|l| l.split_whitespace().next() == Some("reboot")), "{log}");
+    // a daemon that does not start again, and an add that fails, are said: the install itself stands
+    std::fs::remove_dir_all(t.at("home/root/.vellum")).unwrap();
+    std::fs::write(t.at("ts-down"), "").unwrap();
+    let (_, said, _) = install();
+    assert!(VellumTablet::said(&said).ends_with(" code=0 ui=running back=none tailscale=down"), "{said}");
+    std::fs::remove_dir_all(t.at("home/root/.vellum")).unwrap();
+    std::fs::write(t.at("ts-add-fails"), "").unwrap();
+    std::fs::write(t.at("log"), "").unwrap();
+    let (_, said, log) = install();
+    assert!(VellumTablet::said(&said).ends_with(" tailscale=failed"), "{said}");
+    assert!(!log.contains("systemctl restart tailscaled"), "no restart without its program: {log}");
+    // a tablet without a Vellum Tailscale gets Vellum alone
+    std::fs::remove_dir_all(t.at("home/root/.vellum")).unwrap();
+    std::fs::remove_file(t.at("etc/systemd/system/tailscaled.service")).unwrap();
+    std::fs::write(t.at("log"), "").unwrap();
+    let (_, said, log) = install();
+    assert!(VellumTablet::said(&said).ends_with(" back=none"), "{said}");
+    assert!(!log.contains("tailscale"), "{log}");
 }
 
 #[test]

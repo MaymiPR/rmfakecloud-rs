@@ -735,7 +735,16 @@ of the web ui:
   gives, and sends it; the dispatcher takes only that pinned release, checks it again as it arrives, and runs it with
   `bash` in the Vellum unit, under the same limits as a run of Vellum, then deletes it. The installer downloads apk,
   Vellum and Vellum's package key, each checked against a sha256 it pins, into `/home/root/.vellum`, installs
-  mount-utils, adds Vellum to `/home/root/.bashrc` and starts nothing.
+  mount-utils, adds Vellum to `/home/root/.bashrc` and starts nothing. A Tailscale that an earlier Vellum installed
+  keeps its unit, `/etc/systemd/system/tailscaled.service`, and its state, `/home/root/.local/var/lib/tailscale`, when
+  Vellum's folder goes with its program; where that unit runs a program in Vellum's folder that is not there, the
+  action then runs `vellum add tailscale`
+  ([its recipe](https://github.com/vellum-dev/vellum/blob/main/packages/tailscale/VELBUILD)), and, last, once the
+  program is back, `systemctl restart tailscaled.service`
+  ([systemctl](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html#restart%20PATTERN%E2%80%A6)).
+  Its last line ends with `tailscale=restarted`, `down` or `failed`. A link over Tailscale drops while tailscaled
+  restarts; the unit goes on, and the server reads its log again over a new connection, every 5 seconds for 2
+  minutes. Nothing restarts the tablet or its interface.
 - What Vellum has (its world file and each package's version) is kept first, and noted as kept until the action
   ends. The next action that finds it still kept (a power cut, a unit ended at its limit) takes that earlier action
   back first, from what it kept, before it keeps anything new (`back=earlier`).

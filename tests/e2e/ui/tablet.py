@@ -913,6 +913,22 @@ page.locator("dialog[open]").get_by_label("Output").wait_for(timeout=10000)
 check(removed == ["vellum-uninstall-all?confirmed=vellum-uninstall-all"], "confirmed, the request names the action again: %s" % removed)
 page.locator("dialog[open]").get_by_role("button", name="Close").click()
 page.unroute("**/actions/vellum-uninstall*")
+# a tablet without Vellum: Install, asked first with what it brings back, then vellum-install once, confirmed
+mine["system"]["vellum"] = "no"
+tab = folder("Tools")
+installs = []
+page.route("**/actions/vellum-install*", lambda r: (installs.append(r.request.url.split("/actions/")[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 0, "output": "installed", "tailscale": "restarted"}))))
+check(tmarks("Vellum") == ["Not installed"] and tbuttons("Vellum") == ["Install"], "without Vellum, its row says Not installed, with Install: %s" % tbuttons("Vellum"))
+TOOLS_ROW("Vellum").get_by_role("button", name="Install").click()
+sheet = page.locator("dialog[open]")
+check("No restart. The tablet's app keeps running." in sheet.inner_text() and "Tailscale" in sheet.inner_text() and installs == [],
+      "Install Vellum asks first, says nothing restarts and that a Tailscale it lost comes back: %s" % sheet.inner_text())
+sheet.get_by_role("button", name="Install Vellum").click()
+page.locator("dialog[open]").get_by_label("Output").wait_for(timeout=10000)
+check(installs == ["vellum-install?confirmed=vellum-install"], "confirmed, vellum-install runs once and names itself again: %s" % installs)
+page.locator("dialog[open]").get_by_role("button", name="Close").click()
+page.unroute("**/actions/vellum-install*")
+mine["system"]["vellum"] = "yes"
 # the health check heads the Tools tab too; a fix there brings its own row into view and runs nothing
 healthy = []
 page.route("**/ui/api/tablets/*/health", lambda r: (healthy.append(r.request.method), r.fulfill(status=200, content_type="application/json", body=json.dumps({"checkedAt": "2026-12-18T10:00:00Z", "problems": [

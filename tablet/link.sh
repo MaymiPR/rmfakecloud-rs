@@ -58,6 +58,9 @@ snap=$vstate/homecloud-before
 # only the release this link pins, the one whose sha256 vellum-cli's README gives
 vboot=$vstate/vellum-bootstrap.sh
 vboot_sum=ae062f89dad4e3d5e6e44c1314293d966013a0d75a875e689503a5d005a61b53
+# the unit of a Tailscale that Vellum installed: it stays in /etc, with Tailscale's state in /home/root/.local, when
+# Vellum's folder goes with Tailscale's program in it
+tsunit=/etc/systemd/system/tailscaled.service
 vtime=600
 vmem=256M
 vtotal=7200
@@ -2117,6 +2120,7 @@ HOOK
         ui=running
         back=none
         code=0
+        tailscale=
         # an earlier action that did not finish (a power cut, a unit ended at its limit), or whose take back failed,
         # is taken back first, from what it kept, before anything overwrites that
         case $(cat "$snap.state" 2>/dev/null) in
@@ -2181,6 +2185,18 @@ HOOK
             vellum-install)
                 boot
                 code=$?
+                # a Tailscale an earlier Vellum installed, whose unit and state stayed when its program went with
+                # Vellum's folder: added again, so its program is back; tailscaled is restarted onto it at the end
+                if [ "$code" = 0 ] && grep -q "^ExecStart=$vellum/bin/tailscaled " "$tsunit" 2>/dev/null && [ ! -x "$vellum/bin/tailscaled" ]; then
+                    echo "homecloud-link: Tailscale's unit and state are on the tablet without its program; Vellum adds it again"
+                    vel update || echo "homecloud-link: vellum update failed; adding from the index it has"
+                    if vel add tailscale && [ -x "$vellum/bin/tailscaled" ]; then
+                        tailscale=added
+                    else
+                        echo "homecloud-link: Tailscale could not be added again; tailscaled is left running as it is" >&2
+                        tailscale=failed
+                    fi
+                fi
                 ;;
         esac
         # the interface runs again: a hook that stopped it does not leave it down; starting counts as running
@@ -2237,9 +2253,21 @@ HOOK
         # the one reset of the interface's start counter, once the action is over and the interface runs and has
         # settled, still under the guard: a later crash of the interface then finds the counter as the link leaves it
         case $ui in running | started | restored) systemctl reset-failed xochitl.service 2>/dev/null; : >"$starts" ;; esac
+        # tailscaled onto the program that is back, last: a link over Tailscale drops while it restarts, and this unit,
+        # not the link, writes how it went; the server reads it again over a new connection
+        if [ "$tailscale" = added ]; then
+            echo "homecloud-link: tailscaled restarts onto its program; a link over Tailscale drops for a moment"
+            sync
+            if systemctl restart tailscaled.service 2>&1 && systemctl is-active --quiet tailscaled.service; then
+                tailscale=restarted
+            else
+                echo "homecloud-link: tailscaled did not start again" >&2
+                tailscale=down
+            fi
+        fi
         sync
         echo "$code" >"$vcode"
-        echo "homecloud-link vellum $action $arg code=$code ui=$ui back=$back"
+        echo "homecloud-link vellum $action $arg code=$code ui=$ui back=$back${tailscale:+ tailscale=$tailscale}"
         ;;
     vellum-log)
         vmoved

@@ -168,6 +168,11 @@ pub const VELLUM_DISPATCHER: u32 = 22;
 const VELLUM_WRITE: Duration = Duration::from_secs(600);
 /// How long reading Vellum's state may take.
 const VELLUM_READ: Duration = Duration::from_secs(60);
+/// Between two reads of a Vellum action's log after its link ended, while the tablet comes back.
+#[cfg(not(test))]
+const VELLUM_REREAD: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const VELLUM_REREAD: Duration = Duration::from_millis(50);
 /// The dispatcher that reads the clients' config.qml files.
 pub const CONFIGS_DISPATCHER: u32 = 21;
 /// The clients whose config.qml the link writes, by the folder under /home/root/.config each one reads.
@@ -952,6 +957,8 @@ impl Action {
                 steps: vec![
                     Step::Write { path: "/home/root/.homecloud/vellum/vellum-bootstrap.sh".into(), what: format!("vellum-cli's installer from github.com/vellum-dev, the release whose sha256 is {}", clients::VELLUM_BOOTSTRAP_SUM) },
                     Step::Run { command: "bash vellum-bootstrap.sh".into(), what: "Vellum's installer: it downloads apk, Vellum and Vellum's key, each checked against a sha256 it pins, into /home/root/.vellum, installs mount-utils, adds Vellum to /home/root/.bashrc and starts nothing".into() },
+                    Step::Run { command: "vellum add tailscale".into(), what: "only where a Tailscale that Vellum installed kept its unit and its state but lost its program with Vellum's folder: Vellum adds it again, with its state as it was".into() },
+                    Step::Run { command: "systemctl restart tailscaled.service".into(), what: "then, last, tailscaled restarts onto the program that is back; a link over Tailscale drops for a moment, and the server reads the result again".into() },
                 ],
             },
             Action::VellumUninstall | Action::VellumUninstallAll => Plan {
@@ -2666,6 +2673,33 @@ impl Links {
     /// Runs one of the link's actions on a linked tablet: its plan is checked, the tablet's software is one the link
     /// was checked on, and the dispatcher is this server's.
     /// Fetched templates go into `templates`.
+    /// A Vellum action whose link ended first, read again over new connections until its unit has ended: its log, as
+    /// the action would have answered, or `None` when the tablet did not answer within two minutes or the unit still
+    /// runs then.
+    async fn vellum_log_after(info: &LinkInfo, key: &PrivateKey, action: &str) -> Option<Output> {
+        let head = format!("homecloud-link vellum {action} ");
+        for _ in 0..24 {
+            tokio::time::sleep(VELLUM_REREAD).await;
+            let read = async {
+                let mut again = Self::reach(info).await?;
+                again.key(key).await?;
+                again.run_for("vellum-log", b"", VELLUM_READ).await
+            }
+            .await;
+            let Ok(read) = read else { continue };
+            if read.stdout.lines().rev().find_map(|l| l.strip_prefix("homecloud-link vellum-log ")).is_none_or(|l| l.contains("running=yes")) {
+                continue;
+            }
+            // the log up to the action's own last line, as the waiting side passes it on
+            let lines: Vec<&str> = read.stdout.lines().collect();
+            let end = lines.iter().rposition(|l| l.starts_with(&head))?;
+            let stdout = lines[..=end].join("\n");
+            tracing::info!(target: "audit", "tablet link: {action}: the link ended first; read again: {}", lines[end]);
+            return Some(Output { code: Some(0), data: Vec::new(), stdout, stderr: String::new() });
+        }
+        None
+    }
+
     pub async fn run(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
         let _held = self.hold_after_reads(device, &format!("another action ({})", action.name())).await?;
         let mut info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
@@ -3095,7 +3129,16 @@ impl Links {
                         _ => "vellum-uninstall all",
                     };
                     let input = if action == Action::VellumInstall { clients::vellum_bootstrap().await.map_err(LinkError::Failed)? } else { Vec::new() };
-                    let out = conn.run_for(command, &input, VELLUM_WRITE).await?;
+                    let out = match conn.run_for(command, &input, VELLUM_WRITE).await {
+                        Ok(out) => out,
+                        // an install restarts a Tailscale it added again, and a link over Tailscale drops then: the
+                        // tablet's unit goes on and writes how it went, read here over a new connection
+                        Err(e) if action == Action::VellumInstall => match Self::vellum_log_after(&info, &key, "vellum-install").await {
+                            Some(out) => out,
+                            None => return Err(LinkError::Failed(format!("the link ended before Vellum's install did ({e}); the tablet finishes it and keeps its log: look on the tablet's page again in a minute"))),
+                        },
+                        Err(e) => return Err(e),
+                    };
                     match out.code {
                         Some(0) => {
                             let (output, last) = split_last(&out.stdout);
@@ -3110,7 +3153,14 @@ impl Links {
                             if ui == "held" || ui == "down" {
                                 return Err(LinkError::Failed(format!("{command} ended with code {code}, and the tablet's interface is not running: start it from this page in a few minutes")));
                             }
-                            Ok(serde_json::json!({ "code": code, "output": output, "reenable": status, "earlier": back == "earlier" }))
+                            let tailscale = last.split_whitespace().find_map(|w| w.strip_prefix("tailscale=")).unwrap_or("");
+                            if tailscale == "failed" || tailscale == "down" {
+                                return Err(LinkError::Failed(format!(
+                                    "Vellum is installed, but {}: look at Tailscale on the tablet's page",
+                                    if tailscale == "failed" { "Tailscale could not be added again" } else { "tailscaled did not start again" }
+                                )));
+                            }
+                            Ok(serde_json::json!({ "code": code, "output": output, "reenable": status, "earlier": back == "earlier", "tailscale": tailscale }))
                         }
                         Some(3) => Err(LinkError::Failing),
                         Some(5) => Err(LinkError::Busy),
