@@ -1046,8 +1046,14 @@ page.route("**/ui/api/tablets/*/backups**", answer_backups)
 # what a put back replaced, listed from the tablet and taken back only once confirmed
 replaced_calls = []
 swap_pending = [True]
+# the first list is refused as the tablet is busy with another read, as when its page opens and reads it
+replaced_busy = [1]
 def answer_replaced(r):
     replaced_calls.append((r.request.method, r.request.url))
+    if r.request.method == "GET" and replaced_busy[0] > 0:
+        replaced_busy[0] -= 1
+        r.fulfill(status=409, content_type="application/json", body=json.dumps({"error": "a read of the tablet runs now", "reach": "busy"}))
+        return
     if r.request.url.endswith("/replaced/finish"):
         swap_pending[0] = False
         body = {"finished": True}
@@ -1090,6 +1096,10 @@ bk_result.wait_for(timeout=15000)
 page.wait_for_timeout(2500)
 check(re.match(r"Backed up .+120 files · 100 MB · checked", " ".join(bk_result.inner_text().split())) is not None,
       "how it ended stays where it ran, read after read: %r" % bk_result.inner_text())
+# the first list of what put backs replaced was refused as busy: it is asked again, and shows with no reload
+bk.get_by_text("Before restore", exact=True).wait_for(timeout=15000)
+check(replaced_busy[0] == 0 and sum(1 for m, u in replaced_calls if m == "GET") >= 2,
+      "a list refused while the tablet is busy is asked again and shows without a reload: %s" % replaced_calls)
 # a put back cut off (a battery gone flat) is said at the top, and finished on a press that says it restarts the app
 page.reload()
 bk = page.locator(".tablet-section")
@@ -1881,8 +1891,8 @@ page.wait_for_timeout(300)
 check(page.locator(".mods-row:has-text('old-mod')").count() == 0, "what is not kept up stays hidden on its own switch")
 page.get_by_label("Hide unmaintained").uncheck()
 page.wait_for_selector(".mods-row:has-text('old-mod')", timeout=15000)
-check("Does not fit" in page.locator(".mods-row", has_text="old-mod").inner_text() and "Unmaintained" in page.locator(".mods-row", has_text="old-mod").inner_text(),
-      "switched off, what does not fit and is not kept up shows, marked")
+check("Not compatible" in page.locator(".mods-row", has_text="old-mod").inner_text() and "Unmaintained" in page.locator(".mods-row", has_text="old-mod").inner_text(),
+      "switched off, what is not compatible or unmaintained shows, marked")
 page.get_by_label("Compatible only").check()
 page.get_by_label("Hide unmaintained").check()
 # reManager's manner: the views are underlined tabs, Installed with its count; under them the categories, each a
