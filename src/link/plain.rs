@@ -60,6 +60,7 @@ pub fn failed(raw: &str) -> (String, String) {
     }
     const KNOWN: &[(&str, &str)] = &[
         ("SSH: ", "The connection to the tablet broke. Wake the tablet, then try again."),
+        ("this server stopped while it ran", "This server restarted while it ran. Look at the tablet, then try again."),
         ("an earlier Vellum action could not be taken back", "An earlier mods change could not be undone, so nothing ran. Restart the tablet, then try again."),
         ("the link ended before the tablet's Vellum action did", "The connection broke while Vellum ran; the tablet finishes by itself. Look at Mods again in a few minutes."),
         ("cannot keep the backup", "This server could not save the backup. Check its free disk space, then try again."),
