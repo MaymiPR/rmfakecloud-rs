@@ -3,7 +3,7 @@
 //! cloud's tokens; from dispatcher 40 the Wi-Fi networks stay on the tablet), so it is kept like the link's key:
 //! readable by the server alone.
 
-use super::{restrict, status, steady, tested, valid_device, Conn, LinkError, Links};
+use super::{restrict, status, FLOOR_DISPATCHER, steady, tested, valid_device, Conn, LinkError, Links};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -12,17 +12,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The dispatcher that has Backup and restore.
-pub const BACKUP_DISPATCHER: u32 = 26;
-/// The dispatcher that receives a put back whole and checks it before it unpacks anything: an older one is not sent
-/// one.
-pub const RESTORE_DISPATCHER: u32 = 31;
-/// The dispatcher that swaps a put back in document by document with a journal, keeps what each put back replaced
-/// in a folder of its own, and takes those back.
-pub const REPLACED_DISPATCHER: u32 = 37;
-/// The dispatcher that finishes a put back cut off before any other action, says one is pending, and finishes it on
-/// its own (`swap-finish`).
-pub const SWAP_FINISH_DISPATCHER: u32 = 42;
 /// Taking back the documents a put back replaced: moves on the tablet, with the interface restarted.
 const TAKE_BACK: Duration = Duration::from_secs(10 * 60);
 
@@ -566,7 +555,7 @@ impl Links {
         conn.key(&key).await?;
         // a backup only reads, on any software; a restore checks the software before it writes
         let (_, dispatcher, _) = status(&mut conn).await?;
-        if dispatcher < BACKUP_DISPATCHER {
+        if dispatcher < FLOOR_DISPATCHER {
             conn.close().await;
             return Err(LinkError::Outdated);
         }
@@ -764,7 +753,7 @@ impl Links {
         let _held = self.hold_as(device, "a read of the replaced folders")?;
         let mut conn = self.backup_conn(device).await?;
         let out = async {
-            if status(&mut conn).await?.1 < REPLACED_DISPATCHER {
+            if status(&mut conn).await?.1 < FLOOR_DISPATCHER {
                 return Err(LinkError::Outdated);
             }
             conn.run("replaced-list", b"").await
@@ -784,7 +773,7 @@ impl Links {
         let _held = self.hold_after_reads(device, "finishing a put back").await?;
         let mut conn = self.backup_conn(device).await?;
         let out = async {
-            if status(&mut conn).await?.1 < SWAP_FINISH_DISPATCHER {
+            if status(&mut conn).await?.1 < FLOOR_DISPATCHER {
                 return Err(LinkError::Outdated);
             }
             conn.run_for("swap-finish", b"", TAKE_BACK).await
@@ -810,7 +799,7 @@ impl Links {
         let mut conn = self.backup_conn(device).await?;
         let out = async {
             let info = self.info(device).ok_or(LinkError::NotLinked)?;
-            if status(&mut conn).await?.1 < REPLACED_DISPATCHER {
+            if status(&mut conn).await?.1 < FLOOR_DISPATCHER {
                 return Err(LinkError::Outdated);
             }
             if !tested(&info.version) {
@@ -864,7 +853,7 @@ impl Links {
             let mut conn = self.backup_conn(device).await?;
             let out = async {
                 let info = self.info(device).ok_or(LinkError::NotLinked)?;
-                if status(&mut conn).await?.1 < RESTORE_DISPATCHER {
+                if status(&mut conn).await?.1 < FLOOR_DISPATCHER {
                     return Err(LinkError::Outdated);
                 }
                 if !tested(&info.version) {

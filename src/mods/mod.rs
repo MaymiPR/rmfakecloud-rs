@@ -94,10 +94,10 @@ pub struct Checks {
     pub dispatcher: Dispatcher,
 }
 
-/// The first dispatcher whose start guard a queued action may wait for: the one whose guard also holds the tablet's
-/// reboot off while an action stops the interface. `None` would queue nothing, and the page then only says when to try
-/// again.
-const QUEUE_DISPATCHER: Option<u32> = Some(crate::link::CRASH_GUARD_DISPATCHER);
+/// The first dispatcher whose start guard a queued action may wait for: the floor, whose guard also holds the
+/// tablet's reboot off while an action stops the interface. `None` would queue nothing, and the page then only says
+/// when to try again.
+const QUEUE_DISPATCHER: Option<u32> = Some(crate::link::FLOOR_DISPATCHER);
 
 /// An action the owner asked to run once the tablet's start guard lets it through ("Run it then"). It lives in this
 /// server's memory: a restart drops it, and the page says so.
@@ -153,9 +153,8 @@ impl Manager {
         Arc::new(Manager { dir, base: base.to_string(), key: (key.0.to_string(), key.1.to_string()), runner, settings: Mutex::new(settings), index: Mutex::new(HashMap::new()), busy: Mutex::new(HashSet::new()), queued: Mutex::new(HashMap::new()), queue_results: Mutex::new(HashMap::new()), previews, gate: Mutex::new(None), dispatcher: Mutex::new(None) })
     }
 
-    /// The link's Vellum actions, through the tablet link (dispatcher 22). Several removals as one action need
-    /// dispatcher [`crate::link::VELLUM_MANY_DISPATCHER`]: below it the link answers [`LinkError::Outdated`] and
-    /// nothing runs.
+    /// The link's Vellum actions, through the tablet link. Below the floor ([`crate::link::FLOOR_DISPATCHER`]) the link
+    /// answers [`LinkError::Outdated`] and nothing runs.
     pub fn link_runner(links: Arc<crate::link::Links>) -> Runner {
         Arc::new(move |device, action, arg| {
             let links = links.clone();

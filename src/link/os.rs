@@ -6,20 +6,13 @@
 //! boot partition).
 
 use super::backup::Job;
-use super::{status, Conn, LinkError, Links, Output};
+use super::{status, FLOOR_DISPATCHER, Conn, LinkError, Links, Output};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The dispatcher that has the OS tools.
-pub const OS_DISPATCHER: u32 = 28;
-/// The dispatcher that switches the next boot only to a slot of 3.22 or later whose boot partition holds a
-/// bootloader: an older one is not asked to switch.
-pub const OS_SWITCH_DISPATCHER: u32 = 38;
-/// The dispatcher that restarts the tablet on the owner's press, once a new slot waits for it (`os-reboot`).
-pub const OS_REBOOT_DISPATCHER: u32 = 72;
 /// The largest image taken.
 pub const LARGEST_IMAGE: u64 = 2 << 30;
 const TRANSFER: Duration = Duration::from_secs(60 * 60);
@@ -59,8 +52,6 @@ pub fn downgrade_refused(version: &str, running: &str) -> LinkError {
     LinkError::Refused(format!("{version} is older than {running}, which the tablet runs; installing it needs the downgrade confirmed"))
 }
 
-/// From dispatcher 35 the tablet says its board's revision, and an image is sent only once its sw-description fits it.
-pub const OS_IMAGE_DISPATCHER: u32 = 35;
 
 /// The sw-description an image starts with: the first member of its cpio archive (newc, as swupdate writes it), at
 /// most 256 KiB of text, followed by its signature, `sw-description.sig`. None when the file does not start with
@@ -227,14 +218,14 @@ impl Links {
         }
     }
 
-    /// A connection to a linked tablet whose dispatcher has the OS tools.
-    async fn os_conn_at(&self, device: &str, least: u32) -> Result<Conn, LinkError> {
+    /// A connection to a linked tablet whose dispatcher is at the floor.
+    async fn os_conn_at(&self, device: &str) -> Result<Conn, LinkError> {
         let info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
         let key = self.key(device)?;
         let mut conn = Self::reach(&info).await?;
         conn.key(&key).await?;
         let (_, dispatcher, _) = status(&mut conn).await?;
-        if dispatcher < least {
+        if dispatcher < FLOOR_DISPATCHER {
             conn.close().await;
             return Err(LinkError::Outdated);
         }
@@ -251,13 +242,12 @@ impl Links {
     }
 
     async fn os_run(&self, device: &str, command: &str, limit: Duration, what: &str) -> Result<Output, LinkError> {
-        let least = if command.starts_with("os-switch ") { OS_SWITCH_DISPATCHER } else { OS_DISPATCHER };
         let _held = match command.split(' ').next() {
             Some("os-switch") => self.hold_after_reads(device, "a switch of the next boot").await?,
             Some("os-check") => self.hold_as(device, "a check of the other slot")?,
             _ => self.hold_as(device, "a read of the slots")?,
         };
-        let mut conn = self.os_conn_at(device, least).await?;
+        let mut conn = self.os_conn_at(device).await?;
         let out = conn.run_for(command, b"", limit).await;
         conn.close().await;
         let out = out?;
@@ -275,7 +265,7 @@ impl Links {
         let held = self.hold_as(device, "a read of the slots").ok();
         let holder = if held.is_some() { None } else { self.holder(device) };
         let out = super::read_within(device, "os-state", super::READ_LIMIT, async {
-            let mut conn = self.os_conn_at(device, OS_DISPATCHER).await?;
+            let mut conn = self.os_conn_at(device).await?;
             let out = conn.run_for("os-state", b"", super::READ_LIMIT).await;
             conn.close().await;
             out
@@ -369,7 +359,7 @@ impl Links {
         if self.installing(device) {
             return Err(LinkError::Refused("an OS install runs: the tablet restarts once it has ended".into()));
         }
-        let mut conn = self.os_conn_at(device, OS_REBOOT_DISPATCHER).await?;
+        let mut conn = self.os_conn_at(device).await?;
         let out = conn.run_for(&format!("os-reboot {slot} {seen}"), b"", CHECK).await;
         conn.close().await;
         // the restart may close the link before the answer arrives
@@ -478,7 +468,7 @@ impl Links {
         if let Some(j) = self.jobs.lock().unwrap().get_mut(device) {
             j.total = size;
         }
-        let mut conn = self.os_conn_at(device, OS_IMAGE_DISPATCHER).await?;
+        let mut conn = self.os_conn_at(device).await?;
         // the image fits this board's revision before a byte of it is sent
         let fits = async {
             let said = conn.run("os-state", &[]).await?;

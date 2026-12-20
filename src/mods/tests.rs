@@ -451,7 +451,7 @@ fn manager_of(fake: Arc<Fake>, joined: bool) -> (Arc<Manager>, tempdir::Dir) {
     // an address that answers nothing: the index kept here is the one used
     let m = Manager::with_index(&dir.0, runner, "http://127.0.0.1:9", ("test.rsa.pub", TEST_KEY));
     // the server's checks: "owner" may run actions on any tablet, whose dispatcher waits for its guard
-    m.set_checks(checks(|by, _| (by != "owner").then(|| "the account that asked is no longer an administrator".to_string()), crate::link::CRASH_GUARD_DISPATCHER));
+    m.set_checks(checks(|by, _| (by != "owner").then(|| "the account that asked is no longer an administrator".to_string()), crate::link::FLOOR_DISPATCHER));
     (m, dir)
 }
 
@@ -659,7 +659,7 @@ async fn a_queued_action_is_checked_again_when_it_comes_due() {
     let r = m.take_queue_result("dev1").expect("a line for the page");
     assert_eq!(r["error"], "Not run: the account that asked is no longer an administrator.", "{r}");
     // a tablet unpaired or unlinked meanwhile: the same
-    m.set_checks(checks(|_, device| (device == "dev1").then(|| "the tablet is no longer paired and linked to that account".to_string()), crate::link::CRASH_GUARD_DISPATCHER));
+    m.set_checks(checks(|_, device| (device == "dev1").then(|| "the tablet is no longer paired and linked to that account".to_string()), crate::link::FLOOR_DISPATCHER));
     m.queue("dev1", "remove", vec!["appload".into()], 1, "owner").unwrap();
     assert!(until(|| m.queued("dev1").is_none()).await);
     assert_eq!(m.take_queue_result("dev1").unwrap()["error"], "Not run: the tablet is no longer paired and linked to that account.");

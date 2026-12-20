@@ -2,21 +2,13 @@
 //! folders made, and what is under `/home/root` renamed or deleted. The dispatcher checks every path again, on the
 //! real folder it is in, and keeps the link's own files out of reach.
 
-use super::{status, Conn, LinkError, Links, Output};
+use super::{status, FLOOR_DISPATCHER, Conn, LinkError, Links, Output};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
-/// The dispatcher that has the Files tool.
-pub const FILES_DISPATCHER: u32 = 27;
-/// The dispatcher that keeps the tablet's keys, passwords and the link's own files from a download, and asks for a
-/// confirmation before one of a file that holds a cloud token: an older one sends no file.
-pub const FILES_GUARD_DISPATCHER: u32 = 30;
 
-/// From dispatcher 36 an upload says its size, so the tablet checks its room and that it arrived whole, and replaces
-/// a file of that name only when asked to.
-pub const FILES_PUT_DISPATCHER: u32 = 36;
 /// The largest file uploaded or downloaded through the link.
 pub const LARGEST_FILE: u64 = 512 << 20;
 const TRANSFER: Duration = Duration::from_secs(30 * 60);
@@ -64,15 +56,15 @@ pub fn listing_of(stdout: &str) -> Option<Vec<Value>> {
 }
 
 impl Links {
-    /// A connection to a linked tablet whose dispatcher has the Files tool, under the tablet's hold.
-    async fn files_conn(&self, device: &str, least: u32) -> Result<(super::Held<'_>, Conn), LinkError> {
+    /// A connection to a linked tablet whose dispatcher is at the floor, under the tablet's hold.
+    async fn files_conn(&self, device: &str) -> Result<(super::Held<'_>, Conn), LinkError> {
         let held = self.hold_after_reads(device, "a file transfer").await?;
         let info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
         let key = self.key(device)?;
         let mut conn = Self::reach(&info).await?;
         conn.key(&key).await?;
         let (_, dispatcher, _) = status(&mut conn).await?;
-        if dispatcher < least {
+        if dispatcher < FLOOR_DISPATCHER {
             conn.close().await;
             return Err(LinkError::Outdated);
         }
@@ -93,7 +85,7 @@ impl Links {
         if !plain_path(path) {
             return Err(LinkError::Refused("not a path the link takes".into()));
         }
-        let (_held, mut conn) = self.files_conn(device, FILES_DISPATCHER).await?;
+        let (_held, mut conn) = self.files_conn(device).await?;
         let out = conn.run("files-list", format!("{path}\n").as_bytes()).await;
         conn.close().await;
         let out = out?;
@@ -109,7 +101,7 @@ impl Links {
         if !plain_path(path) {
             return Err(LinkError::Refused("not a path the link takes".into()));
         }
-        let (_held, mut conn) = self.files_conn(device, FILES_GUARD_DISPATCHER).await?;
+        let (_held, mut conn) = self.files_conn(device).await?;
         let progress = AtomicU64::new(0);
         let out = async {
             let mut file = tokio::fs::File::create(sink).await.map_err(|e| LinkError::Failed(e.to_string()))?;
@@ -142,7 +134,7 @@ impl Links {
         }
         // the upload holds the path's line, then the file
         let size = tokio::fs::metadata(upload).await.map_err(|e| LinkError::Failed(e.to_string()))?.len().saturating_sub(path.len() as u64 + 1);
-        let (_held, mut conn) = self.files_conn(device, FILES_PUT_DISPATCHER).await?;
+        let (_held, mut conn) = self.files_conn(device).await?;
         let source = tokio::fs::File::open(upload).await.map_err(|e| LinkError::Failed(e.to_string()));
         let command = if replace { format!("files-put {size} replace") } else { format!("files-put {size}") };
         let out = match source {
@@ -170,7 +162,7 @@ impl Links {
         if !matches!(action, "files-mkdir" | "files-rename" | "files-delete") || paths.iter().any(|p| !plain_path(p)) || paths.len() != if action == "files-rename" { 2 } else { 1 } {
             return Err(LinkError::Refused("not a path the link takes".into()));
         }
-        let (_held, mut conn) = self.files_conn(device, FILES_DISPATCHER).await?;
+        let (_held, mut conn) = self.files_conn(device).await?;
         let input: String = paths.iter().map(|p| format!("{p}\n")).collect();
         let out = conn.run(action, input.as_bytes()).await;
         conn.close().await;

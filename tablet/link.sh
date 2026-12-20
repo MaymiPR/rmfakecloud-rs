@@ -48,7 +48,7 @@ vellum=/home/root/.vellum
 # limit too.
 vunit=homecloud-vellum
 # the unit's files live in a folder of the link's own: Vellum's own uninstall deletes Vellum's folder whole, and with it
-# what the link keeps of the run that uninstalls (up to dispatcher 77 they lived in Vellum's folder, and move once)
+# what the link keeps of the run that uninstalls
 vstate=/home/root/.homecloud/vellum
 vlog=$vstate/homecloud-vellum.log
 vcode=$vstate/homecloud-vellum.code
@@ -58,7 +58,7 @@ snap=$vstate/homecloud-before
 # only the release this link pins, the one whose sha256 vellum-cli's README gives
 vboot=$vstate/vellum-bootstrap.sh
 vboot_sum=ae062f89dad4e3d5e6e44c1314293d966013a0d75a875e689503a5d005a61b53
-# Tailscale as a piece of the link's own (from dispatcher 79): Tailscale's official static programs, from its pinned
+# Tailscale as a piece of the link's own: Tailscale's official static programs, from its pinned
 # archives (stable 1.104.5, aarch64 and armv7), in a folder of the link's, run as a unit of their own on the state
 # folder Vellum's Tailscale used; xovi's start runs the hook that starts it at each boot, so nothing is written
 # outside /home/root
@@ -93,7 +93,7 @@ etc_units=/etc/systemd/system
 # the run of the dispatcher that holds them masked, by its process id
 owner=/run/homecloud-link.guard
 # the dispatcher's own version: the server asks a tablet with an older one to be linked again
-dispatcher=79
+dispatcher=80
 # an install tried on software it was not tested on: the files it replaces, kept until it is known to work
 trial=/home/root/.homecloud/trial
 
@@ -199,7 +199,7 @@ receive() {
         exit 4
     fi
 }
-# Tailscale as the system read says it (from dispatcher 79): up while its daemon answers as running, which it does
+# Tailscale as the system read says it: up while its daemon answers as running, which it does
 # only when signed in; down where a tailscale program is there but not up; none without one
 ts_up() {
     cli=$ts/bin/tailscale
@@ -207,13 +207,6 @@ ts_up() {
     [ -n "$cli" ] || { [ -x /home/root/.vellum/bin/tailscale ] && cli=/home/root/.vellum/bin/tailscale; }
     if [ -z "$cli" ]; then echo none; return; fi
     if timeout 10 "$cli" status --json 2>/dev/null | grep -q '"BackendState"[[:space:]]*:[[:space:]]*"Running"'; then echo up; else echo down; fi
-}
-# the Vellum unit's files, moved once from Vellum's own folder, where dispatchers up to 77 kept them
-vmoved() {
-    for f in homecloud-vellum.log homecloud-vellum.code homecloud-before.state homecloud-before.world homecloud-before.installed; do
-        [ -e "$vellum/state/$f" ] && [ ! -e "$vstate/$f" ] && mkdir -p "$vstate" && mv -f "$vellum/state/$f" "$vstate/$f"
-    done
-    return 0
 }
 # the interface sometimes crashes on its way out, and its unit's OnFailure= then starts the units that reboot the
 # tablet; a drop-in cannot empty OnFailure=, so while the link stops and starts the interface those units are masked
@@ -633,7 +626,7 @@ case $action in
         case $want in *[!0-9a-f]*) echo "homecloud-link: not a sha256" >&2; exit 2 ;; esac
         ;;
 esac
-# the exact form of the words of the actions from dispatcher 59, checked before the lock and before anything put back
+# the exact form of the words of the actions, checked before the lock and before anything put back
 case $action in
     rs-proxy)
         [ "$arg" = install ] || { echo "homecloud-link: rs-proxy takes install and an address" >&2; exit 2; }
@@ -1557,7 +1550,7 @@ HOOK
         hooked=no
         [ -f "$hook" ] && hooked=yes
         address=$(tailnet)
-        # whether Tailscale SSH itself answers port 22 on the tailnet, from Tailscale's own settings (from dispatcher 59)
+        # whether Tailscale SSH itself answers port 22 on the tailnet, from Tailscale's own settings
         tssh=unknown
         if command -v tailscale >/dev/null 2>&1 && prefs=$(timeout 10 tailscale debug prefs 2>/dev/null); then
             tssh=no
@@ -2294,11 +2287,9 @@ HOOK
         echo "$said"
         ;;
     vellum-state)
-        vmoved
         # what Vellum has installed, read from its files without running it (every vellum call may add or remove its
         # virtual packages first): one head line, then the packages, the world file, and each file a package owns
-        # with the sha1 it has now, for the server to see a changed one. Starts nothing, and writes nothing but the move,
-        # once, of the Vellum unit's files out of Vellum's folder (vmoved), so the read finds them where they are now.
+        # with the sha1 it has now, for the server to see a changed one. Starts nothing and writes nothing.
         if [ ! -x "$vellum/bin/vellum" ]; then
             echo "homecloud-link vellum-state present=no"
             exit 0
@@ -2338,12 +2329,11 @@ HOOK
         ;;
     vellum-add | vellum-del | vellum-upgrade | vellum-reenable | vellum-uninstall | vellum-install)
         # one Vellum action on one package, or upgrade all; Vellum's own output passes through, and the last line
-        # says its exit code, the interface after it and whether it was taken back. From dispatcher 59 also: the
+        # says its exit code, the interface after it and whether it was taken back. Also: the
         # system partition's mods set up again after an OS update (vellum-reenable, then its status), and Vellum taken
         # off, with its packages (vellum-uninstall all) or keeping them (keep). Add and upgrade may name the version
         # the server planned. Every word was checked before the lock.
         v=$vellum/bin/vellum
-        vmoved
         if [ "$action" = vellum-install ]; then
             # only onto a tablet without Vellum, whose folder is gone too; the installer is a bash script
             [ ! -e "$vellum" ] || { echo "homecloud-link: Vellum is installed" >&2; exit 6; }
@@ -2608,9 +2598,8 @@ HOOK
         echo "homecloud-link vellum $action $arg code=$code ui=$ui back=$back"
         ;;
     vellum-log)
-        vmoved
         # the last Vellum run's output and whether it still goes, for a server whose reading ended before it did; it
-        # writes nothing but the move, once, of the Vellum unit's files out of Vellum's folder (vmoved)
+        # writes nothing
         running=no
         systemctl is-active --quiet "$vunit.service" 2>/dev/null && running=yes
         tail -n 200 "$vlog" 2>/dev/null

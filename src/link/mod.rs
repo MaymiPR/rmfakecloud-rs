@@ -48,127 +48,30 @@ pub const DISPATCHER_PATH: &str = "/home/root/.homecloud/link.sh";
 pub const KEYS_PATH: &str = "/home/root/.ssh/authorized_keys";
 /// The dispatcher's version (`dispatcher=` in `tablet/link.sh`), which linking writes; the tests hold the two equal.
 #[cfg(test)]
-pub const DISPATCHER_VERSION: u32 = 79;
-/// The dispatcher every action works with: 7 writes a file only when its sha256 is the one the server sent (before
-/// it, BusyBox's head without -c left every written file empty), 8 reads the interface for its fonts, 10 lists the
-/// templates again and resets the interface's start limit before each start it causes, 11 installs triple-tap, 12
-/// the integrations' clients, 13 keeps a crash of the interface on its way out from rebooting the tablet, 14 clears
-/// the masks of a run that was killed before it could, 15 writes the cloud patches' own config.qml, and 16 says what
-/// of each piece is installed and removes the icons rmObsidian's menu entry no longer uses, and 17 says what the
-/// tablet's system is doing (read only) for the tablet's page, and 18 adds the hash table's head and whether the
-/// update service starts at boot, 19 switches automatic updates on and off, and 20 does it while the interface is
-/// stopped, so the interface reads the new setting as it starts again, and 21 says what each client's config.qml
-/// holds (its address and its token's sha256), so the server can tell whether it still accepts it, and 22 runs
-/// Vellum for the package manager (its state read from its files, and add, del and upgrade under the guard), and 23
-/// installs and removes rm-convert, the converter on the tablet, and 24 tries an install on software it was not
-/// tested on, putting back what it replaced when the interface does not run with it, and 25 has the Config tool
-/// (the tablet's settings read without their secrets, one changed at a time, and put back from a copy), and 26 has
-/// Backup and restore (the documents and settings sent as a tar, and put back over what is there), and 27 has the
-/// Files tool (anything listed and downloaded; what is under /home/root written, renamed and deleted), and 28 has
-/// the OS tools (the slots read, the other one checked, an image installed into it, and the next boot switched), and
-/// 29 starts the link's own SSH port on the tailnet, and 30 keeps the tablet's keys, passwords and the link's own
-/// files from a download and asks before one of a file that holds a cloud token, and 31 puts a backup back only once
-/// it arrived whole, document by document, keeping the ones it replaces, and 32 boots another slot next only when
-/// it holds 3.22 or later and its boot partition a bootloader, and 33 lets one action that writes run at a time on
-/// the tablet and starts the interface again when a run that stopped it is cut off, and 34 keeps Wi-Fi passphrases out
-/// of the settings and more of the system's secrets out of Files, and 35 says the board's revision, which an image's
-/// hardware-compatibility is checked against before it is sent, and 36 takes an upload's size and asks before it
-/// replaces a file, and puts the settings back when the interface does not run with a change, and 37 swaps a put back
-/// in document by document with a journal and keeps what each one replaced, to take back from Backups, and 38 says
-/// each slot's boot partition sum and switches only to a slot that is still as it was seen working, and 39 takes an
-/// image's size and no more and removes one a cut-off run leaves, and 40 keeps the Wi-Fi networks out of a backup and
-/// xochitl.conf out of Files downloads, and 41 judges settings by the interface alone, takes over a stale lock in one
-/// step and keeps a process's open files back, and 42 finishes a put back that was cut off before any other action,
-/// and 43 gives back the paste command's one-time secret, which proves the tablet before its key is trusted, and 44
-/// unlinks only when the other keys were written whole, and 45 takes a newer dispatcher over the link's own key, so
-/// Link again needs no password, and 46 refuses a word of the command that is not plain or an extra word before
-/// anything runs, and 49 says the Rust proxy and triple-tap by their own files and status lines, and never runs the
-/// Go proxy's installer or the shell triple-tap over them, and 51 reads the room left in df's POSIX form from the
-/// right (BusyBox wraps a long device name, which made every put back refuse with 0 MB free) and takes a size of at
-/// most 12 digits, so its arithmetic cannot overflow, and 58 moves rmPaprika's AppLoad copy aside into the backup
-/// folder where its sidebar entry opens it, and 59 starts the interface without the mods, builds the hash table again,
-/// runs xovi's debug start, sets the sleep screen, runs Vellum's reenable and uninstall, and says whether Tailscale
-/// SSH is on, and 60 names the sleep screen's copy of the settings as the other copies are, keeps the five newest,
-/// and puts the old picture back when the settings are not written, and 61 runs Vellum in its own unit, keeps what it
-/// had and takes an action back that installed another version than planned or left the interface unsettled, and
-/// says Vellum's sources and keys, and 62 checks its key's tag first and every action's words in their exact form
-/// before the lock, so a word it does not take starts no recovery, and 63 runs a whole Vellum action in its own unit
-/// (see [`VELLUM_UNIT_DISPATCHER`]), and 64 installs an OS image only when the tablet's updater names the key it
-/// checks the image's signature with (`-k` in `09-swupdate-args`), and 65 keeps rmfakecloud-proxy-rs where it is and
-/// points it at this server (see [`RS_PROXY_DISPATCHER`]), and 66 removes several packages
-/// in one Vellum action (`vellum-del` with up to 16 names joined by commas), and says when the start guard clears: a
-/// refusal by it, and `vellum-state`, say `homecloud-link starts count=N clear-in=SECONDS`, the seconds until a
-/// Vellum action is let through again (0 when it is now), and 67 takes the interface's device and user tokens away
-/// when the tablet is unpaired here, so it shows itself as not paired (see [`UNPAIR_DISPATCHER`]), and 68 checks each
-/// name of a `vellum-del` list as it checks one name, and 69 holds off the reboot on a crash also where
-/// emergency.target's own file is in /etc (masking rm-emergency.service, which it requires) and refuses to stop the
-/// interface when the masks cannot hold, and 70 takes back the Rust proxy's settings when its install fails midway,
-/// by its own install with the address it passed on to before, and 71 kept the tablet awake with the pen's input
-/// events (the server no longer asks for it), and 72 restarts the tablet on the owner's press once a new slot waits for
-/// it (`os-reboot`), through the crash guard, and 73 judges the interface alone after a Vellum action when it ran
-/// without the mods before and was not started again: what Vellum added loads at its next start, and 74 reads the
-/// tablet's own battery for an install or a restart into another slot (not the pen's), lets either run from 20% while
-/// it charges, says the battery in `os-state`, and starts the link's SSH over Tailscale once Tailscale is up rather
-/// than failing every 15 seconds until it is, and 75 says its `facts` in one line, read only and with no lock (see
-/// [`readiness::FACTS_DISPATCHER`]), and 76 names the other link keys on the tablet and takes those named off it
-/// (see [`LINK_KEYS_DISPATCHER`]), and 77 installs, repairs and removes rmKeepAwake and says its status line, and no
-/// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), and 78 keeps the Vellum unit's files in a folder of
-/// its own, installs Vellum with its pinned installer (see [`VELLUM_INSTALL_DISPATCHER`]) and says the sleep screen
-/// in `system`, and 79 installs and removes Tailscale as a piece of its own (see [`TAILSCALE_DISPATCHER`]).
-pub const CURRENT_DISPATCHER: u32 = 79;
+pub const DISPATCHER_VERSION: u32 = 80;
+/// This server's dispatcher, the one linking puts on the tablet: a linked tablet with an older one gets this one over
+/// the link's own key at Link again (see [`DISPATCHER_PUT`]).
+pub const CURRENT_DISPATCHER: u32 = 80;
+/// The oldest dispatcher this server works with, set by each release to its own: the server runs no action on a
+/// tablet with an older one and reads no more of it than its `status`, and asks it to Link again. A dispatcher newer
+/// than the floor gates what it adds by its own number until the next release raises the floor.
+pub const FLOOR_DISPATCHER: u32 = 80;
 
-/// From dispatcher 79 the link installs Tailscale's pinned static programs in a folder of its own and runs them as a
-/// unit of its own on Tailscale's state (`tailscale-file`, `tailscale-setup`), and says its version in `pieces`.
-pub const TAILSCALE_DISPATCHER: u32 = 79;
-
-/// From dispatcher 78 the link installs Vellum on a tablet without it (`vellum-install`): the release of vellum-cli's
-/// installer it pins, received from the server, run in the Vellum unit. The unit's log, exit code and snapshot live in
-/// /home/root/.homecloud/vellum, so Vellum's own uninstall, which deletes Vellum's folder, takes none of them.
-pub const VELLUM_INSTALL_DISPATCHER: u32 = 78;
-
-/// From dispatcher 77 the link runs rmKeepAwake's own install, repair and uninstall (`keepawake-file`,
-/// `keepawake-setup`) and its `on`, `off` and `status` (`keepawake`), beside anything, and says its version in `pieces`.
-pub const KEEPAWAKE_DISPATCHER: u32 = 77;
-
-/// From dispatcher 76 the link names the other link keys in the tablet's authorized_keys by their tags' ids
-/// (`link-keys`), and takes the lines of those named off it (`link-keys-drop`), never its own and never a line that
-/// is not a link key's.
-pub const LINK_KEYS_DISPATCHER: u32 = 76;
-
-/// From dispatcher 67 Unpair tells a linked tablet (`unpair`): it takes its tokens out of xochitl.conf.
-pub const UNPAIR_DISPATCHER: u32 = 67;
-
-/// From dispatcher 58 the link moves rmPaprika's AppLoad copy aside (`client-remove rmpaprika/appload`).
-pub const SIDEBAR_ONLY_DISPATCHER: u32 = 58;
-/// The first software on which rmPaprika's own sidebar entry opens it, so the AppLoad copy is left out.
+/// From dispatcher 58 the link moves rmPaprika's AppLoad copy aside (`client-remove rmpaprika/appload`), on software
+/// from this one, where rmPaprika's own sidebar entry opens it.
 pub const SIDEBAR_FROM: &str = "3.29.1";
-/// From dispatcher 59 the tablet page's own actions (see [`CURRENT_DISPATCHER`]).
-pub const TOOLS_DISPATCHER: u32 = 59;
 /// How long building the hash table may take: the owner types the passcode on the tablet while it runs.
 const HASHTAB_LIMIT: Duration = Duration::from_secs(960);
 /// The picture the tablet shows asleep, and the most it may be.
 pub const SLEEP_SCREEN: &str = "/home/root/.homecloud/sleep-screen.png";
 pub const SLEEP_SCREEN_LARGEST: usize = 8 * 1024 * 1024;
 
-/// From dispatcher 61 Vellum's actions take a planned version, are taken back when they fail it, and run in their
-/// own unit, whose output `vellum-log` reads; `vellum-state` says the sources, the keys' sums, `stale=` and the snapshot.
-pub const VELLUM_TRIAL_DISPATCHER: u32 = 61;
-/// From dispatcher 63 a Vellum action runs whole in its own unit, which holds the guard and the tablet's lock to its
-/// end: a dropped link stops neither the check nor the take back; each run of Vellum has a time and a memory limit;
-/// an earlier action that did not finish is taken back first; a failed take back is said (`back=failed`); and the
-/// interface keeps one of its 4 starts in 10 minutes for a crash restart. The server runs Vellum's writing actions only from it.
-pub const VELLUM_UNIT_DISPATCHER: u32 = 63;
-/// From dispatcher 66 `vellum-del` takes up to 16 names joined by commas as one action.
-pub const VELLUM_MANY_DISPATCHER: u32 = 66;
-/// From dispatcher 69 a crash of the interface on its way out reboots no tablet: the guard also holds off emergency.target.
-pub const CRASH_GUARD_DISPATCHER: u32 = 69;
 /// The most names one `vellum-del` takes.
 pub const VELLUM_MANY_NAMES: usize = 16;
 
-/// From dispatcher 45 the dispatcher replaces itself with a newer one sent over the link's key (`dispatcher-put`).
+/// From dispatcher 45 the dispatcher replaces itself with a newer one sent over the link's key (`dispatcher-put`):
+/// Link again needs no password. Not a gate of what the link does: an older one is linked again with the command.
 pub const DISPATCHER_PUT: u32 = 45;
-/// The dispatcher that runs Vellum.
-pub const VELLUM_DISPATCHER: u32 = 22;
 /// How long a Vellum action that writes may take: a package of some MB over the tablet's Wi-Fi.
 const VELLUM_WRITE: Duration = Duration::from_secs(600);
 /// How long reading Vellum's state may take.
@@ -178,8 +81,6 @@ const VELLUM_READ: Duration = Duration::from_secs(60);
 const TAILSCALE_REREAD: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const TAILSCALE_REREAD: Duration = Duration::from_millis(50);
-/// The dispatcher that reads the clients' config.qml files.
-pub const CONFIGS_DISPATCHER: u32 = 21;
 /// The clients whose config.qml the link writes, by the folder under /home/root/.config each one reads.
 pub const CLIENTS: [&str; 3] = ["homecloud", "rmobsidian", "rmpaprika"];
 /// When a client's token was refused lately, by client: the tablet's page says so when it happens again and again.
@@ -303,8 +204,6 @@ pub fn redo_left(info: &LinkInfo) -> Vec<&'static str> {
         .collect()
 }
 
-/// The dispatcher that tries an install on software it was not tested on.
-pub const TRIAL_DISPATCHER: u32 = 24;
 /// An install tried on software it was not tested on.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Try {
@@ -352,11 +251,6 @@ fn did_not_work(version: &str, runs: bool) -> LinkError {
     })
 }
 
-/// The dispatcher that says what the tablet's system is doing.
-pub const SYSTEM_DISPATCHER: u32 = 17;
-/// The oldest dispatcher a link still works with: Check link and Fetch templates need no more. An action that needs
-/// a newer one says so (`Action::needs`).
-const OLDEST_DISPATCHER: u32 = 2;
 /// Where xovi's qt-resource-rebuilder reads the interface's patches.
 pub const XOVI_PATCHES: &str = "/home/root/xovi/exthome/qt-resource-rebuilder";
 /// The most a tablet's answer to an action may hold.
@@ -749,35 +643,6 @@ impl Action {
             Action::Pair | Action::Reapply => Some("proxy"),
             Action::InstallTripletap => Some("tripletap"),
             _ => None,
-        }
-    }
-
-    /// The oldest dispatcher that has this action.
-    pub fn needs(self) -> u32 {
-        match self {
-            Action::FetchTemplates => 2,
-            // dispatcher 7 writes a file only when it arrived whole; 13 keeps a crash of the interface on its way out
-            // from rebooting the tablet, and 14 clears what a killed run left of that, so every action that starts the
-            // interface needs it
-            Action::FetchFonts => 8,
-            Action::Restart | Action::Reapply | Action::InstallTripletap | Action::InstallPaprika => 14,
-            // 16 says which Home cloud patch the tablet has, which rmObsidian's menu entry needs, and removes its old icons
-            Action::InstallObsidian => 16,
-            // 15 writes the cloud patches' own config.qml, which both write with the patches
-            Action::InstallPatches | Action::Pair => 15,
-            Action::UpdatesOff | Action::UpdatesOn => 20,
-            Action::RepairConfig => CONFIGS_DISPATCHER,
-            Action::InstallConverter | Action::RemoveConverter => 23,
-            Action::StockStart
-            | Action::RebuildHashtable
-            | Action::XoviDebug
-            | Action::SleepScreen
-            | Action::SleepScreenReset => TOOLS_DISPATCHER,
-            Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll => VELLUM_UNIT_DISPATCHER,
-            Action::VellumInstall => VELLUM_INSTALL_DISPATCHER,
-            Action::Unpair => UNPAIR_DISPATCHER,
-            Action::InstallKeepawake | Action::RepairKeepawake | Action::RemoveKeepawake => KEEPAWAKE_DISPATCHER,
-            Action::InstallTailscale | Action::RemoveTailscale => TAILSCALE_DISPATCHER,
         }
     }
 
@@ -2462,35 +2327,31 @@ impl Links {
                 return Err(e);
             }
         };
-        // triple-tap's version, from a dispatcher that can say
-        let tripletap = if dispatcher >= Action::InstallTripletap.needs() { tripletap_version(&mut conn).await } else { None };
-        // masks a killed run left behind are cleared by any call of dispatcher 14; noted when it happened
-        if dispatcher >= 14 && conn.run("guard", b"").await.is_ok_and(|o| o.stdout.trim() == "homecloud-link guard cleared") {
+        // a dispatcher below the floor is read no further: the page asks for Link again
+        let floor = dispatcher >= FLOOR_DISPATCHER;
+        let tripletap = if floor { tripletap_version(&mut conn).await } else { None };
+        // masks a killed run left behind are cleared by any call; noted when it happened
+        if floor && conn.run("guard", b"").await.is_ok_and(|o| o.stdout.trim() == "homecloud-link guard cleared") {
             tracing::info!(target: "audit", "tablet link: device {device}: masks a killed run left behind were cleared");
         }
-        // the integrations' clients, from a dispatcher that can say
-        let said = if dispatcher >= 14 { conn.run("clients", b"").await.ok().map(|o| o.stdout) } else { None };
+        // the integrations' clients
+        let said = if floor { conn.run("clients", b"").await.ok().map(|o| o.stdout) } else { None };
         let clients = said.as_deref().and_then(clients::installed);
-        // what of each piece is installed: dispatcher 16 says it at once, an older one in parts
-        let installed = if dispatcher >= PIECES_DISPATCHER {
-            pieces(&mut conn).await.ok()
-        } else {
-            let installer = conn.run("installed", b"").await.ok().map(|o| o.stdout);
-            Some(pieces::from_older(tripletap.as_deref(), said.as_deref(), installer.as_deref()))
-        };
-        // what the system is doing, read only, from a dispatcher that can say
-        let system = if dispatcher >= SYSTEM_DISPATCHER { conn.run("system", b"").await.ok().and_then(|o| system_of(&o.stdout)) } else { None };
+        // what of each piece is installed
+        let installed = if floor { pieces(&mut conn).await.ok() } else { None };
+        // what the system is doing, read only
+        let system = if floor { conn.run("system", b"").await.ok().and_then(|o| system_of(&o.stdout)) } else { None };
         // what each client's config.qml holds, to check its token against this server's
-        let configs = if dispatcher >= CONFIGS_DISPATCHER { read_configs(&mut conn).await } else { None };
-        // the slot it runs from, read only, from a dispatcher that can say: a restart into the other slot is seen
-        let slot = if dispatcher >= os::OS_DISPATCHER { conn.run("os-state", b"").await.ok().and_then(|o| os::running_slot(&o.stdout)) } else { None };
+        let configs = if floor { read_configs(&mut conn).await } else { None };
+        // the slot it runs from, read only: a restart into the other slot is seen
+        let slot = if floor { conn.run("os-state", b"").await.ok().and_then(|o| os::running_slot(&o.stdout)) } else { None };
         let other = conn.run("echo not-an-action", b"").await?;
         if other.code == Some(0) || other.stdout.contains("not-an-action") {
             conn.close().await;
             return Err(LinkError::NotForced);
         }
         // the other link keys on the tablet: the replaced links' go, the ones this server does not know are said
-        if dispatcher >= LINK_KEYS_DISPATCHER {
+        if floor {
             self.tend_keys(device, &mut conn, &mut info).await;
         }
         conn.close().await;
@@ -2570,7 +2431,7 @@ impl Links {
         if !info.linked {
             return Err(LinkError::NotLinked);
         }
-        if info.dispatcher < LINK_KEYS_DISPATCHER {
+        if info.dispatcher < FLOOR_DISPATCHER {
             return Err(LinkError::Outdated);
         }
         let key = self.key(device)?;
@@ -2617,7 +2478,6 @@ impl Links {
         let word = |w: &str| !w.is_empty() && w.len() <= 64 && w.as_bytes()[0].is_ascii_alphanumeric() && w.bytes().all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b));
         // vellum-del takes one name, or several joined by commas (none empty, none all)
         let names: Vec<&str> = arg.split(',').collect();
-        let many = names.len() > 1;
         let named = if action == "vellum-del" { names.len() <= VELLUM_MANY_NAMES && arg.len() <= 256 && names.iter().all(|n| word(n) && *n != "all") } else { word(arg) };
         let planned = version.is_empty() || (word(version) && matches!(action, "vellum-add" | "vellum-upgrade") && arg != "all");
         let writes = match action {
@@ -2633,20 +2493,14 @@ impl Links {
         conn.key(&key).await?;
         let result = async {
             let (software, dispatcher, _) = status(&mut conn).await?;
-            if dispatcher < VELLUM_DISPATCHER {
+            if dispatcher < FLOOR_DISPATCHER {
                 return Err(LinkError::Outdated);
             }
             if !tested(&software) {
                 return Err(LinkError::Untested(software));
             }
-            if (!version.is_empty() || action == "vellum-log") && dispatcher < VELLUM_TRIAL_DISPATCHER {
-                return Err(LinkError::Outdated);
-            }
             if !writes {
                 return conn.run_for(action, b"", VELLUM_READ).await;
-            }
-            if dispatcher < VELLUM_UNIT_DISPATCHER || (many && dispatcher < VELLUM_MANY_DISPATCHER) {
-                return Err(LinkError::Outdated);
             }
             // a recipe's hooks may stop and start the interface: not while it fails by itself
             steady(&mut conn).await?;
@@ -2799,8 +2653,7 @@ impl Links {
         let result = async {
             let (version, dispatcher, _) = status(&mut conn).await?;
             seen = dispatcher;
-            // dispatcher 3 to 9 kept the templates' glob from expanding: they list no templates
-            if dispatcher < action.needs() || (action == Action::FetchTemplates && (3..10).contains(&dispatcher)) {
+            if dispatcher < FLOOR_DISPATCHER {
                 return Err(LinkError::Outdated);
             }
             // only what depends on the software waits for Install anyway on one it was not tested on, and then runs as
@@ -2810,14 +2663,9 @@ impl Links {
                 return Err(LinkError::Untested(version));
             }
             let trying = action.tried_piece().filter(|_| !tested(&version));
-            if trying.is_some() {
-                if !(self.anyway && input.anyway) {
-                    let v = if version.is_empty() { "unknown".into() } else { version };
-                    return Err(if self.anyway { LinkError::Unsupported(v) } else { LinkError::Untested(v) });
-                }
-                if dispatcher < TRIAL_DISPATCHER {
-                    return Err(LinkError::Outdated);
-                }
+            if trying.is_some() && !(self.anyway && input.anyway) {
+                let v = if version.is_empty() { "unknown".into() } else { version };
+                return Err(if self.anyway { LinkError::Unsupported(v) } else { LinkError::Untested(v) });
             }
             // records how a trial went, for the row
             let tried = |info: &mut LinkInfo, worked: bool| {
@@ -2826,7 +2674,7 @@ impl Links {
                 }
             };
             // a file changed on the tablet by hand is replaced only when the owner chose Reinstall
-            if let (Some(piece), true) = (action.piece(), dispatcher >= PIECES_DISPATCHER && !input.replace) {
+            if let Some(piece) = action.piece().filter(|_| !input.replace) {
                 let had = pieces(&mut conn).await?;
                 if pieces::states(&had, dispatcher).get(piece).is_some_and(|p| p.state == "changed") {
                     return Err(LinkError::Refused("it was changed on the tablet: Reinstall replaces it".into()));
@@ -2835,10 +2683,9 @@ impl Links {
             // the Go proxy's installer and the shell triple-tap never go over the Rust tool that took their place: the
             // Rust proxy is kept and only pointed at this server, by its own install
             let mut rust_proxy = false;
-            if let (Some(piece), true) = (action.over_rust(), dispatcher >= PIECES_DISPATCHER) {
+            if let Some(piece) = action.over_rust() {
                 let had = pieces(&mut conn).await?;
                 match pieces::rust_tool(&had, piece) {
-                    Some(pieces::RUST_PROXY) if dispatcher < RS_PROXY_DISPATCHER => return Err(LinkError::Outdated),
                     Some(pieces::RUST_PROXY) => rust_proxy = true,
                     Some(tool) => return Err(LinkError::Refused(format!("the tablet runs {tool}, which this server does not replace with the original"))),
                     None => {}
@@ -3035,7 +2882,7 @@ impl Links {
                     client_config(&mut conn, "rmpaprika/config.qml", input).await?;
                     // without a trial the copy goes before the restart, so AppLoad never lists it again; a trial keeps
                     // it until the interface is known to run with the sidebar entry
-                    let set_aside = sidebar_only && seen >= SIDEBAR_ONLY_DISPATCHER;
+                    let set_aside = sidebar_only;
                     if set_aside && trying.is_none() {
                         appload_aside(&mut conn).await?;
                     }
@@ -3310,7 +3157,7 @@ impl Links {
         }
         .await;
         // what each client's config.qml holds now, for its row
-        if result.is_ok() && seen >= CONFIGS_DISPATCHER && action != Action::RepairConfig {
+        if result.is_ok() && action != Action::RepairConfig {
             if let (Some(c), Some(mut now)) = (read_configs(&mut conn).await, self.info(device)) {
                 now.configs = c;
                 if let Err(e) = self.save(device, &now) {
@@ -3319,7 +3166,7 @@ impl Links {
             }
         }
         // what is installed now, for the pages' rows
-        if result.is_ok() && seen >= PIECES_DISPATCHER {
+        if result.is_ok() {
             if let (Ok(had), Some(mut now)) = (pieces(&mut conn).await, self.info(device)) {
                 now.installed = had;
                 if let Err(e) = self.save(device, &now) {
@@ -3467,9 +3314,6 @@ async fn status(conn: &mut Conn) -> Result<(String, u32, String), LinkError> {
     let mut words = rest.split_whitespace();
     let version = words.next().unwrap_or("").to_string();
     let dispatcher: u32 = words.next().and_then(|d| d.parse().ok()).unwrap_or(1);
-    if dispatcher < OLDEST_DISPATCHER {
-        return Err(LinkError::Outdated);
-    }
     let board = words.collect::<Vec<_>>().join(" ").chars().filter(|c| !c.is_control()).take(64).collect();
     Ok((version, dispatcher, board))
 }
@@ -3545,9 +3389,6 @@ pub(crate) fn hashtab_software(hex: &str) -> Option<String> {
     }
     None
 }
-
-/// The dispatcher that says what of each piece is installed.
-pub const PIECES_DISPATCHER: u32 = 16;
 
 fn patch_sum(name: &str) -> String {
     crate::tablet::PATCHES.iter().find(|(n, _)| *n == name).map(|(_, body)| proxy::sha256(body.as_bytes())).unwrap_or_default()
@@ -3657,9 +3498,6 @@ async fn rs_proxy(conn: &mut Conn, upstream: &str, restart_anyway: bool) -> Resu
 
 /// The one sentence for a Rust proxy on the tablet that is not a build this server knows.
 pub const UNKNOWN_RUST_PROXY: &str = "the tablet has an rmfakecloud-proxy this server does not know: run `/home/root/rmfakecloud/rmfakecloud-proxy uninstall` on the tablet, then Pair again";
-
-/// The dispatcher that keeps the Rust proxy and points it at this server (`rs-proxy install`).
-pub const RS_PROXY_DISPATCHER: u32 = 65;
 
 /// Whether the tablet's interface still holds a device token; None from a dispatcher older than 5. The token itself
 /// never leaves the tablet.

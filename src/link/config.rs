@@ -1,12 +1,10 @@
 //! The Config tool: the tablet's settings file (`xochitl.conf`) read with its secrets left out, one setting changed
 //! at a time, and the whole file put back from one of the copies kept before each change (dispatcher 25).
 
-use super::{status, steady, system_of, tested, Conn, LinkError, Links, Output};
+use super::{status, FLOOR_DISPATCHER, steady, system_of, tested, Conn, LinkError, Links, Output};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-/// The dispatcher that has the Config tool.
-pub const CONFIG_DISPATCHER: u32 = 25;
 /// Writing stops and starts the interface.
 const WRITE: Duration = Duration::from_secs(180);
 
@@ -76,7 +74,7 @@ impl Links {
         let mut conn = Self::reach(&info).await?;
         conn.key(&key).await?;
         let (version, dispatcher, _) = status(&mut conn).await?;
-        if dispatcher < CONFIG_DISPATCHER {
+        if dispatcher < FLOOR_DISPATCHER {
             conn.close().await;
             return Err(LinkError::Outdated);
         }
