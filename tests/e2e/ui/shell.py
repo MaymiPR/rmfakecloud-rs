@@ -280,9 +280,41 @@ for w in (1600, 1180, 1000, 900, 800, 761, 640, 390, 320):
 check(all(v == [0, 0] for v in bar_widths.values()), "from 320 to 1600 px neither the page nor the top bar scrolls sideways: %s" % bar_widths)
 page.set_viewport_size({"width": 900, "height": 700})
 page.wait_for_timeout(250)
-places = page.locator(".places a:visible, .bottom-places a:visible").all_inner_texts()
+places = page.locator(".places a:visible").all_inner_texts()
 check([t.split("\n")[0].strip() for t in places][:4] == ["Tablet", "Documents", "Connections", "Settings"] and page.get_by_role("link", name="Update available: 9.9.9").count() == 1,
-      "at 900 px the four places are all on screen and the update is still there, by its name: %s" % places)
+      "at 900 px the four places are all in the top bar and the update is still there, by its name: %s" % places)
+# the top bar keeps the four places as words down to a phone, folding the rest: Find anything to its icon, the
+# server's line to its dot (the version on its tip); a phone has them in the bar at the bottom. At every width the
+# finder, the look, the account menu and the server's dot stay reachable
+bar = {}
+for w in (1280, 900, 640, 375):
+    page.set_viewport_size({"width": w, "height": 700})
+    page.wait_for_timeout(250)
+    bar[w] = {
+        "top": [t.split("\n")[0].strip() for t in page.locator(".places a:visible").all_inner_texts()],
+        "bottom": page.locator(".bottom-places").is_visible(),
+        "find": page.get_by_role("button", name="Find anything").is_visible(),
+        "find_words": page.locator(".find-open kbd").is_visible(),
+        "version": page.locator(".server-version").is_visible(),
+        "dot": page.locator(".top .server-dot").is_visible(),
+        "look": page.locator(".who .btn.icon").first.is_visible(),
+        "account": page.get_by_role("button", name="Account menu").is_visible(),
+        "sideways": page.evaluate("() => document.querySelector('.top').scrollWidth - document.querySelector('.top').clientWidth"),
+    }
+four = ["Tablet", "Documents", "Connections", "Settings"]
+check(all(bar[w]["top"] == four and not bar[w]["bottom"] for w in (1280, 900, 640)) and bar[375]["bottom"] and bar[375]["top"] == [],
+      "the four places stay in the top bar as words down to 640 px, and only a phone has the bar at the bottom: %s" % bar)
+check(bar[1280]["find_words"] and bar[1280]["version"] and not bar[640]["find_words"] and not bar[640]["version"],
+      "wide, Find anything and the version are written out; at 640 px they fold to an icon and the dot: %s" % bar)
+check(all(b["find"] and b["dot"] and b["look"] and b["account"] and b["sideways"] <= 0 for b in bar.values()),
+      "at 1280, 900, 640 and 375 px the finder, the server's dot, the look and the account menu stay in reach, with no sideways scroll: %s" % bar)
+page.set_viewport_size({"width": 640, "height": 700})
+page.wait_for_timeout(250)
+page.locator(".top .server-dot").focus()
+tip = page.get_by_role("tooltip")
+tip.wait_for(timeout=5000)
+check("rmfakecloud" in tip.inner_text().lower() or any(c.isdigit() for c in tip.inner_text()), "folded, the dot's tip says the version: %s" % tip.inner_text())
+page.keyboard.press("Escape")
 page.set_viewport_size({"width": 1280, "height": 800})
 page.unroute("**/ui/api/admin/updates")
 # text from the server never widens a page: a 200-character word in every name, line and value still leaves no page

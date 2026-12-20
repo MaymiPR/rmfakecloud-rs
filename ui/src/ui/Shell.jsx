@@ -41,9 +41,11 @@ function PasscodeResets() {
 
 // Whether the server answers, as a dot before the version: green while it does, red when it stopped answering. Asked
 // again every 30 seconds while the page is in view.
-function ServerDot({ up, at }) {
+function ServerDot({ up, at, about }) {
   if (up === null) return null;
-  const label = up ? `The server is up, checked ${at.toLocaleTimeString()}` : `The server does not answer, checked ${at.toLocaleTimeString()}`;
+  const said = up ? `The server is up, checked ${at.toLocaleTimeString()}` : `The server does not answer, checked ${at.toLocaleTimeString()}`;
+  // in a narrow window the version folds into the dot: its tip says it, on a hover or a tap
+  const label = about ? `${said}. ${about}` : said;
   return <Tip text={label}><span className={`server-dot${up ? " up" : " down"}`} role="status" aria-label={label} tabIndex={0} /></Tip>;
 }
 
@@ -69,11 +71,12 @@ function ServerVersion({ admin }) {
   const built = v.built && !Number.isNaN(Date.parse(v.built)) ? new Date(v.built) : null;
   const release = `https://github.com/MaymiPR/rmfakecloud-rs/releases/tag/${v.version}`;
   const when = built ? `${built.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${built.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : v.revision || "";
+  const about = `${v.name} ${v.version}${v.channel ? `, the ${v.channel} image` : ""}${v.revision ? `, build ${v.revision}` : ""}${built ? `, made ${built.toLocaleString()}` : ""}`;
   return (
     <div className="server-line">
       <div className="server-top">
-        <ServerDot {...up} />
-        <Tip text={`${v.name} ${v.version}${v.channel ? `, the ${v.channel} image` : ""}${v.revision ? `, build ${v.revision}` : ""}${built ? `, made ${built.toLocaleString()}` : ""}: opens the release notes of ${v.version}`}>
+        <ServerDot {...up} about={about} />
+        <Tip text={`${about}: opens the release notes of ${v.version}`}>
           <a className="server-version" href={release} target="_blank" rel="noopener noreferrer">{v.version}</a>
         </Tip>
       </div>
@@ -117,8 +120,11 @@ function useNeedsCount() {
 }
 
 // The top bar never scrolls sideways: when what it holds does not fit the window (a half-screen window, a long name,
-// an update to tell), it steps down until it does. 1: no name by the account button and the update as its dot;
-// 2: the four places move to the bar at the bottom, as on a phone; 3: no server version.
+// an update to tell), it folds one part at a time until it does, and the four places keep their words in it.
+// 1: no name by the account button, and the update as its dot; 2: Find anything as its icon; 3: the server's line as
+// its dot, the version on the dot's tip; 4: the logo without the name, the places closer. Only when even that does
+// not fit (5) do the places go to the bar at the bottom; on a phone they are there anyway.
+const FOLDS = ["who", "find", "server", "brand", "bottom"];
 function useBarFit() {
   const ref = useRef(null);
   useLayoutEffect(() => {
@@ -126,8 +132,9 @@ function useBarFit() {
     const top = shell && shell.querySelector(".top");
     if (!top) return undefined;
     const fit = () => {
-      for (let level = 0; level <= 3; level += 1) {
+      for (let level = 0; level <= FOLDS.length; level += 1) {
         shell.dataset.fit = String(level);
+        shell.dataset.fold = FOLDS.slice(0, level).join(" ");
         if (top.scrollWidth <= top.clientWidth) return;
       }
     };
@@ -163,7 +170,7 @@ export default function Shell({ children }) {
   return (
     <div className="shell" ref={shellRef}>
       <header className="top">
-        <Link className="brand" to="/tablet"><Logo />rmfakecloud</Link>
+        <Link className="brand" to="/tablet"><Logo /><span className="brand-name">rmfakecloud</span></Link>
         <nav className="places" aria-label="Main">{place(false)}</nav>
         <span className="top-space" />
         <FindAnything admin={admin} />
