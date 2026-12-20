@@ -678,6 +678,12 @@ input[type="radio"] {
   box-shadow: 0 0 0 3px var(--c-ok-soft);
 }
 
+/* a newer version is out: the update's blue, as its dot elsewhere */
+.server-dot.update {
+  background: var(--pen);
+  box-shadow: 0 0 0 3px var(--c-accent-soft);
+}
+
 .server-dot.down {
   background: var(--danger);
   box-shadow: 0 0 0 3px var(--c-bad-soft);
@@ -1596,12 +1602,6 @@ dialog.sheet .sheet-text {
     flex-basis: 100%;
   }
 
-  .rail .server-update {
-    padding: 0;
-    text-align: center;
-  }
-
-  .rail .server-update .update-text,
   .who-name {
     display: none;
   }
@@ -2538,23 +2538,16 @@ h1 .ig-dot {
   vertical-align: 0.15em;
 }
 
-/* a newer server version, over the server's line: one quiet line that opens Settings, Server */
-.server-update {
-  display: block;
-  overflow: hidden;
-  color: var(--c-muted);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+/* with a newer version the server's line opens Settings, Server: it reads as the line, not as a link */
+a.server-top,
+a.server-dot-link {
+  color: inherit;
   text-decoration: none;
 }
 
-.server-update:hover {
+a.server-top:hover .server-version {
   color: var(--c-text);
-}
-
-.server-update .update-dot {
-  margin: 0 0.4rem 0 0;
+  text-decoration: underline;
 }
 
 /* a state in a word with its colour (Mark): the word says it, the colour repeats it */
