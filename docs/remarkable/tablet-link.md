@@ -192,8 +192,9 @@ These reads only read: the dispatcher's `system` action reads `/etc/os-release`,
 `--next-boot`, `/sys/devices/platform/lpgpr/swu_status`, the `AutoUpdate` line of `xochitl.conf` (the tablet's own
 switch writes it, and stops or starts `update-engine`), whether `update-engine` is active and enabled, whether xovi
 is loaded into the running interface, which of xovi, qt-resource-rebuilder, AppLoad, the hash table and Vellum are
-there, their versions from Vellum's package list, the software Vellum was last set up on, and the first 128 bytes
-of the hash table. It runs none of the updater's scripts and changes nothing.
+there, their versions from Vellum's package list, the software Vellum was last set up on, the first 128 bytes
+of the hash table, and from dispatcher 78 whether `xochitl.conf` names a sleep screen of its own (`SleepScreenPath`,
+`sleepscreen=custom` or `default`). It runs none of the updater's scripts and changes nothing.
 
 The hash table (`/home/root/xovi/exthome/qt-resource-rebuilder/hashtab`) is a run of entries, each an 8-byte key, a
 4-byte length and its bytes; one key holds the software the table was built for. **Hashtable** says **Matches**
@@ -724,8 +725,17 @@ of the web ui:
 - Each run of Vellum has a unit of its own, `homecloud-vellum-run`, which ends it after 10 minutes or at 256 MiB of
   memory ([`MemoryMax=`](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html#MemoryMax=bytes)).
   A run ended there counts as failed. The output of every run goes to
-  `/home/root/.vellum/state/homecloud-vellum.log`; `vellum-log` gives its last 200 lines, whether the action still
-  runs and its exit code.
+  `/home/root/.homecloud/vellum/homecloud-vellum.log`; `vellum-log` gives its last 200 lines, whether the action still
+  runs and its exit code. The log, the exit code and what is kept for a take back live in that folder of the link's
+  own from dispatcher 78, because Vellum's own uninstall deletes `/home/root/.vellum` whole; a dispatcher before 78
+  kept them in `/home/root/.vellum/state`, and the first Vellum action of 78 moves them.
+- `vellum-install SHA256` (from dispatcher 78) puts Vellum on a tablet that has no `/home/root/.vellum`. The server
+  downloads vellum-cli's installer,
+  [`bootstrap.sh`](https://github.com/vellum-dev/vellum-cli#installation), checks it against the sha256 its README
+  gives, and sends it; the dispatcher takes only that pinned release, checks it again as it arrives, and runs it with
+  `bash` in the Vellum unit, under the same limits as a run of Vellum, then deletes it. The installer downloads apk,
+  Vellum and Vellum's package key, each checked against a sha256 it pins, into `/home/root/.vellum`, installs
+  mount-utils, adds Vellum to `/home/root/.bashrc` and starts nothing.
 - What Vellum has (its world file and each package's version) is kept first, and noted as kept until the action
   ends. The next action that finds it still kept (a power cut, a unit ended at its limit) takes that earlier action
   back first, from what it kept, before it keeps anything new (`back=earlier`).

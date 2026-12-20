@@ -886,6 +886,9 @@ fn the_software_version_is_read_and_checked() {
     let sys = system_of("homecloud-link system os=3.29.1.0 active=/dev/mmcblk0p3 next=none pending=0 xoviversion= mods=yes\n").unwrap();
     assert_eq!(sys.into_iter().collect::<Vec<_>>(), [("active".into(), "/dev/mmcblk0p3".into()), ("mods".into(), "yes".into()), ("os".into(), "3.29.1.0".into()), ("pending".into(), "0".into())], "what the tablet could not read is left out");
     assert_eq!(system_of("something else"), None);
+    // from dispatcher 78 whether the sleep screen is the tablet's own
+    assert_eq!(system_of("homecloud-link system os=3.29.1.0 sleepscreen=custom").unwrap().get("sleepscreen").map(String::as_str), Some("custom"));
+    assert!(super::DISPATCHER.contains("\"sleepscreen=$(if grep -q '^SleepScreenPath=.' \"$conf\""), "read from the line the sleep screen action writes");
     let long = "x".repeat(65);
     let sys = system_of(&format!("homecloud-link system os=3.29.1.0 made=up engine={long} webui=true")).unwrap();
     assert_eq!(sys.into_iter().collect::<Vec<_>>(), [("os".into(), "3.29.1.0".into()), ("webui".into(), "true".into())], "only the words the server reads, short");
@@ -3687,7 +3690,7 @@ const ACTION_WORDS: &[(&str, u8, u8, &str)] = &[
     ("vellum-del", 1, 1, "demo"), ("vellum-upgrade", 1, 2, "demo"), ("vellum-log", 0, 0, ""), ("clients", 0, 0, ""), ("guard", 0, 0, ""),
     ("steady", 0, 0, ""), ("trial", 1, 1, "begin"), ("restart", 0, 0, ""), ("unlink", 0, 0, ""),
     ("stock", 0, 0, ""), ("hashtab-rebuild", 0, 0, ""), ("xovi-debug", 0, 0, ""), ("vellum-reenable", 0, 0, ""),
-    ("vellum-uninstall", 1, 1, "keep"), ("sleep-screen", 1, 1, "reset"), ("unpair", 0, 0, ""), ("facts", 0, 0, ""),
+    ("vellum-uninstall", 1, 1, "keep"), ("vellum-install", 1, 1, "ae062f89dad4e3d5e6e44c1314293d966013a0d75a875e689503a5d005a61b53"), ("sleep-screen", 1, 1, "reset"), ("unpair", 0, 0, ""), ("facts", 0, 0, ""),
     ("keepawake", 1, 1, "status"), ("keepawake-file", 1, 1, "837fef38dacebf196b0ff012b59c10440f3ff23a2270d7c70b4f01aa6a608535"), ("keepawake-setup", 1, 1, "repair"),
     ("link-keys", 0, 0, ""), ("link-keys-drop", 1, 1, "old"),
 ];
@@ -5024,10 +5027,10 @@ fn a_vellum_action_finishes_in_its_unit_when_the_link_drops() {
     // let Vellum go on: the unit checks, takes back and starts the interface without the dispatcher
     std::fs::remove_file(t.at("block")).unwrap();
     t.wait_for("the unit's end", || !t.at("vrunning").exists());
-    let log = t.read("home/root/.vellum/state/homecloud-vellum.log");
+    let log = t.read("home/root/.homecloud/vellum/homecloud-vellum.log");
     assert!(log.ends_with("homecloud-link vellum vellum-add demo code=7 ui=restored back=taken\n"), "{log}");
     assert_eq!(t.read("home/root/.vellum/etc/apk/world"), "demo\n", "the world as it was");
-    assert_eq!(t.read("home/root/.vellum/state/homecloud-before.state").trim(), "restored");
+    assert_eq!(t.read("home/root/.homecloud/vellum/homecloud-before.state").trim(), "restored");
     assert!(!t.at("masked").exists() && !t.at("run/homecloud-link.lock").exists() && !t.at("down").exists(), "the unit let go of all, the interface runs");
     assert_eq!(t.run("vellum-log").1.lines().last(), Some("homecloud-link vellum-log running=no code=7"));
 }
@@ -5051,6 +5054,48 @@ fn an_add_to_an_interface_running_without_the_mods_is_kept() {
 }
 
 #[test]
+fn vellum_installs_with_its_pinned_installer_only_where_it_is_not() {
+    if no_sh() {
+        return;
+    }
+    let t = VellumTablet::new();
+    let r = t.root.clone();
+    // a stand-in for vellum-cli's installer, pinned in place of the real one's sum
+    let boot = format!("echo \"bootstrap ran $HOME\" >> \"{r}/log\"\nmkdir -p \"{r}/home/root/.vellum/bin\"\necho installed\n");
+    let sum = super::proxy::sha256(boot.as_bytes());
+    let pinned = super::clients::VELLUM_BOOTSTRAP_SUM;
+    let dispatcher = std::fs::read_to_string(t.at("link.sh")).unwrap();
+    assert!(dispatcher.contains(&format!("vboot_sum={pinned}")), "the dispatcher pins the installer the server fetches");
+    std::fs::write(t.at("link.sh"), dispatcher.replace(pinned, &sum)).unwrap();
+    let install = |input: &str, word: &str| {
+        let mut c = t.command(&format!("vellum-install {word}"));
+        c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).trim().to_string(), t.read("log"))
+    };
+    // never over a Vellum that is there, and only the pinned release
+    let (code, _, log) = install(&boot, &sum);
+    assert_eq!(code, Some(6), "Vellum is there: {log}");
+    std::fs::remove_dir_all(t.at("home/root/.vellum")).unwrap();
+    let (code, _, log) = install(&boot, &"0".repeat(64));
+    assert_eq!((code, log.contains("bootstrap")), (Some(2), false), "another release is refused before anything runs");
+    let (code, _, log) = install("echo changed\n", &sum);
+    assert_eq!((code, log.contains("systemd-run")), (Some(4), false), "an installer that did not arrive as pinned does not run");
+    // the pinned installer runs once in the Vellum unit, with root's home, and is not left on the tablet
+    let (code, said, log) = install(&boot, &sum);
+    assert_eq!(code, Some(0), "{said}\n{log}");
+    assert!(log.contains("bootstrap ran /home/root") || log.contains("bootstrap ran"), "{log}");
+    assert!(log.contains("systemd-run --unit=homecloud-vellum-run"), "in a unit of its own, with its limits: {log}");
+    assert_eq!(VellumTablet::said(&said), format!("homecloud-link vellum vellum-install {sum} code=0 ui=running back=none"));
+    assert!(said.contains("installed"), "the installer's output is passed on: {said}");
+    assert!(!t.at("home/root/.homecloud/vellum/vellum-bootstrap.sh").exists(), "the installer is not kept");
+    assert!(t.at("home/root/.vellum/bin").exists());
+}
+
+#[test]
 fn a_vellum_action_cut_off_is_taken_back_by_the_next_one_first() {
     if no_sh() {
         return;
@@ -5068,8 +5113,9 @@ fn a_vellum_action_cut_off_is_taken_back_by_the_next_one_first() {
     assert!(fix < update, "taken back before the new action runs: {log}");
     assert_eq!(VellumTablet::said(&said), "homecloud-link vellum vellum-add other code=0 ui=running back=earlier");
     assert_eq!(t.read("home/root/.vellum/etc/apk/world"), "demo\nother\n", "the earlier action's change gone, the new one there");
-    assert_eq!(t.read("home/root/.vellum/state/homecloud-before.state").trim(), "ended");
-    assert_eq!(t.read("home/root/.vellum/state/homecloud-before.world"), "demo\n", "the kept copy is the new action's");
+    assert_eq!(t.read("home/root/.homecloud/vellum/homecloud-before.state").trim(), "ended");
+    assert_eq!(t.read("home/root/.homecloud/vellum/homecloud-before.world"), "demo\n", "the kept copy is the new action's");
+    assert!(!t.at("home/root/.vellum/state/homecloud-before.state").exists(), "a dispatcher before 78's kept copy moves out of Vellum's folder");
 }
 
 #[test]
@@ -5083,7 +5129,7 @@ fn a_failed_take_back_is_said_and_stops_the_next_action() {
     let (code, said, _) = t.run("vellum-add demo 9.9-r0");
     assert_eq!(code, Some(0));
     assert_eq!(VellumTablet::said(&said), "homecloud-link vellum vellum-add demo code=7 ui=restored back=failed", "never back as if all were well");
-    assert_eq!(t.read("home/root/.vellum/state/homecloud-before.state").trim(), "failed");
+    assert_eq!(t.read("home/root/.homecloud/vellum/homecloud-before.state").trim(), "failed");
     // the next action tries the take back first, and runs nothing while it fails
     let (_, said, log) = t.run("vellum-add other");
     assert_eq!(VellumTablet::said(&said), "homecloud-link vellum vellum-add other code=4 ui=running back=failed", "an interface that runs is left as it is");
@@ -5102,7 +5148,7 @@ fn a_failed_take_back_is_said_and_stops_the_next_action() {
     std::fs::write(t.at("vcode"), "1").unwrap();
     let (_, gone, _) = t.run("vellum-uninstall keep");
     assert!(VellumTablet::said(&gone).contains("code=1"), "{gone}");
-    assert!(t.at("home/root/.vellum/state/homecloud-before.world").exists(), "the kept copy stays");
+    assert!(t.at("home/root/.homecloud/vellum/homecloud-before.world").exists(), "the kept copy stays");
     std::fs::write(t.at("vcode"), "0").unwrap();
     let out = Output { code: Some(0), data: Vec::new(), stdout: said, stderr: String::new() };
     assert_eq!(crate::mods::tablet::outcome(&out).unwrap().2, "taken");

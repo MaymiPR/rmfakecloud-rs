@@ -47,10 +47,17 @@ vellum=/home/root/.vellum
 # memory limit: one that hangs or grows past them is ended and the action taken back. The whole unit has a time
 # limit too.
 vunit=homecloud-vellum
-vlog=$vellum/state/homecloud-vellum.log
-vcode=$vellum/state/homecloud-vellum.code
-vstep=$vellum/state/homecloud-vellum.step
-snap=$vellum/state/homecloud-before
+# the unit's files live in a folder of the link's own: Vellum's own uninstall deletes Vellum's folder whole, and with it
+# what the link keeps of the run that uninstalls (up to dispatcher 77 they lived in Vellum's folder, and move once)
+vstate=/home/root/.homecloud/vellum
+vlog=$vstate/homecloud-vellum.log
+vcode=$vstate/homecloud-vellum.code
+vstep=$vstate/homecloud-vellum.step
+snap=$vstate/homecloud-before
+# Vellum's own installer (vellum-cli's bootstrap.sh), received from the server and run once, when Vellum is not there:
+# only the release this link pins, the one whose sha256 vellum-cli's README gives
+vboot=$vstate/vellum-bootstrap.sh
+vboot_sum=ae062f89dad4e3d5e6e44c1314293d966013a0d75a875e689503a5d005a61b53
 vtime=600
 vmem=256M
 vtotal=7200
@@ -68,7 +75,7 @@ etc_units=/etc/systemd/system
 # the run of the dispatcher that holds them masked, by its process id
 owner=/run/homecloud-link.guard
 # the dispatcher's own version: the server asks a tablet with an older one to be linked again
-dispatcher=77
+dispatcher=78
 # an install tried on software it was not tested on: the files it replaces, kept until it is known to work
 trial=/home/root/.homecloud/trial
 
@@ -173,6 +180,13 @@ receive() {
         echo "homecloud-link: $1 did not arrive whole; the old file stays" >&2
         exit 4
     fi
+}
+# the Vellum unit's files, moved once from Vellum's own folder, where dispatchers up to 77 kept them
+vmoved() {
+    for f in homecloud-vellum.log homecloud-vellum.code homecloud-before.state homecloud-before.world homecloud-before.installed; do
+        [ -e "$vellum/state/$f" ] && [ ! -e "$vstate/$f" ] && mkdir -p "$vstate" && mv -f "$vellum/state/$f" "$vstate/$f"
+    done
+    return 0
 }
 # the interface sometimes crashes on its way out, and its unit's OnFailure= then starts the units that reboot the
 # tablet; a drop-in cannot empty OnFailure=, so while the link stops and starts the interface those units are masked
@@ -575,7 +589,8 @@ case $action in
         link-keys) least=0 most=0 ;;
     keepawake | keepawake-file | keepawake-setup) least=1 most=1 ;;
     code | installer | proxy | tripletap | client-remove | updates | tailnet-ssh | os-check | replaced-restore | \
-        conf-restore | vellum-del | trial | dispatcher-put | vellum-uninstall | sleep-screen | link-keys-drop) least=1 most=1 ;;
+        conf-restore | vellum-del | trial | dispatcher-put | vellum-uninstall | vellum-install | sleep-screen | \
+        link-keys-drop) least=1 most=1 ;;
     patch | client-file | os-install | os-switch | files-put | vellum-add | vellum-upgrade | rs-proxy) least=1 most=2 ;;
     tripletap-file | restore | conf-set | os-reboot) least=2 most=2 ;;
     *) echo "homecloud-link: not an action of the link" >&2; exit 2 ;;
@@ -610,6 +625,9 @@ case $action in
     vellum-uninstall)
         case $arg in keep | all) ;; *) echo "homecloud-link: vellum-uninstall takes keep or all" >&2; exit 2 ;; esac
         ;;
+    vellum-install)
+        [ "$arg" = "$vboot_sum" ] || { echo "homecloud-link: not the pinned release of Vellum's installer" >&2; exit 2; }
+        ;;
     vellum-add | vellum-del | vellum-upgrade)
         # a package name and a version: all is for vellum-upgrade only, with no version
         if [ "$arg" = all ] && { [ "$action" != vellum-upgrade ] || [ -n "$want" ]; }; then
@@ -621,7 +639,7 @@ esac
 # the Vellum unit runs Vellum's actions only
 if [ -n "$worker" ]; then
     case $action in
-        vellum-add | vellum-del | vellum-upgrade | vellum-reenable | vellum-uninstall) ;;
+        vellum-add | vellum-del | vellum-upgrade | vellum-reenable | vellum-uninstall | vellum-install) ;;
         *) echo "homecloud-link: not an action of the Vellum unit" >&2; exit 2 ;;
     esac
 fi
@@ -1878,7 +1896,8 @@ HOOK
             "qrrversion=$(ver qt-resource-rebuilder) appload=$(has /home/root/xovi/extensions.d/appload.so)" \
             "apploadversion=$(ver appload) hashtab=$(has "$xovi/hashtab") vellum=$(has /home/root/.vellum/bin/vellum)" \
             "vellumversion=$(ver vellum) vellumos=${vellumos:-} hashtabhead=$head" \
-            "converter=$(systemctl is-active rm-convert 2>/dev/null || true) webui=$(sed -n 's/^WebInterfaceEnabled=//p' "$conf" 2>/dev/null | head -n 1)"
+            "converter=$(systemctl is-active rm-convert 2>/dev/null || true) webui=$(sed -n 's/^WebInterfaceEnabled=//p' "$conf" 2>/dev/null | head -n 1)" \
+            "sleepscreen=$(if grep -q '^SleepScreenPath=.' "$conf" 2>/dev/null; then echo custom; else echo default; fi)"
         ;;
     pieces)
         # what is installed of each piece the link puts on the tablet, as name=value: the sha256 of its main file,
@@ -1913,6 +1932,7 @@ HOOK
         echo "$said"
         ;;
     vellum-state)
+        vmoved
         # what Vellum has installed, read from its files without running it (every vellum call may add or remove its
         # virtual packages first): one head line, then the packages, the world file, and each file a package owns
         # with the sha1 it has now, for the server to see a changed one. Writes nothing and starts nothing.
@@ -1953,14 +1973,21 @@ HOOK
                 echo "file $name $z $sum $path"
             done
         ;;
-    vellum-add | vellum-del | vellum-upgrade | vellum-reenable | vellum-uninstall)
+    vellum-add | vellum-del | vellum-upgrade | vellum-reenable | vellum-uninstall | vellum-install)
         # one Vellum action on one package, or upgrade all; Vellum's own output passes through, and the last line
         # says its exit code, the interface after it and whether it was taken back. From dispatcher 59 also: the
         # system partition's mods set up again after an OS update (vellum-reenable, then its status), and Vellum taken
         # off, with its packages (vellum-uninstall all) or keeping them (keep). Add and upgrade may name the version
         # the server planned. Every word was checked before the lock.
         v=$vellum/bin/vellum
-        [ -x "$v" ] || { echo "homecloud-link: Vellum is not installed" >&2; exit 6; }
+        vmoved
+        if [ "$action" = vellum-install ]; then
+            # only onto a tablet without Vellum, whose folder is gone too; the installer is a bash script
+            [ ! -e "$vellum" ] || { echo "homecloud-link: Vellum is installed" >&2; exit 6; }
+            command -v bash >/dev/null 2>&1 || { echo "homecloud-link: the tablet has no bash for Vellum's installer" >&2; exit 2; }
+        else
+            [ -x "$v" ] || { echo "homecloud-link: Vellum is not installed" >&2; exit 6; }
+        fi
         installed() { awk '/^P:/ { p = substr($0, 3) } /^V:/ { print p " " substr($0, 3) }' "$vellum/lib/apk/db/installed" 2>/dev/null; }
         if [ -z "$worker" ]; then
             steady
@@ -1977,7 +2004,12 @@ HOOK
                 starts_line
                 exit 4
             fi
-            mkdir -p "$vellum/state"
+            mkdir -p "$vstate"
+            # the installer arrives whole and pinned before anything runs; the unit gets no input of its own
+            if [ "$action" = vellum-install ]; then
+                receive "$vboot" 65536 "$vboot_sum"
+                mv -f "$vboot.homecloud" "$vboot"
+            fi
             : >"$vlog"
             rm -f "$vcode"
             # the whole action in its own unit, this script in it, which takes the lock over from this run: this run
@@ -2036,6 +2068,21 @@ HOOK
             [ -n "$c" ] || echo "homecloud-link: vellum $1 was ended at its time or memory limit"
             return "${c:-1}"
         }
+        # Vellum's installer in a unit of its own, with the same limits and no input; it writes Vellum's folder and two
+        # lines of /home/root/.bashrc, and starts nothing
+        boot() {
+            rm -f "$vstep"
+            : >"$vstep.running"
+            systemd-run --unit="$vunit-run" --collect --wait --quiet -p StandardInput=null -p "StandardOutput=append:$vlog" \
+                -p "StandardError=append:$vlog" -p "RuntimeMaxSec=$vtime" -p "MemoryMax=$vmem" \
+                --setenv=PATH="/usr/sbin:/usr/bin:/sbin:/bin" --setenv=HOME=/home/root \
+                /bin/sh -c 'bash "$0"; echo $? >"'"$vstep"'"' "$vboot" >/dev/null 2>&1
+            rm -f "$vstep.running" "$vboot"
+            look
+            c=$(tr -dc 0-9 <"$vstep" 2>/dev/null)
+            [ -n "$c" ] || echo "homecloud-link: Vellum's installer was ended at its time or memory limit"
+            return "${c:-1}"
+        }
         # what Vellum had, back: the world as it was and every package at the version it had, then checked against
         # what was kept; it fails when any of that fails
         take_back() {
@@ -2074,7 +2121,7 @@ HOOK
         # is taken back first, from what it kept, before anything overwrites that
         case $(cat "$snap.state" 2>/dev/null) in
             kept | failed)
-                if [ "$action" != vellum-uninstall ]; then
+                if [ "$action" != vellum-uninstall ] && [ "$action" != vellum-install ]; then
                     echo "homecloud-link: an earlier Vellum action did not finish; it is taken back first"
                     if take_back; then
                         back=earlier
@@ -2089,8 +2136,11 @@ HOOK
                 fi
                 ;;
         esac
-        # what Vellum has now, kept to take the action back, and noted as kept until the action ends
-        if cp "$vellum/etc/apk/world" "$snap.world.new" 2>/dev/null && installed >"$snap.installed.new" &&
+        # what Vellum has now, kept to take the action back, and noted as kept until the action ends; an install has
+        # nothing to keep (Vellum's installer removes what it made when it fails)
+        if [ "$action" = vellum-install ]; then
+            :
+        elif cp "$vellum/etc/apk/world" "$snap.world.new" 2>/dev/null && installed >"$snap.installed.new" &&
             mv -f "$snap.world.new" "$snap.world" && mv -f "$snap.installed.new" "$snap.installed"; then
             echo kept >"$snap.state"
             sync
@@ -2126,6 +2176,10 @@ HOOK
                 ;;
             vellum-uninstall)
                 if [ "$arg" = all ]; then vel self uninstall --all -y; else vel self uninstall -y; fi
+                code=$?
+                ;;
+            vellum-install)
+                boot
                 code=$?
                 ;;
         esac
@@ -2174,6 +2228,7 @@ HOOK
             vellum-reenable)
                 echo ended >"$snap.state"
                 ;;
+            vellum-install) ;;
             vellum-uninstall)
                 # what was kept stays until Vellum is gone
                 if [ "$code" = 0 ]; then rm -f "$snap.state" "$snap.world" "$snap.installed"; else echo ended >"$snap.state"; fi
@@ -2187,6 +2242,7 @@ HOOK
         echo "homecloud-link vellum $action $arg code=$code ui=$ui back=$back"
         ;;
     vellum-log)
+        vmoved
         # the last Vellum run's output and whether it still goes, for a server whose reading ended before it did
         running=no
         systemctl is-active --quiet "$vunit.service" 2>/dev/null && running=yes

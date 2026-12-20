@@ -60,6 +60,15 @@ async fn fetch(what: &str, url: String, sum: &str) -> Result<Vec<u8>, String> {
     Ok(got.to_vec())
 }
 
+/// vellum-cli's installer, the release the dispatcher pins: its address and the sha256 vellum-cli's README gives.
+pub const VELLUM_BOOTSTRAP_URL: &str = "https://github.com/vellum-dev/vellum-cli/releases/latest/download/bootstrap.sh";
+pub const VELLUM_BOOTSTRAP_SUM: &str = "ae062f89dad4e3d5e6e44c1314293d966013a0d75a875e689503a5d005a61b53";
+
+/// vellum-cli's installer, downloaded once and checked against its pinned sha256.
+pub async fn vellum_bootstrap() -> Result<Vec<u8>, String> {
+    fetch("Vellum's installer", VELLUM_BOOTSTRAP_URL.to_string(), VELLUM_BOOTSTRAP_SUM).await
+}
+
 fn rmobsidian_url() -> String {
     format!("https://raw.githubusercontent.com/MaymiPR/rmObsidian/{RMOBSIDIAN_REF}/remarkable/{RMOBSIDIAN_FILE}")
 }

@@ -47,7 +47,7 @@ pub const DISPATCHER_PATH: &str = "/home/root/.homecloud/link.sh";
 pub const KEYS_PATH: &str = "/home/root/.ssh/authorized_keys";
 /// The dispatcher's version (`dispatcher=` in `tablet/link.sh`), which linking writes; the tests hold the two equal.
 #[cfg(test)]
-pub const DISPATCHER_VERSION: u32 = 77;
+pub const DISPATCHER_VERSION: u32 = 78;
 /// The dispatcher every action works with: 7 writes a file only when its sha256 is the one the server sent (before
 /// it, BusyBox's head without -c left every written file empty), 8 reads the interface for its fonts, 10 lists the
 /// templates again and resets the interface's start limit before each start it causes, 11 installs triple-tap, 12
@@ -111,8 +111,15 @@ pub const DISPATCHER_VERSION: u32 = 77;
 /// than failing every 15 seconds until it is, and 75 says its `facts` in one line, read only and with no lock (see
 /// [`readiness::FACTS_DISPATCHER`]), and 76 names the other link keys on the tablet and takes those named off it
 /// (see [`LINK_KEYS_DISPATCHER`]), and 77 installs, repairs and removes rmKeepAwake and says its status line, and no
-/// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]).
-pub const CURRENT_DISPATCHER: u32 = 77;
+/// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), and 78 keeps the Vellum unit's files in a folder of
+/// its own, installs Vellum with its pinned installer (see [`VELLUM_INSTALL_DISPATCHER`]) and says the sleep screen
+/// in `system`.
+pub const CURRENT_DISPATCHER: u32 = 78;
+
+/// From dispatcher 78 the link installs Vellum on a tablet without it (`vellum-install`): the release of vellum-cli's
+/// installer it pins, received from the server, run in the Vellum unit. The unit's log, exit code and snapshot live in
+/// /home/root/.homecloud/vellum, so Vellum's own uninstall, which deletes Vellum's folder, takes none of them.
+pub const VELLUM_INSTALL_DISPATCHER: u32 = 78;
 
 /// From dispatcher 77 the link runs rmKeepAwake's own install, repair and uninstall (`keepawake-file`,
 /// `keepawake-setup`) and its `on`, `off` and `status` (`keepawake`), beside anything, and says its version in `pieces`.
@@ -522,6 +529,8 @@ pub enum Action {
     VellumUninstall,
     /// Vellum taken off the tablet with every package it installed. Only on the owner's own confirmed press.
     VellumUninstallAll,
+    /// Vellum put on a tablet without it, with vellum-cli's pinned installer. Only on the owner's own confirmed press.
+    VellumInstall,
     /// The tablet unpaired on this server: the devicetoken and usertoken lines taken out of xochitl.conf, so it shows
     /// itself as not paired. Only with Unpair, never on its own, so it has no name `from_name` knows.
     Unpair,
@@ -649,6 +658,7 @@ impl Action {
             "vellum-reenable" => Some(Action::VellumReenable),
             "vellum-uninstall" => Some(Action::VellumUninstall),
             "vellum-uninstall-all" => Some(Action::VellumUninstallAll),
+            "vellum-install" => Some(Action::VellumInstall),
             "install-keepawake" => Some(Action::InstallKeepawake),
             "repair-keepawake" => Some(Action::RepairKeepawake),
             "remove-keepawake" => Some(Action::RemoveKeepawake),
@@ -680,6 +690,7 @@ impl Action {
             Action::VellumReenable => "vellum-reenable",
             Action::VellumUninstall => "vellum-uninstall",
             Action::VellumUninstallAll => "vellum-uninstall-all",
+            Action::VellumInstall => "vellum-install",
             Action::Unpair => "unpair",
             Action::InstallKeepawake => "install-keepawake",
             Action::RepairKeepawake => "repair-keepawake",
@@ -741,6 +752,7 @@ impl Action {
             | Action::SleepScreen
             | Action::SleepScreenReset => TOOLS_DISPATCHER,
             Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll => VELLUM_UNIT_DISPATCHER,
+            Action::VellumInstall => VELLUM_INSTALL_DISPATCHER,
             Action::Unpair => UNPAIR_DISPATCHER,
             Action::InstallKeepawake | Action::RepairKeepawake | Action::RemoveKeepawake => KEEPAWAKE_DISPATCHER,
         }
@@ -934,6 +946,13 @@ impl Action {
             Action::VellumReenable => Plan {
                 action: self.name(),
                 steps: vec![Step::Run { command: "vellum reenable".into(), what: "Vellum sets up its mods on the system partition again after an OS update".into() }],
+            },
+            Action::VellumInstall => Plan {
+                action: self.name(),
+                steps: vec![
+                    Step::Write { path: "/home/root/.homecloud/vellum/vellum-bootstrap.sh".into(), what: format!("vellum-cli's installer from github.com/vellum-dev, the release whose sha256 is {}", clients::VELLUM_BOOTSTRAP_SUM) },
+                    Step::Run { command: "bash vellum-bootstrap.sh".into(), what: "Vellum's installer: it downloads apk, Vellum and Vellum's key, each checked against a sha256 it pins, into /home/root/.vellum, installs mount-utils, adds Vellum to /home/root/.bashrc and starts nothing".into() },
+                ],
             },
             Action::VellumUninstall | Action::VellumUninstallAll => Plan {
                 action: self.name(),
@@ -3066,14 +3085,17 @@ impl Links {
                         _ => Err(LinkError::Failed(format!("the tablet did not change its sleep screen: {}", said_err(&out)))),
                     }
                 }
-                Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll => {
+                Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll | Action::VellumInstall => {
                     steady(&mut conn).await?;
+                    let install = format!("vellum-install {}", clients::VELLUM_BOOTSTRAP_SUM);
                     let command = match action {
                         Action::VellumReenable => "vellum-reenable",
                         Action::VellumUninstall => "vellum-uninstall keep",
+                        Action::VellumInstall => install.as_str(),
                         _ => "vellum-uninstall all",
                     };
-                    let out = conn.run_for(command, b"", VELLUM_WRITE).await?;
+                    let input = if action == Action::VellumInstall { clients::vellum_bootstrap().await.map_err(LinkError::Failed)? } else { Vec::new() };
+                    let out = conn.run_for(command, &input, VELLUM_WRITE).await?;
                     match out.code {
                         Some(0) => {
                             let (output, last) = split_last(&out.stdout);
@@ -3092,6 +3114,7 @@ impl Links {
                         }
                         Some(3) => Err(LinkError::Failing),
                         Some(5) => Err(LinkError::Busy),
+                        Some(6) if action == Action::VellumInstall => Err(LinkError::Refused("Vellum is on the tablet already".into())),
                         Some(6) => Err(LinkError::Refused("Vellum is not installed".into())),
                         _ => Err(LinkError::Failed(format!("the tablet did not run {command}: {}", said_err(&out)))),
                     }
@@ -3304,7 +3327,7 @@ pub(crate) async fn pieces(conn: &mut Conn) -> Result<std::collections::BTreeMap
 /// The words of `system` the server keeps, each at most 64 characters (the hash table's head is read and dropped):
 /// what a tablet says beyond them is not kept in its link.
 const SYSTEM_KEYS: &[&str] = &[
-    "os", "active", "next", "pending", "autoupdate", "engine", "engineboot", "mods", "xovi", "xoviversion", "qrr", "qrrversion", "appload", "apploadversion", "hashtab", "vellum", "vellumversion", "vellumos", "hashtabhead", "converter", "webui",
+    "os", "active", "next", "pending", "autoupdate", "engine", "engineboot", "mods", "xovi", "xoviversion", "qrr", "qrrversion", "appload", "apploadversion", "hashtab", "vellum", "vellumversion", "vellumos", "hashtabhead", "converter", "webui", "sleepscreen",
 ];
 
 /// The other link keys the tablet names (`link-keys`), by their tags' ids; None when it did not say.
