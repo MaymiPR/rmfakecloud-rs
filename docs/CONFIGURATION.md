@@ -202,7 +202,8 @@ in clear. Tablet links and backups, the database, the signing key and the
 Obsidian and Paprika state are not copied, and a restore gives the documents and the accounts back but not the
 tablets' links or the integrations.
 
-Left out either way: files the server is writing, downloads and transfers to a tablet, and caches it makes again.
+Left out either way: files the server is writing, downloads and transfers to a tablet, caches it makes again, and
+the lock that marks the folder as in use (`rmfakecloud.lock`).
 
 ### When files are copied
 

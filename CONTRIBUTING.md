@@ -49,6 +49,22 @@ A change to what the server does comes with a test. A change to the web ui comes
 6. [Dependabot](.github/dependabot.yml) opens pull requests for new versions of crates, web ui packages, Actions
    and base images every week. They pass the same CI; merge them like any other change.
 
+## When Vellum changes its signing key
+
+Mods reads Vellum's package index only when its signature verifies against the key pinned in `src/mods/index.rs`
+(`KEY_NAME`, `KEY`, and `KEY_SHA256` in its tests). The index names the key it is signed with
+(`.SIGN.RSA.<key name>`). An index signed with another key, or with the same name and another key, is refused. Mods
+then shows the daily check as failed and keeps the index it read before, so nothing unverified reaches a tablet.
+
+1. Take the new public key from Vellum's own repository, `keys/` at a named commit, never from the index or a
+   download page. Note the commit.
+2. Take its sha256 with [`sha256sum`](https://www.gnu.org/software/coreutils/manual/html_node/sha2-utilities.html)
+   `keys/<name>.rsa.pub`, from the file as committed, last newline included.
+3. In `src/mods/index.rs`, replace `KEY_NAME`, `KEY` and `KEY_SHA256`, and the commit and sum in the module's doc
+   comment. The tests in `src/mods/tests.rs` hold the key to its sum.
+4. Note the change in a `changelog.d/` fragment under `### Fixed`. A release before the new key leaves Mods' check
+   failing until it is updated: say so in the release notes.
+
 ## Security fixes
 
 The same flow serves all six repositories of the project (this one, rmapi-rs, rmObsidian, rmPaprika,
