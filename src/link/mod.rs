@@ -3388,13 +3388,12 @@ impl Links {
         // the interface crashed on its way out and was started again: said, not an error
         let crashed = conn.crashed;
         conn.close().await;
-        let result = result.map(|mut v| {
+        result.map(|mut v| {
             if crashed {
                 v["crashedOnExit"] = true.into();
             }
             v
-        });
-        result
+        })
     }
 
     /// The cloud patches' config.qml onto the tablet with a new token, which works from then on; the one before stops
