@@ -32,19 +32,26 @@ password is never shown again and never written to the log. The Paprika page ope
 The app needs a reMarkable in developer mode with [xovi](https://github.com/asivery/xovi). It opens from AppLoad, or
 from its own sidebar entry without AppLoad ([below](#the-sidebar-entry)). On a tablet linked to this server, the app
 is a server package: the Paprika page's **rmPaprika app** row, and the tablet's **Tools**, install, update and repair
-it. Without a linked tablet, the fold **Without a linked tablet** under **Account** walks through putting it there by
-hand:
+it.
 
-1. **Download rmPaprika** saves the app's zip from the release of
+### Without a linked tablet
+
+A tablet that is not linked to this server gets the app by hand, from a computer on the same network or on the USB
+cable. The Paprika page's **Settings**, **Account**, row **Without a linked tablet** links these steps.
+
+1. Download the app's zip, `rmpaprika-<version>-remarkable.zip`, from the release of
    [rmPaprika](https://github.com/MaymiPR/rmPaprika/releases) this server is made for, so the app and the server
-   cannot drift apart. The step links the release's page, with its notes and checksums.
-2. **Download config.qml** saves the app's settings file. It holds this server's address followed by `/paprika`, and
-   a key made for the app. The key is shown once; the server keeps a fingerprint of it, not the key.
-3. Give the reMarkable's address (`10.11.99.1` over the USB cable), open a terminal in the folder the two files are
-   in, and run the commands shown. They use [tar](https://man.freebsd.org/cgi/man.cgi?query=bsdtar),
-   [ssh](https://man.openbsd.org/ssh) and [scp](https://man.openbsd.org/scp) and ask for the reMarkable's SSH
-   password (under **Settings**, **Help**, **About**, **Copyrights and licenses**). The zip's version is the one the
-   page names:
+   cannot drift apart. The row **Without a linked tablet** names that version; the release's page has its notes and
+   checksums.
+2. In the same row, **Download config.qml** saves the
+   app's settings file. It holds this server's address followed by `/paprika`, and a key made for the app. The key
+   is shown once; the server keeps a fingerprint of it, not the key. Once a key is made the row says **Key made**
+   and offers no new one: disconnect Paprika and connect again for a new key.
+3. Open a terminal (PowerShell on Windows) in the folder the two files are in, and run the lines below with the
+   reMarkable's address in place of `10.11.99.1`, its address over the USB cable; its address on Wi-Fi and its SSH
+   password are under **Settings**, **Help**, **About**, **Copyrights and licenses**. They use
+   [tar](https://man.freebsd.org/cgi/man.cgi?query=bsdtar), [ssh](https://man.openbsd.org/ssh) and
+   [scp](https://man.openbsd.org/scp) and ask for the reMarkable's SSH password. With the zip's own version:
 
    ```sh
    tar -xf rmpaprika-1.0.0-rc.1-remarkable.zip
@@ -56,17 +63,18 @@ hand:
 
    The `tar` of Windows and macOS opens a zip. On Linux, use [unzip](https://linux.die.net/man/1/unzip) for the
    first line.
-4. Open rmPaprika from AppLoad on the reMarkable. If it was open, close it and open it again.
+4. Open rmPaprika from AppLoad on the reMarkable, or from **rmPaprika** in the sidebar where the sidebar entry is
+   installed. If it was open, close it and open it again. The pantry and the lists appear.
 
 ### The sidebar entry
 
-On software 3.29.1 with xovi, rmPaprika also opens from **Paprika** in the reMarkable's sidebar, without AppLoad. The
+On software 3.29.1 with xovi, rmPaprika also opens from **rmPaprika** in the reMarkable's sidebar, without AppLoad. The
 entry is a patch in xovi's `qt-resource-rebuilder` folder and the app is one file,
 `/home/root/.local/share/rmpaprika/rmpaprika.qml`; both come from the sidebar package of the rmPaprika release this
 server is made for. The server fetches that package from the release once, and the tablet's setup script
 (**Settings**, **Devices and apps**, **Other ways to connect**, **Set up from a computer**, as [Setting up a reMarkable](../remarkable/setup.md) says) then offers to write both
 files in its first step. The guide's third step says so when the server has the package; a release without one
-(1.0.0-rc.1 and older) leaves the step out. `config.qml` is still copied as in step 3, with its `mkdir` line and the
+(1.0.0-rc.1 and older) leaves the step out. `config.qml` is still copied as in step 3 of [Without a linked tablet](#without-a-linked-tablet), with its `mkdir` line and the
 last two. Restart xovi (`/home/root/xovi/start`) to load the entry. To remove it:
 
 ```sh
@@ -74,8 +82,8 @@ ssh root@10.11.99.1 "rm /home/root/xovi/exthome/qt-resource-rebuilder/rmpaprika-
 ```
 
 The key is made once. To replace it, for example one someone may have copied: **Repair** on a linked tablet's Tools
-writes a new key there, or disconnect Paprika and connect again, after which **Install** or **Repair**, or the
-download above, makes the new one. The old key stops at once either way. The file's `tickedLast` and
+writes a new key there, or disconnect Paprika and connect again, after which **Install** or **Repair**, or
+**Download config.qml**, makes the new one. The old key stops at once either way. The file's `tickedLast` and
 `scrolling` are the starting values of the two choices on the app's own settings screen (ticked items go to the
 bottom; long lists scroll instead of pages); a choice made in the app wins.
 
@@ -86,19 +94,21 @@ pen was removed when it sends a written line; everything else in it keeps workin
 
 ## The Paprika page
 
-![The Paprika page: the status, the rmPaprika app and how often](../screenshots/paprika.png)
+![The Paprika page: the status, the rmPaprika app and the settings](../screenshots/paprika.png)
 
-One page: how the sync with Paprika is doing and the **rmPaprika app** on each linked tablet, then **How often** and
-**Account**.
+One page, built as the Obsidian page is: how the sync with Paprika is doing and the **rmPaprika app** on each linked
+tablet, then **Settings** in three folds, **How often**, **Account** and **Advanced**. One fold is open at a time.
 
 | Part | What it does |
 |---|---|
-| Status | The account, when Paprika was last read, how many items the pantry and each list hold, and changes on their way to Paprika, with a dot and a word: **Works**, **The app is open**, or why not. A failed check, or a pause Paprika asked for, shows at the top of the page. **Check now** asks Paprika at once |
-| rmPaprika app, on each linked tablet | Its version and its state in a word (**Installed**, **Update waits**, **Not installed**, **Stopped**), and one button: **Install**, **Update**, or **Repair**, which writes its `config.qml` again when its key no longer works and puts the app on again otherwise. Each restarts the tablet's interface once and asks first. On software the app was not tested on, **Open Tools** leaves the choice to the tablet's Tools. With no linked tablet the row says so and links **Devices** |
+| Sync | When Paprika was last read, how many items the pantry and each list hold, changes on their way to Paprika and whether the app is open, with a dot and a word: **Connected**, **Paused**, **Failed** or **Starting**. A failed sync shows at the top of the page in one sentence, with what Paprika or the network said under **Details**; a pause Paprika asked for shows there too. **Sync now** asks Paprika at once |
+| rmPaprika app, on each linked tablet | Its version and its state in a word (**Installed**, **Update waits**, **Not installed**, **Stopped**), and one button: **Install**, **Update**, or **Repair**, which writes its `config.qml` again when its key no longer works and puts the app on again otherwise. Each restarts the reMarkable UI once and asks first. On software the app was not tested on, **Open Tools** leaves the choice to the tablet's Tools. With no linked tablet the row says so and links **Devices** |
 | How often, while the app is open | How often Paprika is asked whether something changed: every minute unless set otherwise, or **Only on refresh**: only when the app's refresh button is tapped |
 | How often, while the app is closed | The same while nobody looks: every 15 minutes unless set otherwise, or never. The app asks Paprika when it opens |
-| How often, an address after every good check | At most once a minute (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example), checked like every integration's address (see `RM_OUTBOUND_ALLOW` in [the settings](../CONFIGURATION.md)) |
-| Account | **Change the login** signs in again; another account replaces the lists of this one. **Without a linked tablet**: the steps above, folded; open at first when no tablet is linked and no key was made. **Disconnect** asks first |
+| Account, Paprika login | The account. **Change** signs in again; another account replaces the lists of this one |
+| Account, Without a linked tablet | The version of rmPaprika this server is made for. **Steps** opens [Without a linked tablet](#without-a-linked-tablet) here; **Download config.qml** while no key is made |
+| Advanced, Heartbeat address | Called after every good sync, at most once a minute (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example), checked like every integration's address (see `RM_OUTBOUND_ALLOW` in [the settings](../CONFIGURATION.md)) |
+| Advanced, Paprika | **Disconnect** asks first; when changes are still on their way to Paprika it says they are lost and asks for a tick |
 
 ## How it treats Paprika
 
