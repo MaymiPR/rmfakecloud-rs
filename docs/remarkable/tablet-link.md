@@ -138,12 +138,13 @@ pinned host key and sends its newer dispatcher over that key (from dispatcher 45
 take one, so the link dialog opens to link it with the password. A key the tablet no longer takes, or a host key
 that changed, links from the start.
 
-From dispatcher 80 the tablet also has **the link's agent**, [rmLink](https://github.com/MaymiPR/rmLink): one small
+From dispatcher 82 the tablet also has **the link's agent**, [rmLink](https://github.com/MaymiPR/rmLink): one small
 static program that does the actions the dispatcher hands it, for now `facts`. The server downloads the release it
 pins from GitHub, checks its sha256, and sends it at the first link and at Link again; the dispatcher checks the sum
 again, has the program name it itself, and keeps the one it replaces. Before each action it hands over, the dispatcher
-checks the program's sha256 against the one written at its install; a missing or changed program is never run, its
-actions wait (exit 6), and the tablet's page says to link again. Status, Link again, Unlink and Restore stay in the
+checks the program's sha256 against the one written at its install; a missing or changed program is never run, the
+dispatcher answers `facts` itself, and the tablet's page says to link again. A server that cannot reach GitHub still
+links again, without the agent. Status, Link again, Unlink and Restore stay in the
 dispatcher and never wait for it.
 
 ### Forget this tablet

@@ -1025,7 +1025,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (80, "af47d02e563bd94883d7d29d77ae7e8fbae41ea3b2af40522a7717fa1a2e9400");
+const DISPATCHER_PIN: (u32, &str) = (82, "3288f19535e61348704c2246f5945afaf26272274e51cff101bfcc90f2828777");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -5772,19 +5772,21 @@ async fn a_read_that_hangs_is_let_go_within_its_limit() {
     assert_eq!(super::read_within(DEVICE, "os-state", Duration::from_millis(200), async { Ok(7) }).await, Ok(7));
 }
 
-/// The link's agent (dispatcher 80): `facts` is handed to it, only while its sha256 is the one written at its install;
-/// its output and exit code are the dispatcher's. Without it, or changed, the action is refused with exit 6 and the
-/// rest of the link works on.
+/// The link's agent (dispatcher 82): `facts` is handed to it, only while its sha256 is the one written at its install;
+/// its output and exit code are the dispatcher's. Without it, or changed, the dispatcher answers itself.
 #[test]
-fn facts_goes_to_the_agent_only_while_it_is_whole() {
+fn facts_goes_to_the_agent_only_while_it_is_whole_and_to_the_shell_otherwise() {
     if std::process::Command::new("sh").arg("-c").arg("exit 0").status().map(|s| !s.success()).unwrap_or(true) {
         eprintln!("no sh here: skipped");
         return;
     }
     let t = VellumTablet::new();
     assert_eq!(t.run("agent-state").1, "homecloud-link agent missing");
-    let (code, said, _) = t.run("facts");
-    assert_eq!(code, Some(6), "{said}");
+    t.script("bin/df", "echo 'Filesystem 1K-blocks Used Available Use% Mounted on'\necho '/dev/root 30000000 1000000 4096000 4% /home'");
+    let (code, said, log) = t.run("facts");
+    assert_eq!(code, Some(0), "{log}");
+    assert!(said.starts_with("homecloud-link facts battery=") && said.contains(" home-free=4096000 "), "the shell answers: {said}");
+    assert!(log.lines().filter(|l| l.starts_with("journalctl")).all(|l| l.contains(" -b ")), "this boot only: {log}");
     t.agent("");
     assert!(t.run("agent-state").1.starts_with("homecloud-link agent ok "));
     let (code, said, log) = t.run("facts");
@@ -5798,8 +5800,8 @@ fn facts_goes_to_the_agent_only_while_it_is_whole() {
     std::fs::write(t.at("home/root/.homecloud/agent/rmlink"), "#!/bin/sh\necho changed\n").unwrap();
     assert_eq!(t.run("agent-state").1, "homecloud-link agent broken");
     let (code, said, log) = t.run("facts");
-    assert_eq!(code, Some(6));
-    assert!(!said.contains("changed") && !log.contains("rmlink facts"), "{said} {log}");
+    assert_eq!(code, Some(0));
+    assert!(said.contains(" home-free=4096000 ") && !said.contains("changed") && !log.contains("rmlink facts"), "{said} {log}");
     assert_eq!(t.run("facts more").0, Some(2), "only the one word");
     let pieces = t.run("pieces").1;
     assert!(pieces.ends_with(" agent=broken"), "{pieces}");

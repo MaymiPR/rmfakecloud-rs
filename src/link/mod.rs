@@ -49,7 +49,7 @@ pub const DISPATCHER_PATH: &str = "/home/root/.homecloud/link.sh";
 pub const KEYS_PATH: &str = "/home/root/.ssh/authorized_keys";
 /// The dispatcher's version (`dispatcher=` in `tablet/link.sh`), which linking writes; the tests hold the two equal.
 #[cfg(test)]
-pub const DISPATCHER_VERSION: u32 = 80;
+pub const DISPATCHER_VERSION: u32 = 82;
 /// The dispatcher every action works with: 7 writes a file only when its sha256 is the one the server sent (before
 /// it, BusyBox's head without -c left every written file empty), 8 reads the interface for its fonts, 10 lists the
 /// templates again and resets the interface's start limit before each start it causes, 11 installs triple-tap, 12
@@ -116,7 +116,7 @@ pub const DISPATCHER_VERSION: u32 = 80;
 /// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), and 78 keeps the Vellum unit's files in a folder of
 /// its own, installs Vellum with its pinned installer (see [`VELLUM_INSTALL_DISPATCHER`]) and says the sleep screen
 /// in `system`, and 79 installs and removes Tailscale as a piece of its own (see [`TAILSCALE_DISPATCHER`]).
-pub const CURRENT_DISPATCHER: u32 = 80;
+pub const CURRENT_DISPATCHER: u32 = 82;
 
 /// From dispatcher 79 the link installs Tailscale's pinned static programs in a folder of its own and runs them as a
 /// unit of its own on Tailscale's state (`tailscale-file`, `tailscale-setup`), and says its version in `pieces`.
@@ -2392,10 +2392,13 @@ impl Links {
                 }
                 tracing::info!(target: "audit", "tablet link: device {device}: dispatcher {dispatcher} replaced over the link's key");
             }
-            // then the link's agent of this server's pin, which the new dispatcher takes
-            let put = put_agent(&mut conn, device, &board).await;
+            // then the link's agent of this server's pin, which the new dispatcher takes. Link again repairs the link
+            // without it: a server that cannot reach its release leaves the tablet as it is, and its page says to link
+            // again
+            if let Err(e) = put_agent(&mut conn, device, &board).await {
+                tracing::warn!("tablet link: device {device}: the link's agent was not put on the tablet: {e}");
+            }
             conn.close().await;
-            put?;
         }
         self.check_held(device).await
     }
@@ -3499,7 +3502,7 @@ async fn status(conn: &mut Conn) -> Result<(String, u32, String), LinkError> {
     Ok((version, dispatcher, board))
 }
 
-/// The link's agent of this server's pin on the tablet (dispatcher 80 on): sent with `agent-put` unless the tablet
+/// The link's agent of this server's pin on the tablet (dispatcher 82 on): sent with `agent-put` unless the tablet
 /// says it has that one, whole. A board the agent has no build for is left without it.
 async fn put_agent(conn: &mut Conn, device: &str, board: &str) -> Result<(), LinkError> {
     let Some((arch, sum)) = agent::for_board(board) else { return Ok(()) };
