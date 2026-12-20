@@ -247,6 +247,7 @@ textarea.k-input { height: auto; min-height: 80px; padding: 10px 12px; resize: v
 /* the document's first page over its tile: fades in when loaded, the tile shows until then */
 .k-row .ri.thumb .k-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--c-paper); outline: 1px solid var(--c-line); outline-offset: -1px; opacity: 0; transition: opacity .2s; }
 .k-row .ri.thumb .k-pic.on { opacity: 1; }
+.k-row .ri.thumb .k-pic-spot { position: absolute; inset: 0; }
 @media (prefers-reduced-motion: reduce) { .k-row .ri.thumb .k-pic { transition: none; } }
 .k-row .ri.thumb.folder { width: 36px; height: 36px; border-radius: 8px; background: var(--c-raised); color: var(--c-muted); }
 .k-row .ri.brand svg, .k-kind .ri.brand svg, .k-empty .big.brand svg { display: block; }

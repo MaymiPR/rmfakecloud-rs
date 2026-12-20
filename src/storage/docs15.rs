@@ -514,6 +514,21 @@ impl Storage {
         Ok(Some((entry.hash.clone(), png)))
     }
 
+    /// A PDF document's own file as the tablet uploaded it (`<id>.pdf`), for the web ui to draw its first page: the
+    /// hash, the path and the size of the stored file. None for any other document, or a PDF whose file this server
+    /// does not have. Only the user's own documents are looked in.
+    pub fn document_pdf(&self, uid: &str, doc_id: &str) -> Result<Option<(String, std::path::PathBuf, u64)>> {
+        let tree = self.cached_tree(uid)?;
+        let doc = tree.find_doc(doc_id)?;
+        let name = format!("{doc_id}{PDF_EXT}");
+        let Some(f) = doc.files.iter().find(|f| doc.payload_type == "pdf" && f.entry_name == name) else { return Ok(None) };
+        let path = self.blob_path(uid, &f.hash)?;
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => Ok(Some((f.hash.clone(), path, m.len()))),
+            _ => Ok(None),
+        }
+    }
+
     /// Renders a document to pdf (pdf payload with the annotations drawn on top).
     pub fn export_blob_pdf(&self, uid: &str, doc_id: &str) -> Result<Vec<u8>> {
         let tree = self.cached_tree(uid)?;

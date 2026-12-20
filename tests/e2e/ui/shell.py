@@ -3,16 +3,19 @@
 
 # the component set, and the action pattern: ask with what the tablet will do, progress in place, a result that
 # stays; a failure toast stays until it is closed
-# pdf.js, the largest part of the web ui, loads only when a document is opened in the reader: a fresh context, signed in
-# as this one, so nothing comes from the cache
+# pdf.js, the largest part of the web ui, loads only when a document is opened in the reader or a PDF row is drawn: a
+# fresh context, signed in as this one, so nothing comes from the cache, on a list with no PDF in it
 fresh = page.context.browser.new_context(storage_state=page.context.storage_state())
 cold = fresh.new_page()
 fetched = []
 cold.on("request", lambda r: fetched.append(r.url.rsplit("/", 1)[-1]) if "/assets/" in r.url else None)
+cold.route("**/ui/api/documents", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"Entries": [
+    {"id": "5e5e5e5e-0000-4000-8000-0000000c01d1", "name": "A notebook", "type": "notebook", "lastModified": "2026-12-19T05:00:00Z", "size": 10}], "Trash": []}))
+           if r.request.method == "GET" else r.continue_())
 cold.goto(base + "/documents")
-cold.wait_for_selector(".doc-tabs", timeout=15000)
+cold.wait_for_selector(".doc-row:has-text('A notebook')", timeout=15000)
 cold.wait_for_timeout(500)
-check(any(u.endswith(".js") for u in fetched) and not [u for u in fetched if u.startswith("pdf")], "My files loads without pdf.js: %s" % fetched)
+check(any(u.endswith(".js") for u in fetched) and not [u for u in fetched if u.startswith("pdf")], "My files without a PDF loads without pdf.js: %s" % fetched)
 fresh.close()
 page.goto(base + "/design")
 page.wait_for_selector("h1:has-text('Components')", timeout=15000)
