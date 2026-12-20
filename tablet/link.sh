@@ -70,6 +70,8 @@ ts_sum_arm=39e2bdf0042f38bf49beec357375c11c711f9c60f8e7242f385b5616c63dcd6e
 # how long a new daemon has to come up (seconds), and how long it has to hold, with the same process and no restart
 ts_wait=60
 ts_settle=5
+# the longest a setup of Tailscale may run on the tablet before it is stopped and its mounts put back
+ts_limit=300
 # the unit that starts it at each boot by itself, whether or not xovi starts: its file in /etc/systemd/system, the one
 # file of it outside /home/root. An OS update takes it away with the system partition; until it is written again the
 # hook starts the daemon at xovi's start
@@ -93,7 +95,7 @@ etc_units=/etc/systemd/system
 # the run of the dispatcher that holds them masked, by its process id
 owner=/run/homecloud-link.guard
 # the dispatcher's own version: the server asks a tablet with an older one to be linked again
-dispatcher=79
+dispatcher=81
 # an install tried on software it was not tested on: the files it replaces, kept until it is known to work
 trial=/home/root/.homecloud/trial
 
@@ -1155,9 +1157,19 @@ case $action in
         # defaults); Vellum's tailscaled.service, on the same state, is stopped first. The one stop and start runs in
         # a unit of its own, which writes how it went whatever becomes of the link: a link over Tailscale drops while
         # it runs. Nothing restarts the interface or the tablet.
+        # root and etc say the mounts as they are now (ro or rw; overlay or plain); left adds what a setup that was cut
+        # off and has not put back yet changed (its changed file, while no setup runs)
         said_state() {
             v=$(tr -dc '0-9.' <"$ts/version" 2>/dev/null)
-            echo "homecloud-link tailscale-setup state version=${v:-none} active=$(systemctl is-active homecloud-tailscaled 2>/dev/null || true) boot=$(if [ -f "$etc_units/$tsunit" ]; then echo yes; else echo no; fi) last=$(tr -dc '[:lower:]' <"$ts/result" 2>/dev/null) left=$(tr -dc 'a-z,' <"$ts/left" 2>/dev/null)"
+            left=$(tr -dc 'a-z,' <"$ts/left" 2>/dev/null)
+            if [ -s "$ts/changed" ] && ! systemctl is-active --quiet homecloud-tailscale-setup; then
+                for w in $(awk '{ print $1 }' "$ts/changed"); do
+                    case ,$left, in *,$w,*) ;; *) left=${left:+$left,}$w ;; esac
+                done
+            fi
+            root=$(case ,$(awk '$2 == "/" { o = $4 } END { print o }' "/proc/mounts"), in *,ro,*) echo ro ;; *) echo rw ;; esac)
+            etc=$(if awk '$2 == "/etc" && $3 == "overlay" { f = 1 } END { exit !f }' "/proc/mounts"; then echo overlay; else echo plain; fi)
+            echo "homecloud-link tailscale-setup state root=$root etc=$etc version=${v:-none} active=$(systemctl is-active homecloud-tailscaled 2>/dev/null || true) boot=$(if [ -f "$etc_units/$tsunit" ]; then echo yes; else echo no; fi) last=$(tr -dc '[:lower:]' <"$ts/result" 2>/dev/null) left=$left"
         }
         case $arg in
             state)
@@ -1269,10 +1281,37 @@ UNIT
         # and started: the link's own earlier programs, the copy of Vellum's running program, or Vellum's
         # tailscaled.service. The result is running,
         # restored (it did not hold, and what ran before runs again), down (nor did that) or uninstalled.
+        # what the setup changed in the mounts is noted in changed as it happens; the put-back mounts it back as it was
+        # and is run where a setup ends without doing so itself: when its time limit or a stop cuts it off (its
+        # ExecStopPost), and before the next one starts. A cut setup says so in its result.
+        cat >"$ts/putback" <<'PUTBACK'
+[ "${SERVICE_RESULT:-success}" = success ] || echo cut >"$TS/result"
+[ -s "$TS/changed" ] || exit 0
+left=
+opts=$(sed -n 's/^etc //p' "$TS/changed")
+if [ -n "$opts" ] && ! awk '$2 == "/etc" && $3 == "overlay" { f = 1 } END { exit !f }' "/proc/mounts"; then
+    rm -rf "${WORK:?}/.etc-work/"*
+    mount -t overlay overlay -o "$opts" /etc
+    awk '$2 == "/etc" && $3 == "overlay" { f = 1 } END { exit !f }' "/proc/mounts" || left=etc
+fi
+if grep -qx root "$TS/changed"; then
+    sync
+    case ,$(awk '$2 == "/" { o = $4 } END { print o }' "/proc/mounts"), in
+        *,ro,*) ;;
+        *) mount -o remount,ro /
+           case ,$(awk '$2 == "/" { o = $4 } END { print o }' "/proc/mounts"), in *,ro,*) ;; *) left="${left:+$left,}root" ;; esac ;;
+    esac
+fi
+[ -z "$left" ] || echo "$left" >"$TS/left"
+rm -f "$TS/changed"
+sync
+PUTBACK
         systemd-run --unit=homecloud-tailscale-setup --collect --wait --quiet -p StandardInput=null \
+            -p RuntimeMaxSec="$ts_limit" -p ExecStopPost="/bin/sh $ts/putback" \
             --setenv=TS="$ts" --setenv=HOOK="$tshook" --setenv=VERB="$arg" --setenv=BEFORE="$before" --setenv=STATE="$tsstate/tailscaled.state" \
             --setenv=WAIT="$ts_wait" --setenv=SETTLE="$ts_settle" --setenv=UNITS="$etc_units" --setenv=UNIT="$tsunit" --setenv=WORK="$tswork" \
             /bin/sh -c '
+                sh "$TS/putback"
                 active() {
                     n=0
                     until systemctl is-active --quiet "$1"; do
@@ -1287,7 +1326,7 @@ UNIT
                     wasro=
                     wasover=
                     case ,$(awk "\$2 == \"/\" { o = \$4 } END { print o }" "/proc/mounts"), in
-                        *,ro,*) mount -o remount,rw / || return 1; wasro=1 ;;
+                        *,ro,*) mount -o remount,rw / || return 1; wasro=1; echo root >>"$TS/changed" ;;
                     esac
                     # the overlay as it is mounted now, to mount it again the same; the Vellum options where its line
                     # does not name its three folders
@@ -1299,6 +1338,7 @@ UNIT
                     if [ -d "$WORK/.etc-work" ] && [ -n "$overopts" ]; then
                         umount -R /etc || return 1
                         wasover=1
+                        echo "etc $overopts" >>"$TS/changed"
                     fi
                 }
                 # both put back as they were, each checked: what was not is noted in left (etc, root), and the result
@@ -1318,6 +1358,7 @@ UNIT
                     fi
                     wasro=
                     wasover=
+                    rm -f "$TS/changed"
                     [ -z "$left" ] || echo "$left" >"$TS/left"
                     [ -z "$left" ]
                 }
@@ -1433,6 +1474,7 @@ UNIT
             running | uninstalled) ;;
             unbooted) echo "homecloud-link: Tailscale runs, but its boot unit could not be written" >&2; exit 1 ;;
             restored) echo "homecloud-link: Tailscale's new daemon did not hold; what ran before runs again" >&2; exit 1 ;;
+            cut) echo "homecloud-link: Tailscale's setup ran past its time limit and was stopped; the system partition and /etc are as they were" >&2; exit 1 ;;
             *) echo "homecloud-link: Tailscale's daemon did not start" >&2; exit 1 ;;
         esac
         ;;
