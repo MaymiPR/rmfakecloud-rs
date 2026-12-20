@@ -7,7 +7,7 @@ export default function UsersPage() {
   return (
     <div className="page">
       <BackLink to="/settings">Settings</BackLink>
-      <PageHead title="Users" lead="Each person has their own documents and tablets." />
+      <PageHead title="Users" />
       <Users />
     </div>
   );

@@ -120,7 +120,7 @@ export function Action({ spec, label, variant, small, icon, confirm = true, chil
             {/* on a dangerous action Cancel has the focus, so Enter on a dialog just opened runs nothing */}
             <Button onClick={() => setPhase("idle")} data-autofocus={spec.danger || held ? "" : undefined}>{held ? "Close" : "Cancel"}</Button>
             {held ? null : b
-              ? <Button type="submit" variant="primary" disabled={waits} data-autofocus={spec.danger || spec.requires ? undefined : ""}>{b.go}</Button>
+              ? <Button type="submit" variant={spec.danger ? "danger" : "primary"} solid={spec.danger} disabled={waits} data-autofocus={spec.danger || spec.requires ? undefined : ""}>{b.go}</Button>
               : <Button type="submit" variant={spec.danger ? "danger" : "primary"} solid={spec.danger} disabled={waits} data-autofocus={spec.danger || spec.requires ? undefined : ""}>{spec.go || label}</Button>}
           </>}>
           {spec.does && <p className="sheet-text">{spec.does}</p>}

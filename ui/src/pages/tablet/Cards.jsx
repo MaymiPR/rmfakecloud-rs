@@ -41,20 +41,20 @@ export default function Cards({ device, link, admin, sync, name }) {
   }, [id, linked]);
   const to = (s) => tabletPath(id, SLUG_OF[s] || s);
 
-  const manage = <CardLink name="This tablet" icon="user" value={name} sub={device.product && device.product !== name ? device.product : ""} to={to("manage")} />;
+  const manage = <CardLink name="This tablet" icon="tablet" value={name} sub={device.product && device.product !== name ? device.product : ""} to={to("manage")} />;
   if (!linked) return <div className="ov-cards"><Tiles>{manage}</Tiles></div>;
 
   const newest = backups?.backups?.[0];
   const job = backups?.job;
   const backup = !backups ? { value: "Reading" }
-    : job && !job.ended ? { mood: "busy", value: job.kind === "restore" ? "Putting back" : "Backing up" }
+    : job && !job.ended ? { mood: "busy", value: job.kind === "restore" ? "Restoring" : "Backing up" }
       : job && job.ended === "failed" && job.kind === "backup" ? { mood: "bad", value: "Did not finish" }
         : newest ? { mood: "ok", value: Ago(backupTime(newest.name)), sub: `${backups.backups.length} ${backups.backups.length === 1 ? "tablet backup" : "tablet backups"}` }
           : { mood: "warn", value: "None yet" };
   const modsCard = !mods || mods.off || !modsSetUp(link) ? null
     : mods.none ? { value: "Not read yet" }
       : mods.upgrades ? { mood: "warn", value: `${mods.upgrades} ${mods.upgrades === 1 ? "upgrade" : "upgrades"}` }
-        : { mood: "ok", value: "Up to date", sub: mods.readAt ? `Read ${ago(mods.readAt)}` : "" };
+        : { mood: "ok", value: "Up to date", sub: mods.readAt ? `Checked ${ago(mods.readAt)}` : "" };
 
   return (
     <div className="ov-cards">
@@ -63,7 +63,7 @@ export default function Cards({ device, link, admin, sync, name }) {
           value={link.softwareChanged ? "Stopped" : sync.title} to={to("cloud")} />
         <CardLink name="Backup" icon="disk" {...backup} to={to("backups")} />
         <CardLink name="reMarkable OS" icon="tablet" mood={link.tested === false ? "warn" : "ok"} value={link.version || "Not read yet"}
-          sub={link.tested === false ? "Not tested" : "Tested"} to={to("os")} />
+          sub={link.tested === false ? "Not supported yet" : "Supported"} to={to("os")} />
         {modsCard && <CardLink name="Mods" icon="box" {...modsCard} to={to("mods")} />}
         <UpgradesCard device={device} name={name} />
         {manage}

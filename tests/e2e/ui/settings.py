@@ -16,6 +16,8 @@ page.route("**/ui/api/admin/updates**", answer_updates)
 page.goto(base + "/settings")
 hub = [t.split("\n")[0] for t in page.locator(".k-row .t").all_inner_texts()]
 check(hub[:3] == ["Users", "Server", "Drawing pages"] and "Your account" in hub, "Settings lists Users, Server and Drawing pages: %s" % hub)
+check(page.locator(".k-pagehead .k-lead, .k-pagehead p").count() == 0 and page.locator(".k-row .main .s").count() == 0,
+      "Settings is names only: no sentence under the title or under a row")
 page.locator("a.k-row", has_text="Server").first.click()
 page.wait_for_url("**/settings/server", timeout=15000)
 check(page.get_by_role("link", name="Settings").count() >= 1 and page.get_by_role("tab").count() == 0, "Server is a page of its own, with the way back to Settings")
