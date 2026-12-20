@@ -1062,8 +1062,12 @@ check("Restarts its app once" in bk_dialog.inner_text(), "finishing a put back s
 bk_dialog.get_by_role("button", name="Finish it").click()
 page.get_by_text("Put back finished").first.wait_for(timeout=15000)
 check(any(m == "POST" and u.endswith("/replaced/finish") for m, u in replaced_calls), "a put back that was cut off is finished on a press: %s" % replaced_calls)
-# what a put back replaced is listed with its count and taken back only once confirmed
-bk_taken = bk.locator(".k-row", has_text="3 documents from")
+# what a put back replaced is listed under Before restore, with its count, and taken back only once confirmed
+check(bk.get_by_text("Before restore", exact=True).count() == 1 and bk.get_by_text("Tablet backup", exact=True).count() == 1
+      and bk.get_by_text("Replaced by a put back").count() == 0, "Backups names its lists Tablet backup and Before restore")
+bk_taken = bk.locator(".k-row", has_text="3 documents")
+check(re.search(r"kept until \w", bk_taken.inner_text()) is not None and "in case" not in bk_taken.inner_text(),
+      "a row before restore is its count with one state: when, size, kept until: %s" % bk_taken.inner_text())
 bk_taken.get_by_role("button", name="Take back").click()
 bk_text = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Take back").click()
