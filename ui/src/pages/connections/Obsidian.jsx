@@ -1,10 +1,10 @@
-// Obsidian (docs/design/spec.html; the prototype's #obsidian): one page. How the sync is doing and the rmObsidian
-// patches on each linked tablet, what needs you, what
-// syncs, when things disagree, what is kept for you, and the rest under Advanced. Every change but Import files is
-// written to the plugin's settings file in the vault, so the plugin and this page agree. The old addresses of its
-// sub-pages open it too.
+// Obsidian (layout A of the owner's pick): one page. On top how the sync is doing, the rmObsidian patches on each
+// linked tablet and Pause everything; then what needs you, then the folders that sync, shown open; everything else is
+// a list of groups that open one at a time, each closed group one row with one state word, as a tablet's Tools has
+// them. Every change but Import files is written to the plugin's settings file in the vault, so the plugin and this
+// page agree. The old addresses of its sub-pages open it too, the Advanced one with Advanced open.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useHistory } from "react-router-dom";
+import { useHistory, useParams } from "react-router-dom";
 import apiService from "../../services/api.service";
 import Icon from "../../ui/Icon";
 import { Action } from "../../ui/action";
@@ -14,7 +14,7 @@ import { ago } from "../../ui/time";
 import { useLiveReload } from "../../ui/live";
 import useWhileVisible from "../../ui/useWhileVisible";
 import { RMOBSIDIAN, copy, downloadAll, useTablet } from "../../ui/clientFiles";
-import { Button, Empty, Field, Fold, Group, LinkButton, Loading, Notice, PageHead, Row, Select, SetupSteps, Status, Switch } from "../../ui/kit";
+import { Button, Empty, Field, Fold, Folds, Group, LinkButton, Loading, Notice, PageHead, Row, Select, SetupSteps, Status, Switch } from "../../ui/kit";
 import { obsidianState } from "./integrationStates";
 import { Back, Copy, NoTablet, Section, TabletPiece } from "./parts";
 
@@ -32,6 +32,8 @@ const CONFIG_DIR = "/home/root/.config/rmobsidian";
 const QMD_DIR = "/home/root/xovi/exthome/qt-resource-rebuilder";
 const nameOf = (note) => note.split("/").pop().replace(/\.md$/, "");
 const when = (seconds) => ago(new Date(seconds * 1000).toISOString());
+// the rule for a note changed in both places, and how things are removed, in a word each
+const CONFLICT_WORDS = { ask: "Ask", join: "Join", remarkable: "reMarkable wins", obsidian: "Vault wins" };
 const options = (all) => Object.entries(all).map(([value, label]) => ({ value, label }));
 
 // One note changed in both places: the two versions side by side, the lines that differ marked, and the three ways
@@ -246,6 +248,8 @@ const FOLDERS = {
 
 export default function Obsidian() {
   const history = useHistory();
+  const { page } = useParams();
+  const [shown, setShown] = useState(page === "vault" ? "ob-advanced" : null);
   const [o, setO] = useState(null);
   const [failed, setFailed] = useState("");
   const [links, setLinks] = useState(null);
@@ -307,7 +311,7 @@ export default function Obsidian() {
 
   const counts = st?.counts || {};
   const line = st?.time ? (o.busy ? "Syncing now" : `Synced ${ago(st.time)}`) : "The first sync starts within a few seconds";
-  const sub = st ? [`${counts.notes || 0} ${counts.notes === 1 ? "note" : "notes"} on the reMarkable`, `${counts.notebooks || 0} ${counts.notebooks === 1 ? "notebook" : "notebooks"} in the vault`, ...(counts.asNotebook > 0 ? [`${counts.asNotebook} open as a notebook`] : [])].join(" · ") : "";
+  const sub = st ? [`${counts.notes || 0} ${counts.notes === 1 ? "note" : "notes"}`, `${counts.notebooks || 0} ${counts.notebooks === 1 ? "notebook" : "notebooks"}`, ...(counts.asNotebook > 0 ? [`${counts.asNotebook} open as a notebook`] : [])].join(" · ") : "";
   const word = o.busy ? ["busy", "Syncing"] : state.mood === "ok" ? ["ok", "Works"] : state.mood === "paused" ? ["", "Paused"] : state.mood === "warn" ? ["warn", state.title] : ["busy", "Starting"];
   const conflicts = st?.conflicts || [];
   const waiting = st?.waiting;
@@ -339,12 +343,17 @@ export default function Obsidian() {
     },
   };
 
+  const notebooksOn = s ? [s.notebooks.writeBack, s.notebooks.pageImages, !!s.display?.remarkableNumbers].filter(Boolean).length : 0;
+  const trashCount = st?.trash?.length || 0;
+  const sw = (label, checked, onChange) => <Row title={label} keep><Switch label={label} checked={checked} onChange={onChange} /></Row>;
+  const select = (label, value, all, onChange) => <Row title={label}><Select name={label} label={label} value={value} options={options(all)} onChange={onChange} /></Row>;
+
   return (
     <div className="page narrow">
       {head}
       {(o.error || (st && !st.ok)) && <Notice kind="bad"><b>The last sync failed.</b> {o.error || "It is tried again in a few seconds."}</Notice>}
       <Group className="ob-now">
-        <Row icon="rmobsidian" title={line} sub={sub} meta={<Status mood={word[0]}>{word[1]}</Status>}>
+        <Row icon="rmobsidian" title="Sync" sub={[line, sub].filter(Boolean).join(" · ")} meta={<Status mood={word[0]}>{word[1]}</Status>}>
           <Action label="Sync now" small confirm={false} spec={{
             title: "Sync now", go: "Sync now", steps: ["Syncing"], toast: false, failed: (e) => reason(e),
             run: async () => { await act({ type: "sync" }); return { done: "Syncing now" }; },
@@ -353,23 +362,23 @@ export default function Obsidian() {
         {/* the rmObsidian patches: one row per linked tablet, its own block so it moves as one */}
         {links && linked.length === 0 && <NoTablet title="rmObsidian patches" />}
         {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="obsidian" client="rmobsidian" title="rmObsidian patches" onDone={() => { load(); loadLinks(); }} />)}
-        {s && <Row title="Pause everything" sub="Nothing syncs until you turn this off." keep><Switch label="Pause everything" checked={s.paused} onChange={(v) => change({ paused: v })} /></Row>}
+        {s && sw("Pause everything", s.paused, (v) => change({ paused: v }))}
       </Group>
 
       {(conflicts.length > 0 || waiting) && <>
         <Section>Needs you</Section>
         <Group className="ob-needs">
           {conflicts.map((c) => (
-            <Row key={c.id} icon="alert" title={`${nameOf(c.note)} changed in both places`} sub={`Choose which to keep. Nothing is lost meanwhile. ${when(c.at)}.`}>
+            <Row key={c.id} icon="alert" title={nameOf(c.note)} sub={`Changed in both places, ${when(c.at)}`}>
               <Button small variant="primary" onClick={() => setDialog({ compare: c })}>Compare</Button>
             </Row>
           ))}
           {waiting && (
-            <Row icon="trash" title={`${waiting.count} removals wait for your OK`} sub="Many notes left at once. This can mean a fault, such as the reMarkable being signed out.">
+            <Row icon="trash" title={`${waiting.count} removals`} sub="Wait for your OK">
               <Button small onClick={() => setDialog({ list: "waiting" })}>Look</Button>
               <Action label="Allow" variant="danger" small spec={{
                 title: `Allow ${waiting.count} removals?`, go: "Allow these removals", danger: true, steps: ["Allowing"], failed: (e) => reason(e),
-                does: "They are removed at the next sync, into the trash unless removing deletes for good.",
+                does: "Many notes left at once, which can mean a fault, such as the reMarkable being signed out. They are removed at the next sync, into the trash unless removing deletes for good.",
                 tablet: "Nothing restarts. The documents leave the tablet at its next sync.",
                 run: async () => { await act({ type: "allow", target: waiting.id }); return { done: "Allowed: they go at the next sync" }; },
               }} />
@@ -379,123 +388,96 @@ export default function Obsidian() {
       </>}
 
       {s && <>
-        <Section>What syncs</Section>
-        <Group>
+        <Section>Folders</Section>
+        <Group className="ob-folders">
           {["send", "import"].map((kind) => (
             <Row key={kind} icon={kind === "send" ? "tablet" : "vault"} title={FOLDERS[kind].heading} sub={summary(explicitOf(kind), foldersOf(kind))}>
               <Button small onClick={() => setDialog({ folders: kind })}>Choose folders</Button>
             </Row>
           ))}
-          <Row title="Show the vault under Import files" sub="Its PDFs and ebooks, on the reMarkable, once it wakes." keep>
-            <Switch label="Show the vault under Import files" checked={!!o.importFiles}
+          <Row icon="folder" title="Vault under Import files" keep>
+            <Switch label="Vault under Import files" checked={!!o.importFiles}
               onChange={(v) => apiService.obsidianImportFiles(v).then(() => { toast.success(v ? "The vault shows under Import files once the reMarkable wakes" : "The vault leaves Import files once the reMarkable wakes"); load(); }).catch((e) => toast.error(reason(e)))} />
           </Row>
-          <Fold title="Notes on the reMarkable" sub={`Text size ${TEXT_SIZES[s.pdf.textSize] || s.pdf.textSize}`}>
-            <Group>
-              <Row title="Text size" sub="A change redraws every sent note. What you wrote stays.">
-                <Select name="Text size" label="Text size" value={s.pdf.textSize} options={options(TEXT_SIZES)} onChange={(v) => change({ pdf: { textSize: v } })} />
-              </Row>
-              <Row title="Bring handwriting back" sub="Pages you write or highlight on show at the end of the same note." keep>
-                <Switch label="Bring handwriting back" checked={s.ink.bringBack} onChange={(v) => change({ ink: { bringBack: v } })} />
-              </Row>
-            </Group>
-          </Fold>
-          <Fold title="Notebooks in the vault" sub="How notebooks look in Obsidian">
-            <Group>
-              <Row title="Let edits in the vault change the reMarkable" sub="Changes typed text only, never handwriting." keep>
-                <Switch label="Let edits in the vault change the reMarkable" checked={s.notebooks.writeBack} onChange={(v) => change({ notebooks: { writeBack: v } })} />
-              </Row>
-              <Row title="Page images for typed pages" sub="Pages with handwriting always have one." keep>
-                <Switch label="Page images for typed pages" checked={s.notebooks.pageImages} onChange={(v) => change({ notebooks: { pageImages: v } })} />
-              </Row>
-              <Row title="List numbers as on the reMarkable" sub="Needs the Obsidian plug-in. Only the display changes." keep>
-                <Switch label="List numbers as on the reMarkable" checked={!!s.display?.remarkableNumbers} onChange={(v) => change({ display: { remarkableNumbers: v } })} />
-              </Row>
-            </Group>
-          </Fold>
-          {o.switch && (
-            <Fold title="Menu entries on the tablet" sub="Send to vault and Convert, in a document's More menu" meta={o.switch.lastAsked ? <Status mood="ok">Works</Status> : null}>
-              <Group>
-                {o.switch.lastAsked && <Row title="Last asked" sub={`${when(o.switch.lastAsked.at)}: ${o.switch.lastAsked.what}.`} />}
-                {o.switch.token && (
-                  <Row title="Make a new config.qml" sub="The old one stops working at once.">
-                    <FilesAction has label="New config.qml" onMade={load} />
-                  </Row>
-                )}
-              </Group>
-              <h3 className="cn-h3">Without a linked tablet</h3>
+        </Group>
+
+        <Section>Settings</Section>
+        <Folds open={shown} onOpen={setShown} items={[
+          { id: "ob-notes", icon: "tablet", title: "Notes on the reMarkable", word: TEXT_SIZES[s.pdf.textSize] || s.pdf.textSize, children: (<>
+            {select("Text size", s.pdf.textSize, TEXT_SIZES, (v) => change({ pdf: { textSize: v } }))}
+            {sw("Bring handwriting back", s.ink.bringBack, (v) => change({ ink: { bringBack: v } }))}
+          </>) },
+          { id: "ob-notebooks", icon: "vault", title: "Notebooks in the vault", word: `${notebooksOn} on`, children: (<>
+            {sw("Vault edits change the reMarkable", s.notebooks.writeBack, (v) => change({ notebooks: { writeBack: v } }))}
+            {sw("Page images for typed pages", s.notebooks.pageImages, (v) => change({ notebooks: { pageImages: v } }))}
+            {sw("reMarkable list numbers", !!s.display?.remarkableNumbers, (v) => change({ display: { remarkableNumbers: v } }))}
+          </>) },
+          ...(o.switch ? [{ id: "ob-menu", icon: "menu", title: "Menu entries", word: o.switch.lastAsked ? "Works" : null, mood: o.switch.lastAsked ? "ok" : undefined, children: (<>
+            {o.switch.lastAsked && <Row title="Last asked" sub={`${when(o.switch.lastAsked.at)}: ${o.switch.lastAsked.what}`} />}
+            {o.switch.token && <Row title="config.qml"><FilesAction has label="New config.qml" onMade={load} /></Row>}
+            <Fold title="By hand" meta={<Status>3 steps</Status>} open={linked.length === 0 && !o.switch.token}>
               <ByHand sw={o.switch} onMade={load} />
             </Fold>
-          )}
-        </Group>
-
-        <Section>When things disagree</Section>
-        <Group>
-          <Row title="When a note changes in both places" sub="For changes made before the two could sync.">
-            <Select name="When a note changes in both places" label="When a note changes in both places" value={s.conflicts.mode} options={options(CONFLICT_MODES)} onChange={(v) => change({ conflicts: { mode: v } })} />
-          </Row>
-          <Row title="When a synced copy is deleted" sub="A copy is the document made from a note, or the notes made from a notebook.">
-            <Select name="When a synced copy is deleted" label="When a synced copy is deleted" value={s.deletions.copyDeleted} options={options(COPY_DELETED)} onChange={(v) => change({ deletions: { copyDeleted: v } })} />
-          </Row>
-          <Row title="How things are removed" sub={permanent ? "Deleted for good, at once. Large removals still wait for your OK." : `Moved to the trash, emptied after ${st?.trashDays || 30} days. Large removals wait for your OK.`}>
-            {permanent ? (
-              <Action label="Use the trash" small confirm={false} spec={{
-                title: "Use the trash", go: "Use the trash", steps: ["Saving"], failed: (e) => reason(e),
-                run: async () => { await apiService.obsidianSettings({ deletions: { removal: "trash", agreed: false } }); load(); return { done: "Removals go to the trash" }; },
+          </>) }] : []),
+          { id: "ob-rules", icon: "alert", title: "Conflicts and removals", word: `${CONFLICT_WORDS[s.conflicts.mode] || s.conflicts.mode} · ${permanent ? "Delete" : "Trash"}`, children: (<>
+            {select("Changed in both places", s.conflicts.mode, CONFLICT_MODES, (v) => change({ conflicts: { mode: v } }))}
+            {select("Synced copy deleted", s.deletions.copyDeleted, COPY_DELETED, (v) => change({ deletions: { copyDeleted: v } }))}
+            <Row title="Removals" meta={<Status>{permanent ? "Delete for good" : `Trash, ${st?.trashDays || 30} days`}</Status>}>
+              {permanent ? (
+                <Action label="Use the trash" small confirm={false} spec={{
+                  title: "Use the trash", go: "Use the trash", steps: ["Saving"], failed: (e) => reason(e),
+                  run: async () => { await apiService.obsidianSettings({ deletions: { removal: "trash", agreed: false } }); load(); return { done: "Removals go to the trash" }; },
+                }} />
+              ) : (
+                <Action label="Delete for good" variant="danger" small spec={{
+                  title: "Delete for good?", go: "Delete for good", danger: true, steps: ["Saving"], failed: (e) => reason(e),
+                  does: "Anything removed is deleted at once, on the reMarkable and in the vault, with no trash and no way back. Documents with your handwriting are still kept. Large removals still wait for your OK.",
+                  tablet: "Nothing restarts. Documents removed later leave the tablet for good.",
+                  run: async () => { await apiService.obsidianSettings({ deletions: { removal: "permanent", agreed: true } }); load(); return { done: "Removals delete for good" }; },
+                }} />
+              )}
+            </Row>
+          </>) },
+          { id: "ob-kept", icon: "archive", title: "Kept", word: trashCount ? `${trashCount} in trash` : null, children: (<>
+            <Row title="Handwriting" meta={<Status mood="ok">To Archive</Status>} />
+            <Row title="No longer synced" meta={<Status>{String(notSynced.length)}</Status>}>
+              {notSynced.length > 0 && <Button small onClick={() => setDialog({ list: "notSynced" })}>Show</Button>}
+            </Row>
+            <Row title="Trash" meta={<Status>{String(trashCount)}</Status>}>
+              {trashCount > 0 && <Button small onClick={() => setDialog({ list: "trash" })}>Show</Button>}
+              {vaultTrash.length > 0 && (
+                <Action label="Empty" variant="danger" small spec={{
+                  title: "Empty the trash?", go: "Empty the trash", danger: true, steps: ["Emptying"], failed: (e) => reason(e),
+                  does: `The ${vaultTrash.length === 1 ? "item" : `${vaultTrash.length} items`} in the vault's trash are deleted for good.`,
+                  tablet: "Nothing restarts. Nothing on the tablet changes.",
+                  run: async () => { await act({ type: "emptyTrash" }); return { done: "The trash is emptied" }; },
+                }} />
+              )}
+            </Row>
+          </>) },
+          { id: "ob-advanced", icon: "gear", title: "Advanced", word: o.vault.encrypted ? "Encrypted" : null, children: (<>
+            <Row title="Database" sub={`${o.vault.database} at ${o.vault.address}${o.vault.hiddenPaths ? ", file names hidden" : ""}`} meta={o.vault.encrypted ? <Status mood="ok">Encrypted</Status> : null} />
+            <Row title="Heartbeat address" sub={o.heartbeat || undefined} meta={o.heartbeat ? null : <Status>None</Status>}>
+              <Button small variant="quiet" onClick={() => setDialog({ heartbeat: true })}>{o.heartbeat ? "Change" : "Set"}</Button>
+            </Row>
+            <Row title="Recent activity">
+              <Button small variant="quiet" onClick={() => setDialog({ list: "log" })}>Show</Button>
+            </Row>
+            <Row title="Vault">
+              <Action label="Disconnect" variant="danger" small spec={{
+                title: "Disconnect the vault?", go: "Disconnect", danger: true, steps: ["Disconnecting"], failed: (e) => reason(e),
+                does: "Nothing more syncs. Notes and notebooks stay where they are, in the vault and on the reMarkable.",
+                tablet: "Nothing restarts. The vault leaves Import files once the tablet wakes.",
+                run: async () => {
+                  await apiService.obsidianDisconnect();
+                  window.dispatchEvent(new CustomEvent("rmfakecloud:changed", { detail: { kind: "obsidian.disconnected" } }));
+                  history.push("/connections");
+                  return { done: "Disconnected" };
+                },
               }} />
-            ) : (
-              <Action label="Delete for good" variant="danger" small spec={{
-                title: "Delete for good?", go: "Delete for good", danger: true, steps: ["Saving"], failed: (e) => reason(e),
-                does: "Anything removed is deleted at once, on the reMarkable and in the vault, with no trash and no way back. Documents with your handwriting are still kept.",
-                tablet: "Nothing restarts. Documents removed later leave the tablet for good.",
-                run: async () => { await apiService.obsidianSettings({ deletions: { removal: "permanent", agreed: true } }); load(); return { done: "Removals delete for good" }; },
-              }} />
-            )}
-          </Row>
-        </Group>
-
-        <Section>Kept for you</Section>
-        <Group>
-          <Row icon="archive" title="Handwriting is never lost" sub="When a note goes, its notebook with your writing moves to Archive." />
-          <Row title="No longer synced" sub={notSynced.length ? `${notSynced.length} kept on one side only` : "Nothing. An item whose copy is deleted and original kept lands here."}>
-            {notSynced.length > 0 && <Button small onClick={() => setDialog({ list: "notSynced" })}>Show</Button>}
-          </Row>
-          <Row title="Trash" sub={st?.trash?.length ? `${vaultTrash.length} in the vault's trash` : "Empty"}>
-            {st?.trash?.length > 0 && <Button small onClick={() => setDialog({ list: "trash" })}>Show</Button>}
-            {vaultTrash.length > 0 && (
-              <Action label="Empty" variant="danger" small spec={{
-                title: "Empty the trash?", go: "Empty the trash", danger: true, steps: ["Emptying"], failed: (e) => reason(e),
-                does: `The ${vaultTrash.length === 1 ? "item" : `${vaultTrash.length} items`} in the vault's trash are deleted for good.`,
-                tablet: "Nothing restarts. Nothing on the tablet changes.",
-                run: async () => { await act({ type: "emptyTrash" }); return { done: "The trash is emptied" }; },
-              }} />
-            )}
-          </Row>
-        </Group>
-
-        <Section>Advanced</Section>
-        <Group>
-          <Row title="Database" sub={`${o.vault.database} at ${o.vault.address}${o.vault.encrypted ? ", end-to-end encrypted" : ""}${o.vault.hiddenPaths ? ", file names hidden" : ""}`} />
-          <Row title="Call an address after every good sync" sub={o.heartbeat || "None is called."}>
-            <Button small variant="quiet" onClick={() => setDialog({ heartbeat: true })}>{o.heartbeat ? "Change" : "Set"}</Button>
-          </Row>
-          <Row title="Recent activity" sub="What synced, for a bug report.">
-            <Button small variant="quiet" onClick={() => setDialog({ list: "log" })}>Show</Button>
-          </Row>
-          <Row title="Disconnect the vault" sub="Nothing more syncs. Notes and notebooks stay where they are.">
-            <Action label="Disconnect" variant="danger" small spec={{
-              title: "Disconnect the vault?", go: "Disconnect", danger: true, steps: ["Disconnecting"], failed: (e) => reason(e),
-              does: "Nothing more syncs. Notes and notebooks stay where they are, in the vault and on the reMarkable.",
-              tablet: "Nothing restarts. The vault leaves Import files once the tablet wakes.",
-              run: async () => {
-                await apiService.obsidianDisconnect();
-                window.dispatchEvent(new CustomEvent("rmfakecloud:changed", { detail: { kind: "obsidian.disconnected" } }));
-                history.push("/connections");
-                return { done: "Disconnected" };
-              },
-            }} />
-          </Row>
-        </Group>
+            </Row>
+          </>) },
+        ]} />
       </>}
 
       {dialog?.folders && (
