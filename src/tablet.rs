@@ -507,9 +507,14 @@ mod tests {
         let (_, panel) = PATCHES[0];
         let shown: Vec<&str> = panel.split("qsTr(\"").skip(1).map(|s| s.split('"').next().unwrap()).collect();
         assert!(shown.contains(&"rmfakecloud-rs") && shown.contains(&"rmfakecloud-rs: connected") && shown.contains(&"Obsidian: connected"), "{shown:?}");
-        for old in ["Home cloud", "LiveSync", "rmfakecloud:", "refused the token", "rMObsidian"] {
+        // the state words are the pages': a pause is Paused for both, a sync that does not reach is Failed
+        for word in ["Obsidian: paused", "Paprika: paused", "Obsidian: failed", "Paprika: failed", "Paprika: starting"] {
+            assert!(shown.contains(&word), "{word}: {shown:?}");
+        }
+        for old in ["Home cloud", "LiveSync", "rmfakecloud:", "refused the token", "rMObsidian", "cannot reach the vault", "cannot reach Paprika", "fewer requests"] {
             assert!(!shown.iter().any(|s| s.contains(old)), "{old}: {shown:?}");
         }
+        assert!(!panel.contains("rMObsidian"), "the plug-in's name is spelled rmObsidian, in comments too");
     }
 
     #[test]

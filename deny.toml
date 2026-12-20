@@ -43,4 +43,4 @@ wildcards = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 # the reMarkable formats and the sync model, pinned to a commit in Cargo.toml
-allow-git = ["https://github.com/MaymiPR/rmapi-rs"]
+allow-git = ["https://github.com/MaymiPR/rmapi-rs", "https://github.com/MaymiPR/rmConverter"]

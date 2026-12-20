@@ -1,0 +1,6 @@
+# commit 700bc0aaed70fd0402559c874d4e7e59bcec1996
+# repository https://github.com/MaymiPR/rmConverter
+e859d921e73ab123c5760a23735bc1646a93da8a577b5658e93868fab19cdd0e  rm-convert-aarch64
+da6729a7de7ffc6b28044d03ca029d9a6ee2c3f39158ecc1a5d03797d5293ef3  rm-convert-armv7
+7e91bb7c778db98818d48e775444b0ba93b3eb4ab5efc3c07d5bfaa8b18252a0  rm-convert.sh
+adfb6e6eab0de848f658d4bc3c7eb2e38f7730fa208fd740b8b650d0dd5b78d6  rm-convert-3.29.qmd

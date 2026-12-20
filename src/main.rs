@@ -7,6 +7,7 @@ mod config;
 mod db;
 mod email;
 mod find;
+mod health;
 mod events;
 mod hub;
 mod hwr;

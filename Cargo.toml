@@ -7,7 +7,7 @@ description = "Self-hosted sync cloud for reMarkable tablets, with a web ui"
 repository = "https://github.com/MaymiPR/rmfakecloud-rs"
 
 [workspace]
-members = [".", "crates/convert", "tablet/convert"]
+members = ["."]
 
 # Pinned once for every member, so the server and the converters never build two rmapi versions
 [workspace.dependencies]
@@ -51,8 +51,9 @@ rand = "0.8"
 regex = "1"
 # the package manager checks the signature of Vellum's package index (RSA, as apk signs it)
 ring = "0.17"
-# a PDF and a notebook, each made from the other: shared with the tablet's converter
-rmconvert = { path = "crates/convert" }
+# a PDF and a notebook, each made from the other: rmConverter's library, which its program on the tablet uses too;
+# it pins rmapi at the same commit as below, so one rmapi is built
+rmconvert = { git = "https://github.com/MaymiPR/rmConverter", rev = "700bc0aaed70fd0402559c874d4e7e59bcec1996", package = "rmconvert" }
 # the sync 1.5 formats and library model shared with the rmapi command line (formats only, no HTTP client)
 rmapi = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "multipart", "stream", "json"] }
