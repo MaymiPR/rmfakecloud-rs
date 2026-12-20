@@ -443,6 +443,38 @@ answers the line the program says once its service took the change. Both run bes
 tablet without the mod answers `installed: false` to the `GET`, and its `PUT` is refused; a dispatcher before 77 is
 told to update.
 
+
+## Tailscale
+
+Tailscale is a Server package of the link's own: Tailscale's official
+[static programs](https://pkgs.tailscale.com/stable/#static) of the release this server pins (1.104.5), run on the
+state Vellum's Tailscale package uses, `/home/root/.local/var/lib/tailscale`, so a tablet that was signed in stays
+signed in. Nothing of it lives in Vellum's folder, so removing Vellum takes none of it.
+
+- **Install** (`install-tailscale`, from dispatcher 79) downloads the archive for the tablet's board (aarch64 for the
+  Paper Pro family, armv7 for reMarkable 1 and 2) from pkgs.tailscale.com, checks it against the sha256 Tailscale
+  publishes beside it, which this server pins, and sends it (`tailscale-file`). The dispatcher pins the same two
+  sums and takes only its own board's. It keeps `tailscaled` and `tailscale` only once each answers `--version` on the
+  tablet; otherwise nothing changes and the Tailscale that runs keeps running.
+- Then `tailscale-setup install` notes the port and tun mode the running daemon has (from its command line, else
+  Vellum's `/home/root/.vellum/etc/default/tailscaled`, else port 41641 and userspace networking) in
+  `/home/root/.homecloud/tailscale/flags`, and writes the hook `/home/root/xovi/scripts/post-start/homecloud-tailscale.sh`,
+  which xovi's start runs at each boot. In a unit of its own
+  ([systemd-run](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html)), it stops the daemon that
+  runs, `tailscaled.service`, once, moves the programs into `/home/root/.homecloud/tailscale/bin` and runs the hook,
+  which starts `tailscaled` with `--state`, `--socket`, `--port` and the tun mode
+  ([tailscaled's flags](https://tailscale.com/kb/1278/tailscaled)) as the unit `homecloud-tailscaled`. An update is
+  the same install of a newer pin, and an install again writes the hook again.
+- A link over Tailscale drops while the daemon restarts; the unit goes on and notes how it went, and the server reads
+  `tailscale-setup state` again over a new connection, every 5 seconds for 2 minutes.
+- **Remove** (`remove-tailscale`) deletes the hook, stops `homecloud-tailscaled` and deletes the programs and the flags.
+  The state stays, so a later install signs in as before.
+- None of them restarts the interface or the tablet, and none writes outside `/home/root`. An OS update leaves all of
+  it in place: the daemon starts again with xovi's next start.
+
+Its piece in `pieces` is the version it has (`tailscale=1.104.5`, with `+repair` while its hook is gone), `vellum`
+while Vellum's `tailscaled.service` runs a program in Vellum's folder, `none` without either, and `nobuild` on a board
+without a pinned archive. Vellum's is shown as changed: an install puts the link's own in its place on the same state.
 ## Safe to do now
 
 `GET /ui/api/tablets/<device>/readiness` says whether now is a good time for changes on one of the caller's tablets,

@@ -58,6 +58,15 @@ snap=$vstate/homecloud-before
 # only the release this link pins, the one whose sha256 vellum-cli's README gives
 vboot=$vstate/vellum-bootstrap.sh
 vboot_sum=ae062f89dad4e3d5e6e44c1314293d966013a0d75a875e689503a5d005a61b53
+# Tailscale as a piece of the link's own (from dispatcher 79): Tailscale's official static programs, from its pinned
+# archives (stable 1.104.5, aarch64 and armv7), in a folder of the link's, run as a unit of their own on the state
+# folder Vellum's Tailscale used; xovi's start runs the hook that starts it at each boot, so nothing is written
+# outside /home/root
+ts=/home/root/.homecloud/tailscale
+tshook=/home/root/xovi/scripts/post-start/homecloud-tailscale.sh
+tsstate=/home/root/.local/var/lib/tailscale
+ts_sum_arm64=e900b0e6e25023a1e504b2c237ce2a32ea0535e006f8c1a1097a490886493b6c
+ts_sum_arm=39e2bdf0042f38bf49beec357375c11c711f9c60f8e7242f385b5616c63dcd6e
 vtime=600
 vmem=256M
 vtotal=7200
@@ -75,7 +84,7 @@ etc_units=/etc/systemd/system
 # the run of the dispatcher that holds them masked, by its process id
 owner=/run/homecloud-link.guard
 # the dispatcher's own version: the server asks a tablet with an older one to be linked again
-dispatcher=78
+dispatcher=79
 # an install tried on software it was not tested on: the files it replaces, kept until it is known to work
 trial=/home/root/.homecloud/trial
 
@@ -587,7 +596,7 @@ case $action in
         replaced-list | swap-finish | conf-read | system | pieces | configs | vellum-state | vellum-log | clients | guard | \
         steady | restart | unlink | stock | hashtab-rebuild | xovi-debug | vellum-reenable | unpair | facts | \
         link-keys) least=0 most=0 ;;
-    keepawake | keepawake-file | keepawake-setup) least=1 most=1 ;;
+    keepawake | keepawake-file | keepawake-setup | tailscale-file | tailscale-setup) least=1 most=1 ;;
     code | installer | proxy | tripletap | client-remove | updates | tailnet-ssh | os-check | replaced-restore | \
         conf-restore | vellum-del | trial | dispatcher-put | vellum-uninstall | vellum-install | sleep-screen | \
         link-keys-drop) least=1 most=1 ;;
@@ -674,6 +683,11 @@ case $action in
     keepawake) case $arg in on | off | status) ;; *) nope ;; esac ;;
     keepawake-file) sum_word "$arg" || nope ;;
     keepawake-setup) case $arg in install | repair | uninstall) ;; *) nope ;; esac ;;
+    tailscale-file)
+        # only the pinned archive of the tablet's own board
+        case "$(uname -m) $arg" in "aarch64 $ts_sum_arm64" | "armv7l $ts_sum_arm") ;; *) nope ;; esac
+        ;;
+    tailscale-setup) case $arg in install | repair | uninstall | state) ;; *) nope ;; esac ;;
     tripletap-file)
         # a pinned file of triple-tap, with its own sum
         case "$arg $want" in
@@ -762,7 +776,7 @@ case "$action $arg" in
     "status "* | "proof "* | "templates "* | "program "* | "token "* | "installed "* | "tripletap-version "* | "os-state "* | \
         "files-list "* | "files-get "* | "backup-size "* | "conf-read "* | "system "* | "pieces "* | "configs "* | \
         "vellum-state "* | "vellum-log "* | "clients "* | "guard "* | "steady "* | "tailnet-ssh state" | "replaced-list "* | \
-        "facts " | "link-keys "* | "keepawake "*) ;;
+        "facts " | "link-keys "* | "keepawake "* | "tailscale-setup state") ;;
     *)
         if [ -n "$worker" ]; then take_over "${HOMECLOUD_PARENT:-}"; else take_lock; fi
         # a trial the tablet's restart cut off (a patch can power the tablet off) is put back by the first action
@@ -1088,6 +1102,137 @@ case $action in
             exit 1
         fi
         echo "homecloud-link keepawake $arg done"
+        ;;
+    tailscale-file)
+        # Tailscale's archive for an install or an update, from the input, at most 64 MB, kept only with the sum the
+        # word pins; its two programs are taken out into a folder of their own and must each say their version here,
+        # so one that does not run on this tablet never replaces one that does
+        free=$(df -k "${ts%/*/*}" 2>/dev/null | awk 'NR == 2 { print $4 }')
+        [ "${free:-0}" -ge 204800 ] || { echo "homecloud-link: less than 200 MB free in /home/root" >&2; exit 5; }
+        mkdir -p "$ts"
+        rm -rf "${ts:?}/new"
+        receive "$ts/archive.tgz" 67108864 "$arg"
+        mkdir -p "$ts/new"
+        tar -xzf "$ts/archive.tgz.homecloud" -C "$ts/new" 2>/dev/null
+        rm -f "$ts/archive.tgz.homecloud"
+        for b in tailscaled tailscale; do
+            f=$(find "$ts/new" -mindepth 2 -maxdepth 2 -type f -name "$b" | head -n 1)
+            if [ -z "$f" ] || ! mv -f "$f" "$ts/new/$b.prog" || ! chmod 755 "$ts/new/$b.prog" ||
+                ! timeout 10 "$ts/new/$b.prog" --version >/dev/null 2>&1; then
+                rm -rf "${ts:?}/new"
+                echo "homecloud-link: Tailscale's $b does not run on this tablet; nothing changed" >&2
+                exit 4
+            fi
+        done
+        v=$(timeout 10 "$ts/new/tailscaled.prog" --version 2>/dev/null | head -n 1 | tr -dc '0-9.')
+        find "$ts/new" -mindepth 1 -maxdepth 1 ! -name '*.prog' -exec rm -rf {} + 2>/dev/null
+        echo "${v:-unknown}" >"$ts/new/version"
+        echo "homecloud-link written $ts/new version=${v:-unknown}"
+        ;;
+    tailscale-setup)
+        # Tailscale's programs put in place (install: the ones tailscale-file kept), the hook that starts them at each
+        # boot written again (repair), or both taken away (uninstall: its state, and so its sign-in, stays); state says
+        # how the last one went. Its daemon runs as a unit of its own, homecloud-tailscaled, on the state Vellum's
+        # Tailscale used, with the port and tun mode the running daemon has (else Vellum's defaults file, else Vellum's
+        # defaults); Vellum's tailscaled.service, on the same state, is stopped first. The one stop and start runs in
+        # a unit of its own, which writes how it went whatever becomes of the link: a link over Tailscale drops while
+        # it runs. Nothing restarts the interface or the tablet.
+        said_state() {
+            v=$(tr -dc '0-9.' <"$ts/version" 2>/dev/null)
+            echo "homecloud-link tailscale-setup state version=${v:-none} active=$(systemctl is-active homecloud-tailscaled 2>/dev/null || true) last=$(tr -dc '[:lower:]' <"$ts/result" 2>/dev/null)"
+        }
+        case $arg in
+            state)
+                said_state
+                exit 0
+                ;;
+            install)
+                [ -d "${tshook%/*}" ] || { echo "homecloud-link: the tablet has no xovi, whose start runs the hook" >&2; exit 6; }
+                for b in tailscaled tailscale; do
+                    timeout 10 "$ts/new/$b.prog" --version >/dev/null 2>&1 || { echo "homecloud-link: Tailscale's programs were not sent, or do not run" >&2; exit 1; }
+                done
+                # the port and tun mode: as the running daemon has them, else as Vellum's file says, else Vellum's
+                # defaults, so the daemon comes back as it ran; an earlier install's choice stays
+                if [ ! -f "$ts/flags" ]; then
+                    port=41641
+                    tun=userspace
+                    pid=$(pidof tailscaled 2>/dev/null | cut -d' ' -f1)
+                    args=
+                    [ -z "$pid" ] || args=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)
+                    if [ -n "$args" ]; then
+                        p=$(printf '%s\n' "$args" | sed -n 's/.*--port[= ]\([0-9][0-9]*\).*/\1/p')
+                        [ -z "$p" ] || port=$p
+                        case " $args " in *" --tun userspace-networking "* | *" --tun=userspace-networking "*) ;; *) tun=kernel ;; esac
+                    elif [ -f "$vellum/etc/default/tailscaled" ]; then
+                        p=$(sed -n 's/^PORT="*\([0-9][0-9]*\)"*.*/\1/p' "$vellum/etc/default/tailscaled" | head -n 1)
+                        [ -z "$p" ] || port=$p
+                        grep -q '^FLAGS=.*userspace-networking' "$vellum/etc/default/tailscaled" || tun=kernel
+                    fi
+                    if [ "$tun" = kernel ]; then flags=; else flags="--tun userspace-networking"; fi
+                    printf 'PORT=%s\nFLAGS="%s"\n' "$port" "$flags" >"$ts/flags.homecloud"
+                    mv -f "$ts/flags.homecloud" "$ts/flags"
+                fi
+                ;;
+            repair | uninstall)
+                [ -x "$ts/bin/tailscaled" ] || { echo "homecloud-link: Tailscale is not installed" >&2; exit 3; }
+                [ "$arg" = uninstall ] || [ -d "${tshook%/*}" ] || { echo "homecloud-link: the tablet has no xovi, whose start runs the hook" >&2; exit 6; }
+                ;;
+        esac
+        if [ "$arg" != uninstall ]; then
+            cat >"$tshook.homecloud" <<HOOK
+#!/bin/sh
+# rmfakecloud's Tailscale: its daemon as a unit of its own, on Tailscale's state in /home/root. Written by the tablet
+# link (tailscale-setup) and removed by its uninstall; Vellum's tailscaled.service, on the same state, is stopped first.
+[ -x $ts/bin/tailscaled ] || exit 0
+systemctl is-active --quiet homecloud-tailscaled && exit 0
+systemctl stop tailscaled.service 2>/dev/null
+systemctl reset-failed homecloud-tailscaled 2>/dev/null
+. $ts/flags
+exec systemd-run --unit=homecloud-tailscaled --property=Restart=on-failure --property=RestartSec=5 \\
+    $ts/bin/tailscaled --state=$tsstate/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port="\$PORT" \$FLAGS
+HOOK
+            chmod 755 "$tshook.homecloud"
+            mv -f "$tshook.homecloud" "$tshook"
+        fi
+        rm -f "$ts/result"
+        # the switch, in a unit of its own: install moves the new programs in and starts the daemon on them, stopping
+        # the one that runs (one stop and start); repair starts it only where it does not run; uninstall stops it and
+        # takes the programs and the hook away
+        systemd-run --unit=homecloud-tailscale-setup --collect --wait --quiet -p StandardInput=null \
+            --setenv=TS="$ts" --setenv=HOOK="$tshook" --setenv=VERB="$arg" \
+            /bin/sh -c '
+                case $VERB in
+                    install)
+                        for b in tailscaled tailscale; do mv -f "$TS/new/$b.prog" "$TS/new/$b"; done
+                        mv -f "$TS/new/version" "$TS/version.new"
+                        systemctl stop homecloud-tailscaled 2>/dev/null
+                        systemctl stop tailscaled.service 2>/dev/null
+                        rm -rf "${TS:?}/bin"
+                        mv -f "$TS/new" "$TS/bin"
+                        mv -f "$TS/version.new" "$TS/version"
+                        ;;
+                    uninstall)
+                        rm -f "$HOOK"
+                        systemctl stop homecloud-tailscaled 2>/dev/null
+                        systemctl reset-failed homecloud-tailscaled 2>/dev/null
+                        rm -rf "${TS:?}/bin"
+                        rm -f "$TS/version" "$TS/flags"
+                        echo uninstalled >"$TS/result"
+                        sync
+                        exit 0
+                        ;;
+                esac
+                sh "$HOOK" >/dev/null 2>&1
+                n=0
+                while [ $n -lt 15 ] && ! systemctl is-active --quiet homecloud-tailscaled; do sleep 1; n=$((n + 1)); done
+                if systemctl is-active --quiet homecloud-tailscaled; then echo running >"$TS/result"; else echo down >"$TS/result"; fi
+                sync
+            ' >/dev/null 2>&1
+        said_state
+        case $(cat "$ts/result" 2>/dev/null) in
+            running | uninstalled) ;;
+            *) echo "homecloud-link: Tailscale's daemon did not start" >&2; exit 1 ;;
+        esac
         ;;
     converter-remove)
         # rm-convert taken off: the Convert entry, the start hook and the program, then its unit stopped; the
@@ -1900,6 +2045,19 @@ HOOK
             "sleepscreen=$(if grep -q '^SleepScreenPath=.' "$conf" 2>/dev/null; then echo custom; else echo default; fi)"
         ;;
     pieces)
+        # Tailscale: the link's own by its version (+repair where the hook that starts it at boot is gone), Vellum's
+        # by its unit, or none (nobuild on a board without a pinned archive)
+        ts_said() {
+            if [ -x "$ts/bin/tailscaled" ]; then
+                v=$(tr -dc '0-9.' <"$ts/version" 2>/dev/null)
+                [ -f "$tshook" ] || v="${v:-unknown}+repair"
+                echo "${v:-unknown}"
+            elif grep -qs '^ExecStart=/home/root/.vellum/bin/tailscaled ' /etc/systemd/system/tailscaled.service; then
+                echo vellum
+            else
+                case $(uname -m) in aarch64 | armv7l) echo none ;; *) echo nobuild ;; esac
+            fi
+        }
         # what is installed of each piece the link puts on the tablet, as name=value: the sha256 of its main file,
         # triple-tap's version while its service is enabled, each Rust tool's version from its status line, or none
         sum() { if [ -f "$1" ]; then sha256sum "$1" | cut -d' ' -f1; else echo none; fi; }
@@ -1911,7 +2069,8 @@ HOOK
             "converter=$(sum /home/root/rm-convert/rm-convert)" \
             "proxyrs=$(if rs_proxy; then rs_said "$proxy_rs" rmfakecloud-proxy; else echo none; fi)" \
             "tripletaprs=$(if rs_tripletap; then rs_said "$tripletap_rs" xovi-tripletap; else echo none; fi)" \
-            "keepawake=$(if [ -x "$keepawake_bin" ]; then rs_said "$keepawake_bin" rmkeepawake; elif [ "$(uname -m)" != aarch64 ]; then echo nobuild; else echo none; fi)"
+            "keepawake=$(if [ -x "$keepawake_bin" ]; then rs_said "$keepawake_bin" rmkeepawake; elif [ "$(uname -m)" != aarch64 ]; then echo nobuild; else echo none; fi)" \
+            "tailscale=$(ts_said)"
         ;;
     configs)
         # each client's config.qml as the tablet has it, for the server to check against what it accepts: the address
