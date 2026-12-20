@@ -6,7 +6,8 @@ import { useHistory } from "react-router-dom";
 import { find, sitePath } from "../services/tablet.api";
 import Icon from "./Icon";
 
-// the pages: [title, where, href, admin only]
+// the pages: [title, where, href, admin only]. Each opens the page that holds it today; tests/e2e/ui/shell.py opens
+// every one and checks it lands there, so a page that moves without its entry fails the test.
 const PAGES = [
   ["Tablet", "Page", "/tablet"],
   ["Documents", "Page", "/documents"],
@@ -21,10 +22,13 @@ const PAGES = [
   ["Add a tablet", "Settings · Devices", "/settings/devices"],
   ["Your account", "Settings", "/settings/account"],
   ["Change password", "Settings · Your account", "/settings/account"],
-  ["Users", "Settings · Users and server", "/settings/server#users", true],
-  ["Fonts and templates", "Settings · Users and server", "/settings/server#fonts", true],
-  ["Server updates", "Settings · Users and server", "/settings/server#updates", true],
-  ["Server log", "Settings · Users and server", "/settings/server#log", true],
+  ["Look", "Settings", "/settings"],
+  ["Users", "Settings", "/settings/users", true],
+  ["Server", "Settings", "/settings/server", true],
+  ["Server updates", "Settings · Server", "/settings/server#updates", true],
+  ["Server log", "Settings · Server", "/settings/server#log", true],
+  ["Drawing pages", "Settings", "/settings/drawing", true],
+  ["Fonts and templates", "Settings · Drawing pages", "/settings/drawing", true],
 ];
 // the shortcut as the keyboard names it: Command on a Mac, Ctrl elsewhere (both open the box)
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

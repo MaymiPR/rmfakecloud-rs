@@ -249,6 +249,58 @@ finder.wait_for(timeout=10000)
 page.keyboard.press("Escape")
 check(page.locator("dialog.find-box[open]").count() == 0, "Escape closes Search")
 page.unroute("**/ui/api/find?*")
+# every fixed entry of Search opens the page that holds it today: picked from the box, it lands on that page and shows
+# the thing, so a page that moves without its entry fails here. [title, where, the path it lands on, what shows there]
+page.route("**/ui/api/find?*", lambda r: r.fulfill(status=200, content_type="application/json", body="[]"))
+heading = lambda name: lambda: page.get_by_role("heading", name=name, exact=True).first.is_visible()
+doc_tab = lambda name: lambda: page.locator(".doc-tabs a.on").inner_text().strip() == name
+in_view = lambda sel: lambda: page.locator(sel).evaluate("(e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }")
+fixed = [
+    ("Tablet", "Page", r"/tablet/[^/]+", lambda: page.locator(".tablet-tabs").is_visible()),
+    ("Documents", "Page", r"/documents", doc_tab("My files")),
+    ("Trash", "Documents", r"/trash", doc_tab("Trash")),
+    ("Archive", "Documents", r"/archive", doc_tab("Archive")),
+    ("Activity", "Documents", r"/activity", doc_tab("Activity")),
+    ("Connections", "Page", r"/connections", heading("Connections")),
+    ("Screen share", "Tablet", r"/screenshare", lambda: page.get_by_role("heading", name="There is nothing at this address").count() == 0),
+    ("Mods", "Tablet", r"/tablet/[^/]+/mods(/.*)?", lambda: page.get_by_role("heading", name="There is nothing at this address").count() == 0),
+    ("Settings", "Page", r"/settings", heading("Settings")),
+    ("Devices", "Settings", r"/settings/devices", heading("Devices and apps")),
+    ("Add a tablet", "Settings · Devices", r"/settings/devices", heading("Devices and apps")),
+    ("Your account", "Settings", r"/settings/account", heading("Your account")),
+    ("Change password", "Settings · Your account", r"/settings/account", lambda: page.get_by_role("button", name="Change password").is_visible()),
+    ("Look", "Settings", r"/settings", lambda: page.get_by_role("button", name="Look").is_visible()),
+    ("Users", "Settings", r"/settings/users", heading("Users")),
+    ("Server", "Settings", r"/settings/server", heading("Server")),
+    ("Server updates", "Settings · Server", r"/settings/server", in_view("#updates")),
+    ("Server log", "Settings · Server", r"/settings/server", in_view("#log")),
+    ("Drawing pages", "Settings", r"/settings/drawing", heading("Drawing pages")),
+    ("Fonts and templates", "Settings · Drawing pages", r"/settings/drawing",
+     lambda: heading("Drawing pages")() and all(w in page.locator("main").inner_text().lower() for w in ("fonts", "templates"))),
+]
+landed = {}
+for title, where, path, shows in fixed:
+    page.goto(base + "/settings")
+    page.get_by_role("button", name="Search").click()
+    finder.wait_for(timeout=10000)
+    finder.get_by_role("combobox").fill(title)
+    option = finder.get_by_role("option").filter(has=page.locator(".t", has_text=re.compile("^%s$" % re.escape(title)))).filter(has=page.locator(".s", has_text=re.compile("^%s$" % re.escape(where))))
+    option.first.wait_for(timeout=10000)
+    option.first.click()
+    try:
+        page.wait_for_url(re.compile(r"^[^?#]*%s([?#].*)?$" % path), timeout=10000)
+        ok = False
+        for _ in range(20):
+            if shows():
+                ok = True
+                break
+            page.wait_for_timeout(250)
+    except Exception as e:
+        ok = "%s" % e.__class__.__name__
+    landed[title] = ok if ok is True else "%s at %s" % (ok, page.url.replace(base, ""))
+check(all(v is True for v in landed.values()) and len(landed) == 20,
+      "each of Search's fixed entries opens the page that holds it today and shows it: %s" % {k: v for k, v in landed.items() if v is not True})
+page.unroute("**/ui/api/find?*")
 # Glance: one screen without the rail for the tablet picked last: how it is, what needs you with the way to its
 # fix, the facts, and the way to the full site
 page.goto(base + "/glance")
