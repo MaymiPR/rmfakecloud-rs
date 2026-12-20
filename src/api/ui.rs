@@ -546,8 +546,9 @@ async fn get_document(State(app): State<S>, web: Web, Path(docid): Path<String>,
 /// documents. Its validator is the hash of the file it is made from, known before anything is read or drawn, so a
 /// picture the browser has is never drawn again; 404 when there is none, and the row keeps its plain tile.
 async fn document_thumbnail(State(app): State<S>, web: Web, Path(docid): Path<String>, headers: HeaderMap) -> Response {
-    // pages drawn at once, and how long one may take: the Pi is small, and a long list asks for many
-    static DRAWING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    // pages drawn at once, and how long one may take: the Pi is small, and a long list asks for many. A turn is held
+    // by the drawing itself, so a drawing that outlives its answer still counts until it ends.
+    static DRAWING: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)));
     const DRAW_TIME: Duration = Duration::from_secs(10);
     if !web.sync15 || !crate::storage::docs15::is_document_id(&docid) {
         return status(StatusCode::NOT_FOUND);
@@ -573,8 +574,8 @@ async fn document_thumbnail(State(app): State<S>, web: Web, Path(docid): Path<St
         return resp;
     }
     let drawn = matches!(which, crate::storage::docs15::FirstPage::Drawn(_));
-    let _turn = if drawn {
-        match tokio::time::timeout(DRAW_TIME, DRAWING.acquire()).await {
+    let turn = if drawn {
+        match tokio::time::timeout(DRAW_TIME, DRAWING.clone().acquire_owned()).await {
             Ok(Ok(t)) => Some(t),
             _ => return status(StatusCode::SERVICE_UNAVAILABLE),
         }
@@ -582,7 +583,10 @@ async fn document_thumbnail(State(app): State<S>, web: Web, Path(docid): Path<St
         None
     };
     let (st, uid) = (app.st.clone(), web.uid.clone());
-    let read = tokio::task::spawn_blocking(move || st.read_first_page_picture(&uid, &which));
+    let read = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        st.read_first_page_picture(&uid, &which)
+    });
     let (data, kind) = match tokio::time::timeout(DRAW_TIME, read).await {
         Ok(Ok(Ok(Some(p)))) => p,
         Ok(Ok(Ok(None))) | Ok(Ok(Err(_))) => return status(StatusCode::NOT_FOUND),
