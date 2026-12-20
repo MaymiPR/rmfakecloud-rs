@@ -2108,6 +2108,7 @@ srv("rmConverter").get_by_role("button", name="Install").click()
 page.locator("dialog[open]").get_by_role("button", name="Install").click()
 page.locator(".k-result", has_text="rmConverter installed").wait_for(timeout=10000)
 check(link_ran[-1:] and link_ran[-1].startswith("install-converter"), "Install in Mods runs the package's own action once: %s" % link_ran)
+link_ran.clear()
 page.unroute("**/ui/api/tablets")
 mine["pieces"] = had_pieces
 page.goto(base + "/tablet/" + device + "/mods")
