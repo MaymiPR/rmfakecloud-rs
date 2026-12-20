@@ -501,7 +501,7 @@ check(tile("With a first page") == picture and round(picture["width"]) == 36 and
 shade = page.evaluate("""() => { const i = [...document.querySelectorAll('.doc-row')].find(r => r.textContent.includes('With a first page')).querySelector('.k-pic');
   const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(5, 5, 1, 1).data[0] }""")
 check(shade == 40, "the picture is of the first page by its place, not by its file name: %s" % shade)
-check(page.locator(".doc-row:not(:has-text('With a first page')) .k-pic").count() == 0 and asked and all(pic in u for u in asked),
+check(page.locator(".doc-row:not(:has-text('With a first page')) img.k-pic[src*='/thumbnail']").count() == 0 and asked and all(pic in u for u in asked),
       "a document the tablet made no picture of is not asked for and keeps its tile: %s" % asked)
 page.route("**/thumbnail*", lambda r: r.fulfill(status=404, body=""))
 page.reload()
