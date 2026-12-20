@@ -1,7 +1,0 @@
-apiVersion: v2
-name: rmfakecloud
-description: Self-hosted sync cloud for reMarkable tablets, with a web ui
-type: application
-version: 0.4.0
-# the image's tag the chart installs: the newest release's tag, set with every release (v1.2.0 and later have the v)
-appVersion: "1.1.0"

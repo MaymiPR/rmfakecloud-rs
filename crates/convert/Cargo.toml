@@ -10,7 +10,7 @@ repository = "https://github.com/MaymiPR/rmfakecloud-rs"
 anyhow = "1"
 lopdf = "0.48"
 regex = "1"
-rmapi = { git = "https://github.com/MaymiPR/rmapi-rs", rev = "1d61d4cefcab82ecdcaf47fb3456fc4c894d1e20", default-features = false }
+rmapi = { workspace = true }
 tracing = "0.1"
 serde_json = { version = "1", features = ["preserve_order"] }
 uuid = { version = "1", features = ["v4"] }

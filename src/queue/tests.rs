@@ -197,7 +197,7 @@ async fn a_failure_is_kept_with_its_words_and_an_entry_waits_at_most_a_week() {
 #[tokio::test]
 async fn entries_outlive_a_restart_and_one_that_ran_is_never_run_twice() {
     let dir = tempfile::tempdir().unwrap();
-    let q = Queue::kept_in(dir.path(), now());
+    let q = Queue::kept_in(dir.path(), now()).unwrap();
     let f = Arc::new(Fake::default());
     *q.backend.lock().unwrap() = Some(f.clone());
     let waiting = q.add("owner", D, "fetch-fonts", json!({}), "back", "https://example.com", now()).unwrap();
@@ -205,7 +205,7 @@ async fn entries_outlive_a_restart_and_one_that_ran_is_never_run_twice() {
     // as if the server stopped in the middle of the restart's run
     q.entries().get_mut(D).unwrap().iter_mut().find(|e| e.id == running.id).unwrap().state = State::Running;
     q.save(&q.entries());
-    let again = Queue::kept_in(dir.path(), now());
+    let again = Queue::kept_in(dir.path(), now()).unwrap();
     let list = again.list(D, now());
     let of = |id: u64| list.iter().find(|e| e.id == id).unwrap().clone();
     assert_eq!((of(waiting.id).state, of(waiting.id).by.as_str(), of(waiting.id).upstream.as_str()), (State::Waiting, "owner", "https://example.com"));
@@ -214,6 +214,29 @@ async fn entries_outlive_a_restart_and_one_that_ran_is_never_run_twice() {
     *again.backend.lock().unwrap() = Some(f.clone());
     let next = again.add("owner", D, "fetch-fonts", json!({"n": 2}), "back", "", now()).unwrap();
     assert!(next.id > running.id, "ids go on from the kept ones");
+}
+
+#[test]
+fn a_torn_queue_file_is_kept_aside_and_never_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("queue.json");
+    std::fs::write(&file, b"[{\"id\": 1, \"act").unwrap();
+    let q = Queue::kept_in(dir.path(), now()).unwrap();
+    assert!(q.list(D, now()).is_empty());
+    let aside: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).filter(|n| n.starts_with("queue.json.broken-")).collect();
+    assert_eq!(aside.len(), 1);
+    assert_eq!(std::fs::read(dir.path().join(&aside[0])).unwrap(), b"[{\"id\": 1, \"act");
+    // the next change writes a new queue.json, and the copy aside stays
+    q.save(&q.entries());
+    assert!(dir.path().join(&aside[0]).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_queue_file_that_cannot_be_read_stops_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("queue.json")).unwrap();
+    assert!(Queue::kept_in(dir.path(), now()).is_err());
 }
 
 #[tokio::test]

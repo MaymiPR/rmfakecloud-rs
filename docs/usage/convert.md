@@ -11,7 +11,7 @@ extension.
 
 Hold a document in the file list, tap **More**, then **Convert to notebook** (on a PDF) or **Convert to PDF** (on a
 notebook). With several documents selected the entry shows when all are of one kind, and converts them one after the
-other in one go; reading a selection of several needs the server's Home cloud patch.
+other in one go; reading a selection of several needs the server's rmfakecloud-rs patch.
 
 - **Convert to notebook** makes a notebook with one page for each PDF page, holding that page's text as typed
   text. A page without text, as a scan has, is blank. The handwriting of each PDF page is on its notebook page, in a
@@ -64,7 +64,7 @@ only when none of them is wanted back.
 
 | What shows | Why | What to do |
 |---|---|---|
-| **The converter is not running** | the program does not answer and no server convert is set up | restart the interface from the tablet's page, which runs the start hook |
+| **rmConverter is not running** | the program does not answer and no server convert is set up | restart reMarkable UI from the tablet's **Tools**, which runs the start hook |
 | **Not converted: ... switch it on in Settings, Storage** | the USB web interface is off | switch it on and convert again |
 | **Not converted: the document is in the cloud only** | the document is archived to the cloud | bring it back to the reMarkable first |
 | **Converted; the replaced documents stay in My files** | the selection changed while the convert ran, so nothing was moved to the trash | move the replaced documents to the trash by hand |

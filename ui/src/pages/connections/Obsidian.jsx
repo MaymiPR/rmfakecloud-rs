@@ -24,7 +24,9 @@ const CONFLICT_MODES = {
   remarkable: "Join, the reMarkable wins",
   obsidian: "Join, the vault wins",
 };
-const COPY_DELETED = { keep: "Keep the original, stop syncing", restore: "Bring the copy back", delete: "Delete the original too" };
+const COPY_DELETED = { keep: "Keep the original, stop syncing", restore: "Restore the copy", delete: "Delete the original too" };
+// what happens to a note that is removed: the two ways, as the plugin names them
+const REMOVALS = { trash: "To Trash", permanent: "Delete for good" };
 const TEXT_SIZES = { small: "Small", medium: "Medium", large: "Large" };
 const ROOT_NAME = "Root";
 const nameOf = (note) => note.split("/").pop().replace(/\.md$/, "");
@@ -170,13 +172,28 @@ function FolderDialog({ heading, explain, rootHint, emptyHint, folders, current,
 }
 
 
+// Switching removals to Delete for good: the one change of a rule that asks, with the tick the plugin asks for. What
+// it does to handwriting comes first when handwriting is not kept.
+function DeleteForGood({ keepInk, onClose, onAgree }) {
+  const [ticked, setTicked] = useState(false);
+  return (
+    <Dialog title="Delete for good?" onClose={onClose} onSubmit={() => (ticked ? onAgree() : undefined)}
+      footer={<><Button onClick={onClose} data-autofocus="">Cancel</Button><Button type="submit" variant="danger" solid disabled={!ticked}>Delete for good</Button></>}>
+      <p className="sheet-text">{keepInk ? "" : "A removed note's notebook, with your handwriting, is deleted too. "}Anything removed is deleted at once, on the reMarkable and in the vault, with no trash and no way back. Large removals still wait for your OK.</p>
+      <label className="k-require">
+        <input type="checkbox" className="k-check" checked={ticked} onChange={(e) => setTicked(e.target.checked)} />
+        <span>I understand that removed notes and documents cannot be restored.</span>
+      </label>
+    </Dialog>
+  );
+}
+
 function HeartbeatDialog({ value, onClose, onSave }) {
   const [url, setUrl] = useState(value || "");
   return (
-    <Dialog title="Call an address after every good sync" onClose={onClose} onSubmit={() => onSave(url.trim())}
+    <Dialog title="Heartbeat" onClose={onClose} onSubmit={() => onSave(url.trim())}
       footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">Save</Button></>}>
-      <p className="sheet-text">At most once a minute, for a monitor that warns when syncs stop. Empty: none is called.</p>
-      <Field label="Address" type="url" name="heartbeat" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://status.example.com/api/push/CHANGE_ME" spellCheck="false" autoComplete="off" autoFocus />
+      <Field label="Address called after every good sync" type="url" name="heartbeat" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://status.example.com/api/push/CHANGE_ME" spellCheck="false" autoComplete="off" autoFocus />
     </Dialog>
   );
 }
@@ -214,7 +231,7 @@ export default function Obsidian() {
   useWhileVisible(loadLinks, 30000);
   const close = useCallback(() => setDialog(null), []);
 
-  const head = <><Back /><PageHead title="Obsidian" lead={o?.vault ? `Notes and notebooks, in step with your vault ${o.vault.database}.` : "Notes and notebooks, in step with your vault."} /></>;
+  const head = <><Back /><PageHead title="Obsidian" /></>;
   if (failed && !o) return <div className="page narrow">{head}<Notice kind="bad"><b>Could not load Obsidian.</b> {failed}</Notice></div>;
   if (!o) return <div className="page narrow">{head}<Loading rows={3} label="Loading Obsidian" /></div>;
   if (!o.connected) {
@@ -222,9 +239,7 @@ export default function Obsidian() {
       <div className="page narrow">
         <Back />
         <Group>
-          <Empty icon="rmobsidian" title="No vault connected" action={<LinkButton to="/connections/add/obsidian" variant="primary">Connect Obsidian</LinkButton>}>
-            Connect your Obsidian vault to keep notes and notebooks in step.
-          </Empty>
+          <Empty icon="rmobsidian" title="No vault connected" action={<LinkButton to="/connections/add/obsidian" variant="primary">Connect Obsidian</LinkButton>} />
         </Group>
       </div>
     );
@@ -252,7 +267,7 @@ export default function Obsidian() {
   const counts = st?.counts || {};
   const line = st?.time ? (o.busy ? "Syncing now" : `Synced ${ago(st.time)}`) : "The first sync starts within a few seconds";
   const sub = st ? [`${counts.notes || 0} ${counts.notes === 1 ? "note" : "notes"}`, `${counts.notebooks || 0} ${counts.notebooks === 1 ? "notebook" : "notebooks"}`, ...(counts.asNotebook > 0 ? [`${counts.asNotebook} open as a notebook`] : [])].join(" · ") : "";
-  const word = o.busy ? ["busy", "Syncing"] : state.mood === "ok" ? ["ok", "Works"] : state.mood === "paused" ? ["", "Paused"] : state.mood === "warn" ? ["warn", state.title] : ["busy", "Starting"];
+  const word = o.busy ? ["busy", "Syncing"] : state.mood === "ok" ? ["ok", "Connected"] : state.mood === "paused" ? ["", "Paused"] : state.mood === "warn" ? (o.error || (st && !st.ok) ? ["bad", "Failed"] : ["warn", "Needs you"]) : ["busy", "Starting"];
   const conflicts = st?.conflicts || [];
   const waiting = st?.waiting;
   const vaultTrash = st ? st.trash.filter((t) => t.where === "vault") : [];
@@ -276,7 +291,7 @@ export default function Obsidian() {
         : { key: t.id || t.path, title: t.from, detail: "On the reMarkable, in its trash. Move it out there to restore it." }),
     },
     notSynced: st && {
-      title: "No longer synced", text: "Kept on one side after its copy was deleted on the other.",
+      title: "No longer synced",
       items: notSynced.map((n) => ({
         key: n.target, title: n.name,
         detail: n.archived ? "Its document is in Archive. The note is kept." : n.kind === "note" ? "Its document was deleted on the reMarkable. The note is kept." : "Its notes were deleted in the vault. The notebook is kept.",
@@ -357,22 +372,12 @@ export default function Obsidian() {
           { id: "ob-rules", icon: "archive", title: "File management", word: `${CONFLICT_WORDS[s.conflicts.mode] || s.conflicts.mode} · ${permanent ? "Delete" : "Trash"}`, children: (<>
             {select("Changed in both places", s.conflicts.mode, CONFLICT_MODES, (v) => change({ conflicts: { mode: v } }))}
             {select("Synced copy deleted", s.deletions.copyDeleted, COPY_DELETED, (v) => change({ deletions: { copyDeleted: v } }))}
-            <Row title="Removals" meta={<Status>{permanent ? "Delete for good" : `Trash, ${st?.trashDays || 30} days`}</Status>}>
-              {permanent ? (
-                <Action label="Use the trash" small confirm={false} spec={{
-                  title: "Use the trash", go: "Use the trash", steps: ["Saving"], failed: (e) => reason(e),
-                  run: async () => { await apiService.obsidianSettings({ deletions: { removal: "trash", agreed: false } }); load(); return { done: "Removals go to the trash" }; },
-                }} />
-              ) : (
-                <Action label="Delete for good" variant="danger" small spec={{
-                  title: "Delete for good?", go: "Delete for good", danger: true, steps: ["Saving"], failed: (e) => reason(e),
-                  does: `Anything removed is deleted at once, on the reMarkable and in the vault, with no trash and no way back. ${keepInk ? "Documents with your handwriting are still kept." : "Documents with your handwriting go too."} Large removals still wait for your OK.`,
-                  tablet: "Nothing restarts. Documents removed later leave the tablet for good.",
-                  run: async () => { await apiService.obsidianSettings({ deletions: { removal: "permanent", agreed: true } }); load(); return { done: "Removals delete for good" }; },
-                }} />
-              )}
-            </Row>
-            <Row title="Keep handwriting" sub="A removed note's notebook moves to Archive instead">
+            {/* a choice, not a button: only Delete for good asks, since only it can not be undone */}
+            {select("When a note is removed", permanent ? "permanent" : "trash", REMOVALS, (v) => {
+              if (v === "permanent") { if (!permanent) setDialog({ forGood: true }); }
+              else if (permanent) change({ deletions: { removal: "trash", agreed: false } });
+            })}
+            <Row title="Keep handwriting">
               <Switch label="Keep handwriting" checked={keepInk}
                 onChange={(v) => act({ type: "keepHandwriting", target: v ? "on" : "off" }).then(() => toast.success(v ? "A removed note's notebook moves to Archive" : "A removed note's notebook follows Removals")).catch((e) => toast.error(reason(e)))} />
             </Row>
@@ -383,8 +388,9 @@ export default function Obsidian() {
               {trashCount > 0 && <Button small onClick={() => setDialog({ list: "trash" })}>Show</Button>}
               {vaultTrash.length > 0 && (
                 <Action label="Empty" variant="danger" small spec={{
-                  title: "Empty the trash?", go: "Empty the trash", danger: true, steps: ["Emptying"], failed: (e) => reason(e),
-                  does: `The ${vaultTrash.length === 1 ? "item" : `${vaultTrash.length} items`} in the vault's trash are deleted for good.`,
+                  title: "Empty the trash?", go: "Empty", danger: true, steps: ["Emptying"], failed: (e) => reason(e),
+                  does: `The ${vaultTrash.length === 1 ? "item" : `${vaultTrash.length} items`} in the vault's trash are deleted forever.`,
+                  requires: "I understand that they cannot be restored.",
                   tablet: "Nothing restarts. Nothing on the tablet changes.",
                   run: async () => { await act({ type: "emptyTrash" }); return { done: "The trash is emptied" }; },
                 }} />
@@ -393,7 +399,7 @@ export default function Obsidian() {
           </>) },
           { id: "ob-advanced", icon: "gear", title: "Advanced", word: o.vault.encrypted ? "Encrypted" : null, children: (<>
             <Row title="Database" sub={`${o.vault.database} at ${o.vault.address}${o.vault.hiddenPaths ? ", file names hidden" : ""}`} meta={o.vault.encrypted ? <Status mood="ok">Encrypted</Status> : null} />
-            <Row title="Heartbeat address" sub={o.heartbeat || undefined} meta={o.heartbeat ? null : <Status>None</Status>}>
+            <Row title="Heartbeat" sub={o.heartbeat || undefined} meta={o.heartbeat ? null : <Status>None</Status>}>
               <Button small variant="quiet" onClick={() => setDialog({ heartbeat: true })}>{o.heartbeat ? "Change" : "Set"}</Button>
             </Row>
             <Row title="Recent activity">
@@ -421,6 +427,10 @@ export default function Obsidian() {
       )}
       {dialog?.compare && <Compare conflict={dialog.compare} onClose={close} onSettle={(choice) => act({ type: "settle", id: dialog.compare.id, choice })} />}
       {dialog?.list && lists[dialog.list] && <ListDialog {...lists[dialog.list]} onClose={close} />}
+      {dialog?.forGood && (
+        <DeleteForGood keepInk={keepInk} onClose={close}
+          onAgree={() => { setDialog(null); apiService.obsidianSettings({ deletions: { removal: "permanent", agreed: true } }).then(() => { toast.success("Removals delete for good"); load(); }).catch((e) => { toast.error(reason(e)); load(); }); }} />
+      )}
       {dialog?.heartbeat && (
         <HeartbeatDialog value={o.heartbeat} onClose={close}
           onSave={(url) => { setDialog(null); apiService.obsidianHeartbeat(url).then(() => { toast.success(url ? "Saved: it is called after the next good sync" : "No address is called"); load(); }).catch((e) => toast.error(reason(e))); }} />

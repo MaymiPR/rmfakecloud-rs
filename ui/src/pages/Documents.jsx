@@ -10,7 +10,7 @@ import { useLiveReload } from "../ui/live";
 import { ago, fullDate, size } from "../ui/time";
 // the reader brings pdf.js, the largest part of the web ui: it loads when a document is first opened
 const Reader = lazy(() => import("./documents/Reader"));
-import ActionBar from "./documents/ActionBar";
+import ActionBar, { ListFoot } from "./documents/ActionBar";
 import HeldLibrary from "./documents/HeldLibrary";
 import { DownloadDialog, MoveDialog, NameDialog, ShareDialog } from "./documents/dialogs";
 import { guardTouch, pressRow } from "./documents/drag";
@@ -493,7 +493,7 @@ export default function Documents() {
       <HeldLibrary onChanged={load} />
       {busy && <div className="docs-busy"><Progress step={busy} detail="They reach the tablet at its next sync." /></div>}
 
-      <ActionBar actions={barActions} count={pickedItems.length} total={rows.length} onClear={() => setPicked([])}
+      <ActionBar actions={barActions} count={pickedItems.length} total={rows.length}
         onAll={() => setPicked(allPicked ? [] : rows.map((r) => r.id))}>
         <Select label="Sort by" value={sort.by} options={ORDERS} onChange={(by) => setSort({ by, down: by !== "name" })} />
         {/* the other way round, as a second press on a column header did; a new Sort by starts its own way again */}
@@ -522,6 +522,7 @@ export default function Documents() {
                 {...pressProps(r)} {...(r.isFolder && !inTrash ? dropInto(r.id, r.name) : {})} />
             ))}
           </div>
+          <ListFoot count={pickedItems.length} total={rows.length} onClear={() => setPicked([])} />
         </>
       )}
 

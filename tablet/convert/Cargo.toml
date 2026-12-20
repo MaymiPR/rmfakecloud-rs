@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-rmapi = { git = "https://github.com/MaymiPR/rmapi-rs", rev = "1d61d4cefcab82ecdcaf47fb3456fc4c894d1e20", default-features = false }
+rmapi = { workspace = true }
 rmconvert = { path = "../../crates/convert" }
 serde_json = { version = "1", features = ["preserve_order"] }
 uuid = { version = "1", features = ["v4"] }
