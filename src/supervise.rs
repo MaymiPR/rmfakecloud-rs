@@ -58,18 +58,6 @@ pub fn pause(n: u32) -> Duration {
     Duration::from_secs(1u64 << n.saturating_sub(1).min(16)).min(MOST_PAUSE)
 }
 
-/// The most of a panic's words that reach the log.
-pub const MOST_WORDS: usize = 160;
-
-/// The words a panic carried, cut to [`MOST_WORDS`] characters: an `unwrap` on an error quotes the value it met.
-pub fn panic_words(p: &(dyn std::any::Any + Send)) -> String {
-    let words = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "a panic with no words".into());
-    match words.char_indices().nth(MOST_WORDS) {
-        Some((cut, _)) => format!("{}...", &words[..cut]),
-        None => words,
-    }
-}
-
 std::thread_local! {
     /// Where the last panic on this thread happened, set by the hook of [`log_panics`] before the unwinding starts.
     static PLACE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -110,8 +98,9 @@ pub async fn pass<T>(name: &str, work: impl Future<Output = T>) -> Option<T> {
     }
 }
 
-/// Logs every panic with where it happened, once, in the server's own log (the default hook writes to stderr only),
-/// and keeps the place for [`pass`]. Setting it again does nothing.
+/// Logs every panic with where it happened, once, in the server's own log, and keeps the place for [`pass`]. Its words
+/// are left out: a panic on an `unwrap` quotes the error, and that can quote a password or a token met in a file. With
+/// `RUST_BACKTRACE` set, the default hook also writes them and the backtrace to stderr. Setting it again does nothing.
 pub fn log_panics() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(set_hook);
@@ -122,8 +111,9 @@ fn set_hook() {
     std::panic::set_hook(Box::new(move |info| {
         let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_else(|| "an unknown place".into());
         PLACE.with(|p| *p.borrow_mut() = Some(at.clone()));
-        tracing::error!("panic at {at}: {}", panic_words(info.payload()));
-        if std::env::var_os("RUST_BACKTRACE").is_some() {
+        tracing::error!("panic at {at}; set RUST_BACKTRACE=1 for its words and backtrace on stderr");
+        // the tests keep the default output, where a failed assertion says what failed
+        if cfg!(test) || std::env::var_os("RUST_BACKTRACE").is_some() {
             default(info);
         }
     }));
@@ -132,14 +122,6 @@ fn set_hook() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn long_panic_words_are_cut() {
-        let long: Box<dyn std::any::Any + Send> = Box::new("é".repeat(500));
-        assert_eq!(panic_words(&*long).chars().count(), MOST_WORDS + 3);
-        let short: Box<dyn std::any::Any + Send> = Box::new("short");
-        assert_eq!(panic_words(&*short), "short");
-    }
 
     #[test]
     fn the_pause_grows_and_stops_at_five_minutes() {

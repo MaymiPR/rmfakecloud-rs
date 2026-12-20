@@ -95,6 +95,36 @@ fn kind_of(e: &serde_json::Error) -> String {
     }
 }
 
+/// The most characters of an error's words that are kept for the log and the pages.
+pub const MOST_WORDS: usize = 200;
+
+/// `words` cut to `most` characters.
+pub fn cut(words: &str, most: usize) -> String {
+    match words.char_indices().nth(most) {
+        Some((at, _)) => format!("{}...", &words[..at]),
+        None => words.to_string(),
+    }
+}
+
+/// An error's words as they may be kept and shown: a JSON error as its kind and place only (see [`kind_of`]), a
+/// request's error without its address, the whole cut to [`MOST_WORDS`].
+pub fn error_words(err: &anyhow::Error) -> String {
+    let parts: Vec<String> = err
+        .chain()
+        .map(|e| {
+            if let Some(j) = e.downcast_ref::<serde_json::Error>() {
+                kind_of(j)
+            } else if let Some(r) = e.downcast_ref::<reqwest::Error>() {
+                let words = r.to_string();
+                r.url().map(|u| words.replace(u.as_str(), "the address")).unwrap_or(words)
+            } else {
+                e.to_string()
+            }
+        })
+        .collect();
+    cut(&parts.join(": "), MOST_WORDS)
+}
+
 /// The state kept in `path`: `None` when there is none (or it was moved aside, see the module).
 pub fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, Unreadable> {
     let data = match std::fs::read(path) {
@@ -233,6 +263,18 @@ mod tests {
         assert!(load::<S>(&p).unwrap().is_none());
         let all = format!("{:?}", problems());
         assert!(!all.contains(secret) && !all.contains("proof"), "{all}");
+    }
+
+    /// An error made from a JSON error that quotes a value keeps only its kind and place, whatever wraps it.
+    #[test]
+    fn an_error_chain_never_quotes_a_value() {
+        let secret = "token-CHANGE_ME-77";
+        let j = serde_json::from_str::<S>(&format!(r#"{{"a": "{secret}"}}"#)).unwrap_err();
+        let e = anyhow::Error::new(j).context("the vault's settings cannot be read");
+        let words = error_words(&e);
+        assert!(!words.contains(secret), "{words}");
+        assert!(words.starts_with("the vault's settings cannot be read: a value of the wrong type"), "{words}");
+        assert_eq!(error_words(&anyhow::anyhow!("{}", "x".repeat(500))).chars().count(), MOST_WORDS + 3);
     }
 
     /// A refused file is listed once however often it is read, so its error is logged once.

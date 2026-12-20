@@ -29,6 +29,14 @@ server leaves it where it is and does not use it: the queue and the Mods setting
 Paprika connection of that account does not run. Fix the file's owner or permissions, or start the newer version
 again.
 
+### A background task stopped on an error
+
+A background task of the server (the queue, search, the update checks, the S3 mirror, Paprika, Obsidian) that stops
+on an error of its own code logs `panic at <file>:<line>`, is listed under **Needs you** and goes on by itself. The
+error's own words are not logged, since they can quote a value found in a file. To see them, with the backtrace, on
+the server's stderr, set `RUST_BACKTRACE=1` in `.env` and run `docker compose up -d`
+([std::backtrace](https://doc.rust-lang.org/std/backtrace/index.html#environment-variables)).
+
 ## The reMarkable reaches the server
 
 On the `[reMarkable]`:

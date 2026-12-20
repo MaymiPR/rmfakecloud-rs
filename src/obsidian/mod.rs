@@ -340,7 +340,7 @@ impl Manager {
                             *guard = Some(e);
                         }
                         Err(e) => {
-                            *r.error.lock() = Some(format!("the vault cannot be reached: {e}"));
+                            *r.error.lock() = Some(format!("the vault cannot be reached: {}", crate::kept::error_words(&e)));
                             drop(guard);
                             tokio::select! { _ = r.wake.notified() => {}, _ = tokio::time::sleep(Duration::from_secs(60)) => {} }
                             continue;
@@ -377,7 +377,8 @@ impl Manager {
                         }
                     }
                     Err(err) => {
-                        *r.error.lock() = Some(format!("{err:#}"));
+                        // kept as it may be shown: a JSON error by its kind and place, never the value it met
+                        *r.error.lock() = Some(crate::kept::error_words(&err));
                         e.failed(&err).await;
                     }
                 }

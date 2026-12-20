@@ -74,7 +74,7 @@ fn list(app: &S, uid: &str, admin: bool) -> Vec<Value> {
 
 /// The server's own files that were not read as they are (see [`crate::kept`]), newest first, named from the data
 /// folder.
-fn kept_problems(data: &std::path::Path, problems: Vec<crate::kept::Problem>) -> Vec<Value> {
+pub(crate) fn kept_problems(data: &std::path::Path, problems: Vec<crate::kept::Problem>) -> Vec<Value> {
     let short = |p: &str| std::path::Path::new(p).strip_prefix(data).map(|r| r.display().to_string()).unwrap_or_else(|_| p.to_string());
     problems
         .into_iter()
@@ -96,7 +96,7 @@ fn kept_problems(data: &std::path::Path, problems: Vec<crate::kept::Problem>) ->
 
 /// The background loops that stopped on a panic since the server started: each goes on by itself, and is listed so
 /// that the error reaches someone.
-fn loop_panics(loops: std::collections::BTreeMap<String, crate::supervise::Loop>) -> Vec<Value> {
+pub(crate) fn loop_panics(loops: std::collections::BTreeMap<String, crate::supervise::Loop>) -> Vec<Value> {
     loops
         .into_iter()
         .filter_map(|(name, l)| {
