@@ -1,0 +1,16 @@
+/* Cards pressed as a whole, through one link or button laid over all of the card: a tablet's Overview cards (the
+   kit's tiles, three to a row, two or one when narrow) and the reMarkable OS tab's partitions. Tokens only; the
+   tiles' own look is the kit's. */
+.ov-cards .k-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: var(--s-4) 0 var(--s-5); }
+.ov-cards .k-tile { position: relative; min-height: 112px; }
+.ov-cards .k-tile .act { min-height: 0; margin-top: 0; }
+.ov-cards .k-tile .act:has(.k-progress, .k-result) { margin-top: var(--s-3); position: relative; z-index: 1; }
+.card-press { position: absolute; inset: 0; border-radius: var(--r-lg); background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; }
+.card-press:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.ov-cards .k-tile:has(.card-press:hover), .sw-slot:has(.card-press:hover) { border-color: var(--c-line-strong); background: var(--c-raised); }
+@media (max-width: 900px) {
+  .ov-cards .k-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 340px) {
+  .ov-cards .k-tiles { grid-template-columns: minmax(0, 1fr); }
+}
