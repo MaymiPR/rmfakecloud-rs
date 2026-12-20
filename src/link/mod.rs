@@ -3570,7 +3570,7 @@ async fn put_agent(conn: &mut Conn, device: &str, board: &str) -> Result<(), Lin
     if out.code != Some(0) || !out.stdout.starts_with("homecloud-link agent-put done") {
         return Err(LinkError::Failed(format!("the tablet did not take the link's agent: {}", out.stderr.trim().trim_start_matches("homecloud-link: "))));
     }
-    tracing::info!(target: "audit", "tablet link: device {device}: the link's agent (rmLink {}) put on the tablet", agent::VERSION);
+    tracing::info!(target: "audit", "tablet link: device {device}: the link's agent (rmLink {}) put on the tablet", agent::commit());
     Ok(())
 }
 
