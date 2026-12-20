@@ -205,7 +205,9 @@ Settings are environment variables, in `.env` beside `compose.yml`. The ones eve
 | `RM_TRUST_PROXY` | `1` behind a reverse proxy, so the log shows real addresses; `RM_TRUSTED_PROXIES` names the proxy when it does not connect from this machine itself (another container's own address, or the network's gateway for a proxy on the host) |
 
 Email, handwriting conversion, screen sharing, events for other programs and a live backup to S3-compatible storage
-are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md). The backup holds the whole data folder, encrypted, when a
+passphrase is set; without one it holds only the documents and the accounts, whose profiles keep the passwords of
+their connected storage in clear.
 
 ## Documentation
 
