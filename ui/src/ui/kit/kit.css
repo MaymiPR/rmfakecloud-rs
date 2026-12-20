@@ -60,23 +60,26 @@ a.k-row:hover, button.k-row:hover, summary.k-row:hover { background: var(--c-hov
 
 /* chips, check, star, dot, status, tag, progress, result, notice, empty, loading */
 .k-chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.k-chip { height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--c-line-strong); background: transparent; color: var(--c-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.k-chip { height: 30px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--c-line-strong); background: transparent; color: var(--c-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .k-chip:hover { color: var(--c-text); background: var(--c-hover); }
 .k-chip.on { background: var(--c-accent-soft); color: var(--c-accent); border-color: transparent; font-weight: 500; }
 .k-chip .n { color: var(--c-faint); font-size: var(--fs-xs); }
 .k-check { appearance: none; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--c-faint); margin: 0; flex: none; cursor: pointer; display: grid; place-items: center; background: transparent; }
 .k-check:checked { background: var(--c-accent); border-color: var(--c-accent); }
 .k-check:checked::after { content: ""; width: 5px; height: 9px; border: solid var(--c-accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
+.k-check:indeterminate { background: var(--c-accent); border-color: var(--c-accent); }
+.k-check:indeterminate::after { content: ""; width: 8px; height: 2px; background: var(--c-accent-ink); }
+.k-check:hover:not(:checked):not(:indeterminate) { border-color: var(--c-muted); }
+.k-check:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.k-check:disabled { opacity: 0.4; cursor: default; }
 .k-star { width: 24px; height: 24px; border: 0; background: none; padding: 0; color: var(--c-faint); cursor: pointer; font-size: 17px; line-height: 1; flex: none; border-radius: var(--r-sm); }
 .k-star.on { color: var(--c-warn); }
-.k-radio { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) 0; cursor: pointer; }
-.k-radio input { margin-top: 3px; accent-color: var(--c-accent); }
 /* ---------- status ---------- */
 .k-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c-faint); flex: none; }
 .k-dot.ok { background: var(--c-ok); } .k-dot.warn { background: var(--c-warn); } .k-dot.bad { background: var(--c-bad); } .k-dot.busy { background: var(--c-accent); animation: k-pulse 1.4s ease-in-out infinite; }
 @keyframes k-pulse { 50% { opacity: 0.35; } }
 .k-status { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-sm); color: var(--c-muted); white-space: nowrap; }
-.k-tag { display: inline-flex; align-items: center; font-size: var(--fs-xs); padding: 1px 8px; border-radius: var(--r-pill); background: var(--c-raised); color: var(--c-muted); border: 1px solid var(--c-line); white-space: nowrap; }
+.k-tag { display: inline-flex; align-items: center; font-size: var(--fs-xs); padding: 1px 8px; border-radius: var(--r-sm); background: var(--c-raised); color: var(--c-muted); border: 1px solid var(--c-line); white-space: nowrap; }
 .k-tag.accent { background: var(--c-accent-soft); color: var(--c-accent); border-color: transparent; }
 .k-tag.warn { color: var(--c-warn); background: var(--c-warn-soft); border-color: transparent; }
 .k-tag.bad { color: var(--c-bad); background: var(--c-bad-soft); border-color: transparent; }
@@ -116,7 +119,7 @@ a.k-row:hover, button.k-row:hover, summary.k-row:hover { background: var(--c-hov
 .k-empty h3 { color: var(--c-text); font-size: var(--fs-lg); }
 .k-empty .btn { margin-top: var(--s-3); }
 .k-sk { display: block; height: 12px; border-radius: 6px; background: var(--c-raised); animation: k-pulse 1.4s ease-in-out infinite; }
-.k-sk.w40 { width: 40%; } .k-sk.w60 { width: 60%; } .k-sk.w80 { width: 80%; } .k-sk.big { height: 20px; width: 50%; margin: 6px 0; }
+.k-sk.w40 { width: 40%; } .k-sk.w60 { width: 60%; } .k-sk.big { height: 20px; width: 50%; margin: 6px 0; }
 
 /* what the tablet will do */
 .k-what { display: flex; gap: var(--s-3); align-items: flex-start; padding: 10px var(--s-3); border-radius: var(--r-md); background: var(--c-raised); font-size: var(--fs-sm); margin-top: var(--s-3); }
@@ -184,10 +187,8 @@ textarea.k-input { height: auto; min-height: 80px; padding: 10px 12px; resize: v
 .k-pane-close { float: right; display: none; }
 
 /* Selection bar: what is chosen, and what can be done to all of it */
-.k-selbar { position: sticky; bottom: var(--s-3); display: flex; align-items: center; gap: var(--s-2); padding: 10px var(--s-4); border-radius: var(--r-md); background: var(--c-text); color: var(--c-bg); margin-top: var(--s-3); flex-wrap: wrap; z-index: 5; box-shadow: var(--shadow-2); }
+.k-selbar { position: sticky; bottom: var(--s-3); display: flex; align-items: center; gap: var(--s-2); padding: 10px var(--s-4); border-radius: var(--r-sm); background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-line); margin-top: var(--s-3); flex-wrap: wrap; z-index: 5; box-shadow: var(--shadow-2); }
 .k-selbar .k-spacer { flex: 1; }
-.k-selbar .btn.quiet { color: var(--c-bg); }
-.k-selbar .btn.quiet:hover { background: rgba(127, 127, 127, 0.2); }
 
 /* Plan: the steps an action will run */
 .k-plan { list-style: none; padding: 0; margin: var(--s-3) 0 0; font-size: var(--fs-sm); border: 1px solid var(--c-line); border-radius: var(--r-md); }
@@ -247,6 +248,12 @@ textarea.k-input { height: auto; min-height: 80px; padding: 10px 12px; resize: v
 .k-row .ri.brand, .k-kind .ri.brand { background: none; overflow: hidden; }
 /* a document's tile (Row's thumb): a page of paper, or a folder */
 .k-row .ri.thumb.paper { width: 36px; height: 44px; border-radius: 4px; background: var(--c-paper); color: #6a6a66; }
+.k-row .ri.thumb { position: relative; overflow: hidden; }
+/* the document's first page over its tile: fades in when loaded, the tile shows until then */
+.k-row .ri.thumb .k-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--c-paper); outline: 1px solid var(--c-line); outline-offset: -1px; opacity: 0; transition: opacity .2s; }
+.k-row .ri.thumb .k-pic.on { opacity: 1; }
+.k-row .ri.thumb .k-pic-spot { position: absolute; inset: 0; }
+@media (prefers-reduced-motion: reduce) { .k-row .ri.thumb .k-pic { transition: none; } }
 .k-row .ri.thumb.folder { width: 36px; height: 36px; border-radius: 8px; background: var(--c-raised); color: var(--c-muted); }
 .k-row .ri.brand svg, .k-kind .ri.brand svg, .k-empty .big.brand svg { display: block; }
 .k-empty .big.brand { background: none; }

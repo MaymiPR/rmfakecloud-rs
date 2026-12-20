@@ -10,13 +10,14 @@ import { useAuthState } from "../../common/useAuthContext";
 import { Button, Check, Empty, ErrorBox, Field, Fold, Group, Kinds, LinkButton, Loading, Notice, PageHead, Row, SetupSteps, Status, Tag } from "../../ui/kit";
 import { modsState, obsidianState, paprikaState } from "./integrationStates";
 import { Back, Copy } from "./parts";
+import ModsSetup from "./ModsSetup";
 
 // The kinds, in the order Add a connection offers them: icon, name, one line, and for the ones set up once per account
 // the page they open.
 const KINDS = [
   { id: "obsidian", icon: "rmobsidian", name: "Obsidian", sub: "Notes and notebooks, both ways", own: "/connections/obsidian" },
   { id: "paprika", icon: "rmpaprika", name: "Paprika", sub: "Pantry and grocery lists", own: "/connections/paprika" },
-  { id: "smb", icon: "nas", name: "NAS (SMB)", sub: "Books and papers from a shared folder" },
+  { id: "smb", icon: "nas", name: "SMB", sub: "Books and papers from a shared folder" },
   { id: "dropbox", icon: "cloud", name: "Dropbox", sub: "Files in the tablet's menu" },
   { id: "google", icon: "cloud", name: "Google Drive", sub: "Files in the tablet's menu" },
   { id: "onedrive", icon: "cloud", name: "OneDrive", sub: "Files in the tablet's menu" },
@@ -289,7 +290,6 @@ function List() {
               );
             })}
           </Group>
-          <p className="faint cn-foot">Each shows in the tablet's menu with its name. Removing one leaves the files at the other end alone.</p>
         </>
       )}
     </div>
@@ -433,16 +433,7 @@ function Setup() {
   }
   if (kind === "mods") {
     if (!isAdmin(user)) return page("Mods", "", <Notice kind="info">Only an administrator adds mods.</Notice>);
-    return page("Add mods", "Install, update and remove Vellum's mods on a linked tablet.", (
-      <Group>
-        <Row title="Vellum's mod list" sub="This server reads the list. Nothing about your tablets is sent." keep>
-          <Action label="Add mods" variant="primary" small confirm={false} spec={{
-            title: "Add mods", go: "Add mods", steps: ["Reading the mod list"], ...plain,
-            run: async () => { await apiService.modsAdd(); history.push("/mods"); return { done: "Mods are added" }; },
-          }} />
-        </Row>
-      </Group>
-    ));
+    return page("Add mods", "Vellum's mods on a linked tablet: install, upgrade and remove them, with Convert and Triple-tap from this server.", <ModsSetup />);
   }
   if (cloud) {
     if (!ready) return page(`Connect ${k.name}`, "", <Loading rows={2} />);

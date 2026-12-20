@@ -3,7 +3,6 @@ import apiService from "../../services/api.service";
 import Icon from "../../ui/Icon";
 import { toast, reason } from "../../ui/toast";
 import { fullDate } from "../../ui/time";
-import Select from "../../ui/Select";
 import { writeClipboard } from "../../ui/clientFiles";
 
 // The newest lines of the server log (kept in memory by the server, gone after a restart).

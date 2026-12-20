@@ -4,7 +4,12 @@
 .mods-page .mods-gap { margin-bottom: var(--s-3); }
 .mods-page .k-notice { margin-bottom: var(--s-3); }
 
-/* search, the order and Settings; then the views; then what narrows the list: kind, developer, fit, kept up */
+/* search and Settings; then the views as underlined tabs (Discover, Installed with its count, Upgrades); then the
+   categories with their counts; then what narrows the list: the order, the developer, compatible, unmaintained */
+.mods-views { display: flex; gap: var(--s-1); border-bottom: 1px solid var(--c-line); margin-bottom: var(--s-3); overflow-x: auto; }
+.mods-views button { border: 0; background: none; font: inherit; padding: var(--s-2) var(--s-3); color: var(--c-muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.mods-views button.on { color: var(--c-text); font-weight: var(--fw-strong); border-bottom-color: var(--c-accent); }
+.mods-views .n { margin-left: var(--s-2); padding: 0 6px; border-radius: var(--r-sm); background: var(--c-raised); font-size: var(--fs-sm); color: var(--c-muted); }
 .mods-tools { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; margin-bottom: var(--s-3); }
 .mods-find { flex: 1; min-width: 180px; }
 .mods-find input { width: 100%; }
@@ -15,6 +20,7 @@
 .mods-row.open { box-shadow: inset 3px 0 0 var(--c-accent); }
 .mods-row .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mods-nobox { display: inline-block; width: 18px; }
+.mods-logo { display: inline-flex; width: 18px; height: 18px; border-radius: var(--r-sm); overflow: hidden; }
 .mods-name { border: 0; background: none; padding: 0; font: inherit; font-weight: var(--fw-strong); color: inherit; cursor: pointer; text-align: left; }
 .mods-name:hover { color: var(--c-accent); }
 @media (max-width: 480px) {
@@ -34,9 +40,8 @@
 .mods-more { display: flex; gap: var(--s-3); flex-wrap: wrap; }
 .mods-offer { display: flex; gap: var(--s-2); align-items: flex-start; margin-top: var(--s-3); }
 
-/* the selection bar follows the theme; a run in it (the kit's progress and steps, or its result) takes its full width */
-.mods-page .k-selbar { background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-line); margin-top: var(--s-4); }
-.mods-page .k-selbar .btn.quiet { color: var(--c-text); }
+/* a run in the selection bar (the kit's progress and steps, or its result) takes its full width */
+.mods-page .k-selbar { margin-top: var(--s-4); }
 .mods-page .k-selbar > .k-progress, .mods-page .k-selbar > .k-result { flex: 1 1 100%; min-width: 0; padding: var(--s-2) 0 0; background: none; }
 .mods-page .k-selbar .k-result .main { min-width: 0; }
 /* room between Update all, Update everything and the list */
@@ -61,3 +66,6 @@
   .mods-page .k-pane { top: 0; max-height: none; height: 100dvh; border-radius: 0; padding: var(--s-4) max(var(--s-4), calc((100% - 760px) / 2)); }
   .mods-page .k-pane-close { position: sticky; top: 0; z-index: 1; background: var(--c-surface); }
 }
+/* removing the Mods connection: what stays on the tablet, one choice a line */
+.mods-leave { border: 0; margin: var(--s-3) 0 0; padding: 0; display: grid; gap: var(--s-2); }
+.mods-leave label { display: flex; gap: var(--s-2); align-items: center; }

@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Tip from "./Tip";
-import { Link } from "react-router-dom";
 import Icon from "./Icon";
 import { Dialog } from "./Dialog";
 import { copy } from "./clientFiles";
@@ -19,47 +18,6 @@ export function StatusDot({ state, className = "", still }) {
   const kind = DOT[state?.mood || ""] || "off";
   const label = `Status: ${state?.title || "off"}`;
   return <Tip text={label}><span className={`ig-dot ${kind} ${className}`} role="img" aria-label={label} tabIndex={still ? undefined : 0} /></Tip>;
-}
-
-// The page of an integration: where it is, its name with how it is doing, and what can be done with all of it.
-// `trail` is the way back: [{ to, label }, ...], the last one being this page.
-export function IntegrationPage({ title, status, trail, onBack, actions, children }) {
-  return (
-    <div className="page ob">
-      <nav className="crumbs" aria-label="You are here">
-        <Link to="/connections">Connections</Link>
-        {trail.map((t, i) => (
-          <span key={t.label} className="ig-crumb">
-            <Icon name="right" />
-            {i < trail.length - 1 && t.to ? <Link to={t.to}>{t.label}</Link> : <span aria-current="page">{t.label}</span>}
-          </span>
-        ))}
-      </nav>
-      <div className="page-head">
-        <div>
-          {onBack && <button type="button" className="btn quiet ob-back" onClick={onBack}><Icon name="left" />Back</button>}
-          <h1>{status && <StatusDot state={status} />}{title}</h1>
-        </div>
-        {actions && <div className="actions">{actions}</div>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-// An integration that is not connected has no page yet.
-export function NotConnected({ title, heading, text }) {
-  return (
-    <div className="page narrow">
-      <p className="crumbs"><Link to="/connections">Connections</Link></p>
-      <h1>{title}</h1>
-      <div className="empty">
-        <strong>{heading}</strong>
-        {text}
-        <div className="ig-empty-action"><Link className="btn primary" to="/connections">Go to Connections</Link></div>
-      </div>
-    </div>
-  );
 }
 
 // What the integration last did, in one line, and a few counts. How it is doing is the dot before the page's title;
@@ -131,19 +89,6 @@ export function StateRow({ name, desc, tone, word, children, lead }) {
       <span className="state-st">{word && <Mark tone={tone}>{word}</Mark>}</span>
     </div>
   );
-}
-
-const WORST = ["bad", "warn", "good"];
-// A folder's one-line state, from its rows' [tone, word, name]: its worst row (red over yellow over green), named
-// when it is the only one, else counted; `fine` when every row is good. Grey rows (not read) do not count.
-export function summarize(rows, fine) {
-  const counted = rows.filter((r) => r && WORST.includes(r[0]));
-  for (const tone of WORST.slice(0, 2)) {
-    const these = counted.filter((r) => r[0] === tone);
-    if (these.length === 1) return [tone, these[0][3] || `${these[0][2]}: ${these[0][1].toLowerCase()}`];
-    if (these.length > 1) return [tone, tone === "bad" ? `${these.length} missing` : `${these.length} to do`];
-  }
-  return counted.length ? ["good", fine] : ["unknown", ""];
 }
 
 // A row whose content takes the whole width under its name: a form, a block of commands.
@@ -304,44 +249,8 @@ export const TABLET_HELP = "10.11.99.1 over USB. On Wi-Fi, the address and the S
 // Said once above the commands: where to run them.
 export const TERMINAL_WHERE = "In a terminal (PowerShell on Windows), in the folder of the downloaded files, run:";
 
-// A setting that is one line of text, saved with its button: its name, one line about it, the box.
-export function TextSetting({ label, desc, value, onSave, type = "text", name, placeholder }) {
-  const id = useId();
-  const [text, setText] = useState(value || "");
-  useEffect(() => setText(value || ""), [value]);
-  return (
-    <div className="ob-row ob-row-block">
-      <RowText name={label} htmlFor={id} desc={desc} />
-      <form className="ig-inline-form" onSubmit={(e) => { e.preventDefault(); onSave(text.trim()); }}>
-        <input id={id} type={type} name={name} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} spellCheck="false" autoComplete="off" />
-        <button type="submit" className="btn">Save</button>
-      </form>
-    </div>
-  );
-}
-
-// An address called after every good pass, for a monitor that warns when the calls stop.
-export function Monitor({ label, value, onSave }) {
-  return <TextSetting label={label} desc="At most once a minute, for a monitor that warns when the calls stop. Empty: none is called." value={value} onSave={onSave} type="url" placeholder="https://status.example.com/api/push/CHANGE_ME?status=up&msg=OK" />;
-}
-
-// An integration with a page of its own, as a row of the Integrations list, its dot before its name.
 // A quiet mark that an update waits: beside a name, on a list row or an integration.
 export function UpdateDot({ count = 1 }) {
   const label = count === 1 ? "Update available" : `${count} updates available`;
   return <span className="update-dot" role="img" aria-label={label} title={label} />;
-}
-
-export function IntegrationRow({ to, icon, name, kind, state, updates = 0, className = "", onOpen }) {
-  return (
-    <tr className={`ob-open ${className}`} onClick={onOpen}>
-      <td>
-        <Link className="name-cell" to={to} onClick={(e) => e.stopPropagation()}>
-          <StatusDot state={state} /><Icon name={icon} /><span>{name}</span>{updates > 0 && <UpdateDot count={updates} />}
-        </Link>
-      </td>
-      <td className="num">{kind}</td>
-      <td className="row-actions"><Icon name="right" /></td>
-    </tr>
-  );
 }

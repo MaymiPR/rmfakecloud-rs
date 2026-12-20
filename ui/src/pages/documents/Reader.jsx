@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Document, Page } from "react-pdf";
+import { Document, Page, pdfjs } from "react-pdf";
+// the worker that reads PDFs off the main thread, bundled as a file of its own
+import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import constants from "../../common/constants";
 import apiService from "../../services/api.service";
 import Icon from "../../ui/Icon";
-import Menu from "../../ui/Menu";
 import { Button } from "../../ui/kit";
+import ActionBar from "./ActionBar";
 import { toast, reason } from "../../ui/toast";
+
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
 
 function save(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -34,9 +38,18 @@ export default function Reader({ doc, backTo, actions, version, startPage = 1 })
   useEffect(() => {
     const el = desk.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth - 48, h: el.clientHeight - 48 }));
+    const ro = new ResizeObserver(() => {
+      const st = getComputedStyle(el);
+      const pad = (a, b) => parseFloat(st[a]) + parseFloat(st[b]);
+      setBox({ w: el.clientWidth - pad("paddingLeft", "paddingRight"), h: el.clientHeight - pad("paddingTop", "paddingBottom") });
+    });
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+  // while a document is open the Documents tabs give way to it
+  useEffect(() => {
+    document.body.classList.add("reading");
+    return () => document.body.classList.remove("reading");
   }, []);
   useEffect(() => {
     const key = (e) => {
@@ -53,30 +66,29 @@ export default function Reader({ doc, backTo, actions, version, startPage = 1 })
     .catch((e) => toast.error(`Could not download "${doc.name}": ${reason(e)}`));
 
   // the page is as large as fits: by height on wide windows, by width on narrow ones
-  const width = box.w > 0 ? Math.max(200, Math.min(box.w, box.h * ratio, 1100)) : 0;
+  const width = box.w > 0 ? Math.max(200, Math.min(box.w, box.h * ratio)) : 0;
+  const tools = [
+    { label: "Download", icon: "download", items: [
+      { label: "PDF with your notes", onClick: () => download(undefined, "pdf") },
+      { label: "reMarkable file (.rmdoc)", onClick: () => download("rmdoc", "rmdoc") },
+    ] },
+    ...(actions || []),
+  ];
 
   return (
     <div className="reader">
-      {/* as the design draws it (docs/design/screens-more.js, reader): the way back above, then the name, the pages, Download
-          and More on one line */}
+      {/* one line: the way back, the name, the pages, and what can be done with it, as on the Documents bar */}
       <div className="reader-head">
-        <Link className="k-back" to={backTo} aria-label="Back to the folder"><Icon name="left" />Back</Link>
-        <div className="reader-bar">
-          <h1>{doc.name}</h1>
-          {pages > 1 && (
-            <span className="reader-pages">
-              <Button small variant="quiet" icon="left" label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)} />
-              <span className="pages">{page} of {pages}</span>
-              <Button small variant="quiet" icon="right" label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)} />
-            </span>
-          )}
-          <Menu className="btn small" label="Download" button={<><Icon name="download" /><span className="hide-small">Download</span></>}
-            items={[
-              { label: "PDF with your notes", onClick: () => download(undefined, "pdf") },
-              { label: "reMarkable file (.rmdoc)", onClick: () => download("rmdoc", "rmdoc") },
-            ]} />
-          {actions && <Menu className="btn small quiet icon" label="More actions" button={<Icon name="more" />} items={actions} />}
-        </div>
+        <Link className="k-back" to={backTo} aria-label="Back to the folder"><Icon name="left" /><span className="hide-small">Back</span></Link>
+        <h1>{doc.name}</h1>
+        {pages > 1 && (
+          <span className="reader-pages">
+            <Button small variant="quiet" icon="left" label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)} />
+            <span className="pages">{page} of {pages}</span>
+            <Button small variant="quiet" icon="right" label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)} />
+          </span>
+        )}
+        <ActionBar actions={tools} label="Document" bare />
       </div>
       <div className="desk" ref={desk}>
         {failed ? (
@@ -95,7 +107,6 @@ export default function Reader({ doc, backTo, actions, version, startPage = 1 })
           </Document>
         )}
       </div>
-      {pages > 1 && <p className="reader-keys hide-small">Arrow keys turn pages.</p>}
     </div>
   );
 }

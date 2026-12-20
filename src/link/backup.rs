@@ -1,6 +1,7 @@
 //! Backup and restore (dispatcher 26): a tablet's documents and settings kept on the server as a tar, and put back
-//! over what the tablet has. A backup holds the tablet's settings with their secrets (the Wi-Fi, the developer
-//! password, the cloud's tokens), so it is kept like the link's key: readable by the server alone.
+//! over what the tablet has. A backup holds the tablet's settings with their secrets (the developer password and the
+//! cloud's tokens; from dispatcher 40 the Wi-Fi networks stay on the tablet), so it is kept like the link's key:
+//! readable by the server alone.
 
 use super::{restrict, status, steady, tested, valid_device, Conn, LinkError, Links};
 use serde::{Deserialize, Serialize};

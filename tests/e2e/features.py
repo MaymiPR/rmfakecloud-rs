@@ -87,7 +87,8 @@ events = []
 
 
 def listen():
-    c = http.client.HTTPConnection(base.hostname, base.port, timeout=20)
+    # longer than the stream's keep-alive (20 seconds), so a slow stretch between events does not end the listening
+    c = http.client.HTTPConnection(base.hostname, base.port, timeout=60)
     c.request("GET", "/ui/api/events/stream", headers={"Authorization": "Bearer " + admin, "Accept": "text/event-stream"})
     r = c.getresponse()
     events.append(("content-type", r.getheader("content-type")))
@@ -138,6 +139,14 @@ check(st == 200 and data == PDF, "the restored document has its content")
 doc2 = upload(admin, "Old.pdf")
 call("POST", "/ui/api/documents/%s/archive" % doc2, admin)
 check(call("DELETE", "/ui/api/archive/" + doc2, admin)[0] == 200 and call("GET", "/ui/api/archive", admin)[1] == [], "an archived document can be deleted for good")
+doc3 = upload(admin, "Spare.pdf")
+call("POST", "/ui/api/documents/%s/archive" % doc3, admin)
+check(call("POST", "/ui/api/archive/%s/trash" % doc3, friend)[0] == 400, "another user can not move it to the trash")
+check(call("POST", "/ui/api/archive/%s/trash" % doc3, admin)[0] == 200 and call("GET", "/ui/api/archive", admin)[1] == [], "an archived document moves to the trash")
+trashed = [e for e in call("GET", "/ui/api/documents", admin)[1].get("Trash", []) if e["id"] == doc3]
+check(len(trashed) == 1, "it waits in the trash: %s" % trashed)
+check(call("POST", "/ui/api/archive/%s/trash" % doc3, admin)[0] == 400, "the archive's copy is used up")
+check(call("DELETE", "/ui/api/documents/" + doc3, admin)[0] == 200, "and from the trash it can be deleted for good")
 
 # ---- sharing
 check(call("GET", "/ui/api/sharetargets", admin)[1] == ["friend"], "share targets are the other users")

@@ -78,21 +78,25 @@ NAS's name says how its last test or use went.
 ## Mods
 
 **Mods**, for administrators, installs, upgrades and removes the mods of
-[Vellum](https://github.com/vellum-dev/vellum), the tablet's mod installer, on a linked tablet. It is turned on here,
-under **Connections**, and lives on the tablet's own **Mods** tab, which lists the tablet's mods in one list; each
-says **Installed**, **Update** or nothing when it is not installed. **Install**, **Update**,
-**Remove** and **Update all** first show what they bring or take with them: dependencies, the newest version for the
+[Vellum](https://github.com/vellum-dev/vellum), the tablet's mod installer, on a linked tablet. A new server has no
+mods. Adding **Mods** under **Connections** takes two steps: **Turn on mods** reads Vellum's mod list, then **Install
+Vellum** puts Vellum on a linked tablet that has none, after a confirmation, with the installer of the release this
+server pins ([vellum-cli](https://github.com/vellum-dev/vellum-cli#installation)); nothing restarts. Mods lives on the
+tablet's own **Mods** tab, which is there once the connection is added and the tablet has xovi or Vellum, and goes
+away when they are removed. Each mod says **Installed**, **Upgrade** or nothing when it is not
+installed. **Install**, **Upgrade**, **Remove** and **Upgrade all** first show what they bring or take with them: dependencies, the newest version for the
 tablet's software and model, and packages that exclude each other. Several packages chosen with their boxes install,
-or are removed, after one confirmation that names them all. Its **Home cloud** view lists the pieces this server
-installs itself (Triple-tap, Send to vault, the rmPaprika app, Convert, Keep awake): they install in the same plan as
-Vellum's packages and are removed on the tablet's page ([tablet-link.md](../remarkable/tablet-link.md#extras)). Keep
-awake is never chosen by default: the tablet stays unlocked and uses battery while it is on, and installing it restarts
-nothing.
+or are removed, after one confirmation that names them all. Its **Server packages** category lists Convert and Triple-tap,
+each marked **Server package** with its project's icon: they install from Mods only, in the same plan as Vellum's
+packages, and one that a software update broke says **Needs repair** and is installed again to repair it. Installing
+a mod that needs a restart recommends Triple-tap, ticked the first time: it brings the mods back after a restart with
+three presses of the power button. The other Server packages, the rmObsidian patches, the rmPaprika app and Keep
+awake, are on the tablet's **Tools** tab ([tablet-link.md](../remarkable/tablet-link.md#extras)) and need no Vellum.
 
-At the top of the list are the search, the order (popular, recently updated, new, name), **Settings**, the views
-(**All**, **Home cloud**, **Installed**, **Updates**, **Starred**), and what narrows the list: a kind, a developer, only
-what fits the tablet, and hiding what is no longer kept up. **Settings** opens the settings for mods on a page of their
-own: the daily look for updates, reading the mod list and the tablet again, and turning mods off on this server. The
+At the top of the list are the search and **Settings**, the views as tabs (**Discover**, **Installed** with its count,
+**Upgrades**), the categories with their counts (**All**, **Starred**, **Server packages**, then Vellum's), and what narrows
+the list: the order (popular, recently updated, new, name), a developer, **Compatible only** and **Hide unmaintained**.
+**Settings** opens the settings for mods on a page of their own: the daily look for upgrades, reading the mod list and the tablet again, and **Remove**, which removes the Mods connection. The
 categories, developers, release dates and maintenance come from Vellum's package metadata and the downloads from its
 statistics; both are unsigned, so they only sort and filter the list.
 
@@ -126,8 +130,11 @@ which is pinned in the server, and when it is not older than the list read befor
 as the tablet does next. The package itself is installed by Vellum on the tablet, which checks it against the keys
 the tablet holds. **Check for updates daily** reads it once a day and **Check now** at once; nothing
 about the tablets is sent. The changes run on the tablet through the link
-([tablet-link.md](../remarkable/tablet-link.md#vellum)). Removing mods from this server leaves the tablets' mods
-as they are.
+([tablet-link.md](../remarkable/tablet-link.md#vellum)). Removing the Mods connection asks what happens on the tablet: **Keep Vellum and the mods on the
+tablet**, the default, changes nothing there; **Remove Vellum, keep the mods** removes Vellum's folder, with the program
+of every package it installed there, and keeps xovi and its extensions; **Remove Vellum and its mods** removes Vellum
+and every package it installed, with their settings and data, and restarts the tablet's app once. The server refuses
+to remove Vellum while a package Vellum installed, such as Tailscale, may carry the link itself.
 
 ## Dropbox, Google Drive and OneDrive
 

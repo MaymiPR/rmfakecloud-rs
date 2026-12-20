@@ -1,9 +1,6 @@
 import { useEffect } from "react";
 import { BrowserRouter as Router, Link, Redirect, Route, Switch } from "react-router-dom";
 import { Empty, Group } from "./ui/kit";
-import { pdfjs } from "react-pdf";
-// the worker that reads PDFs off the main thread, bundled as a file of its own
-import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 import apiService from "./services/api.service";
 import { AuthProvider, useAuthState } from "./common/useAuthContext";
@@ -32,8 +29,6 @@ import Settings from "./pages/settings/Settings";
 import Glance from "./pages/tablet/Glance";
 import { AddTabletPage } from "./pages/tablet/AddTablet";
 import { DeviceMoved, ModsMoved, Moved, ToTablet } from "./routes";
-
-pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker;
 
 // Pages for signed-in people; `roles` narrows a page to admins.
 // `bare`: the page is the whole screen, without the top bar (Glance)

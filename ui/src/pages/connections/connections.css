@@ -2,7 +2,6 @@
 
 .cn-h2 { font-size: var(--fs-lg); margin: var(--s-8) 0 var(--s-3); }
 
-.cn-foot { margin-top: var(--s-3); font-size: var(--fs-sm); color: var(--c-faint); }
 .cn-reason { color: var(--c-bad); }
 
 .cn-sub { margin: 0 0 var(--s-3); padding-left: var(--s-5); }

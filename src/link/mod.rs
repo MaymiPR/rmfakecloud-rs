@@ -21,6 +21,7 @@ pub mod home;
 pub mod converter;
 pub mod tripletap;
 pub mod keepawake;
+pub mod tailscale;
 pub mod pieces;
 pub mod rstools;
 pub mod timeline;
@@ -47,7 +48,7 @@ pub const DISPATCHER_PATH: &str = "/home/root/.homecloud/link.sh";
 pub const KEYS_PATH: &str = "/home/root/.ssh/authorized_keys";
 /// The dispatcher's version (`dispatcher=` in `tablet/link.sh`), which linking writes; the tests hold the two equal.
 #[cfg(test)]
-pub const DISPATCHER_VERSION: u32 = 77;
+pub const DISPATCHER_VERSION: u32 = 79;
 /// The dispatcher every action works with: 7 writes a file only when its sha256 is the one the server sent (before
 /// it, BusyBox's head without -c left every written file empty), 8 reads the interface for its fonts, 10 lists the
 /// templates again and resets the interface's start limit before each start it causes, 11 installs triple-tap, 12
@@ -111,8 +112,19 @@ pub const DISPATCHER_VERSION: u32 = 77;
 /// than failing every 15 seconds until it is, and 75 says its `facts` in one line, read only and with no lock (see
 /// [`readiness::FACTS_DISPATCHER`]), and 76 names the other link keys on the tablet and takes those named off it
 /// (see [`LINK_KEYS_DISPATCHER`]), and 77 installs, repairs and removes rmKeepAwake and says its status line, and no
-/// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]).
-pub const CURRENT_DISPATCHER: u32 = 77;
+/// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), and 78 keeps the Vellum unit's files in a folder of
+/// its own, installs Vellum with its pinned installer (see [`VELLUM_INSTALL_DISPATCHER`]) and says the sleep screen
+/// in `system`, and 79 installs and removes Tailscale as a piece of its own (see [`TAILSCALE_DISPATCHER`]).
+pub const CURRENT_DISPATCHER: u32 = 79;
+
+/// From dispatcher 79 the link installs Tailscale's pinned static programs in a folder of its own and runs them as a
+/// unit of its own on Tailscale's state (`tailscale-file`, `tailscale-setup`), and says its version in `pieces`.
+pub const TAILSCALE_DISPATCHER: u32 = 79;
+
+/// From dispatcher 78 the link installs Vellum on a tablet without it (`vellum-install`): the release of vellum-cli's
+/// installer it pins, received from the server, run in the Vellum unit. The unit's log, exit code and snapshot live in
+/// /home/root/.homecloud/vellum, so Vellum's own uninstall, which deletes Vellum's folder, takes none of them.
+pub const VELLUM_INSTALL_DISPATCHER: u32 = 78;
 
 /// From dispatcher 77 the link runs rmKeepAwake's own install, repair and uninstall (`keepawake-file`,
 /// `keepawake-setup`) and its `on`, `off` and `status` (`keepawake`), beside anything, and says its version in `pieces`.
@@ -161,6 +173,11 @@ pub const VELLUM_DISPATCHER: u32 = 22;
 const VELLUM_WRITE: Duration = Duration::from_secs(600);
 /// How long reading Vellum's state may take.
 const VELLUM_READ: Duration = Duration::from_secs(60);
+/// How long to wait between reads of Tailscale's state after a link that ended during its install.
+#[cfg(not(test))]
+const TAILSCALE_REREAD: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const TAILSCALE_REREAD: Duration = Duration::from_millis(50);
 /// The dispatcher that reads the clients' config.qml files.
 pub const CONFIGS_DISPATCHER: u32 = 21;
 /// The clients whose config.qml the link writes, by the folder under /home/root/.config each one reads.
@@ -377,6 +394,9 @@ pub const ALLOW_FILES: &[&str] = &[
     tripletap::SERVICE_LINK,
     keepawake::UNIT,
     keepawake::WANTS,
+    tailscale::UNIT,
+    tailscale::WANTS,
+    tailscale::VELLUM_WANTS,
 ];
 /// Where the pairing patch reads a pairing code once.
 pub const PAIR_CODE: &str = "/home/root/.config/homecloud/pair-code";
@@ -522,6 +542,8 @@ pub enum Action {
     VellumUninstall,
     /// Vellum taken off the tablet with every package it installed. Only on the owner's own confirmed press.
     VellumUninstallAll,
+    /// Vellum put on a tablet without it, with vellum-cli's pinned installer. Only on the owner's own confirmed press.
+    VellumInstall,
     /// The tablet unpaired on this server: the devicetoken and usertoken lines taken out of xochitl.conf, so it shows
     /// itself as not paired. Only with Unpair, never on its own, so it has no name `from_name` knows.
     Unpair,
@@ -532,6 +554,11 @@ pub enum Action {
     RepairKeepawake,
     /// rmKeepAwake's own uninstall: its service, its folder and its patch.
     RemoveKeepawake,
+    /// Tailscale, the pinned release's static programs, put on the tablet and started as a unit of the link's own on
+    /// Tailscale's state, in place of what ran before. Also its update and its repair. Never restarts the interface.
+    InstallTailscale,
+    /// Tailscale's programs and the hook that starts them taken off; its state, and so its sign-in, stays.
+    RemoveTailscale,
 }
 
 /// The tablet's own settings, whose AutoUpdate line the updates switch changes.
@@ -649,9 +676,12 @@ impl Action {
             "vellum-reenable" => Some(Action::VellumReenable),
             "vellum-uninstall" => Some(Action::VellumUninstall),
             "vellum-uninstall-all" => Some(Action::VellumUninstallAll),
+            "vellum-install" => Some(Action::VellumInstall),
             "install-keepawake" => Some(Action::InstallKeepawake),
             "repair-keepawake" => Some(Action::RepairKeepawake),
             "remove-keepawake" => Some(Action::RemoveKeepawake),
+            "install-tailscale" => Some(Action::InstallTailscale),
+            "remove-tailscale" => Some(Action::RemoveTailscale),
             _ => None,
         }
     }
@@ -680,10 +710,13 @@ impl Action {
             Action::VellumReenable => "vellum-reenable",
             Action::VellumUninstall => "vellum-uninstall",
             Action::VellumUninstallAll => "vellum-uninstall-all",
+            Action::VellumInstall => "vellum-install",
             Action::Unpair => "unpair",
             Action::InstallKeepawake => "install-keepawake",
             Action::RepairKeepawake => "repair-keepawake",
             Action::RemoveKeepawake => "remove-keepawake",
+            Action::InstallTailscale => "install-tailscale",
+            Action::RemoveTailscale => "remove-tailscale",
         }
     }
 
@@ -741,8 +774,10 @@ impl Action {
             | Action::SleepScreen
             | Action::SleepScreenReset => TOOLS_DISPATCHER,
             Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll => VELLUM_UNIT_DISPATCHER,
+            Action::VellumInstall => VELLUM_INSTALL_DISPATCHER,
             Action::Unpair => UNPAIR_DISPATCHER,
             Action::InstallKeepawake | Action::RepairKeepawake | Action::RemoveKeepawake => KEEPAWAKE_DISPATCHER,
+            Action::InstallTailscale | Action::RemoveTailscale => TAILSCALE_DISPATCHER,
         }
     }
 
@@ -921,6 +956,30 @@ impl Action {
                     Step::Write { path: keepawake::WANTS.into(), what: "the service enabled again".into() },
                 ],
             },
+            Action::InstallTailscale => Plan {
+                action: self.name(),
+                steps: vec![
+                    Step::Write { path: format!("{}/new", tailscale::FOLDER), what: format!("Tailscale {}, its official static programs for the tablet's board from pkgs.tailscale.com, checked against the sha256 this server pins, kept only once each says its version on the tablet", tailscale::VERSION) },
+                    Step::Write { path: format!("{}/flags", tailscale::FOLDER), what: "the port and tun mode the running daemon has, kept from the first install".into() },
+                    Step::Write { path: tailscale::HOOK.into(), what: "the hook in xovi's start that starts its daemon where an OS update took its boot unit away".into() },
+                    Step::Run { command: "systemctl stop tailscaled.service".into(), what: "the daemon that runs now stops, once, in a unit of its own; a link over Tailscale drops for a moment".into() },
+                    Step::Write { path: format!("{}/bin", tailscale::FOLDER), what: "the programs moved in".into() },
+                    Step::Run { command: "systemd-run --unit=homecloud-tailscaled".into(), what: format!("its daemon started on Tailscale's state in {}, so the tablet keeps its sign-in; nothing restarts the interface", tailscale::STATE) },
+                    Step::Write { path: tailscale::UNIT.into(), what: "once the daemon holds, its boot unit, so it starts at each boot by itself; the system partition is writable only while it is written".into() },
+                    Step::Write { path: tailscale::WANTS.into(), what: "the boot unit enabled".into() },
+                    Step::Remove { path: tailscale::VELLUM_WANTS.into(), what: "Vellum's tailscaled.service no longer started at boot, where it was".into() },
+                ],
+            },
+            Action::RemoveTailscale => Plan {
+                action: self.name(),
+                steps: vec![
+                    Step::Remove { path: tailscale::HOOK.into(), what: "the hook that starts its daemon".into() },
+                    Step::Run { command: "systemctl stop homecloud-tailscaled".into(), what: "its daemon stops: the tablet leaves the tailnet, and a link over Tailscale ends".into() },
+                    Step::Remove { path: tailscale::WANTS.into(), what: "the boot unit's link".into() },
+                    Step::Remove { path: tailscale::UNIT.into(), what: "its boot unit".into() },
+                    Step::Remove { path: format!("{}/bin", tailscale::FOLDER), what: format!("its programs; Tailscale's state in {} stays, with the sign-in", tailscale::STATE) },
+                ],
+            },
             Action::RemoveKeepawake => Plan {
                 action: self.name(),
                 steps: vec![
@@ -935,14 +994,21 @@ impl Action {
                 action: self.name(),
                 steps: vec![Step::Run { command: "vellum reenable".into(), what: "Vellum sets up its mods on the system partition again after an OS update".into() }],
             },
+            Action::VellumInstall => Plan {
+                action: self.name(),
+                steps: vec![
+                    Step::Write { path: "/home/root/.homecloud/vellum/vellum-bootstrap.sh".into(), what: format!("vellum-cli's installer from github.com/vellum-dev, the release whose sha256 is {}", clients::VELLUM_BOOTSTRAP_SUM) },
+                    Step::Run { command: "bash vellum-bootstrap.sh".into(), what: "Vellum's installer: it downloads apk, Vellum and Vellum's key, each checked against a sha256 it pins, into /home/root/.vellum, installs mount-utils, adds Vellum to /home/root/.bashrc and starts nothing".into() },
+                ],
+            },
             Action::VellumUninstall | Action::VellumUninstallAll => Plan {
                 action: self.name(),
                 steps: vec![Step::Run {
                     command: if self == Action::VellumUninstallAll { "vellum self uninstall --all -y".into() } else { "vellum self uninstall -y".into() },
                     what: if self == Action::VellumUninstallAll {
-                        "Vellum and every package it installed are removed, xovi and the mods with them".into()
+                        "Vellum and every package it installed are removed with their settings and data, xovi and the mods with them".into()
                     } else {
-                        "Vellum is removed; the packages it installed stay on the tablet".into()
+                        "Vellum's folder is removed, and with it the program of every package that keeps one there (Tailscale among them); what packages put outside it, xovi and its extensions, stays, and their settings stay".into()
                     },
                 }],
             },
@@ -2647,6 +2713,74 @@ impl Links {
     /// Runs one of the link's actions on a linked tablet: its plan is checked, the tablet's software is one the link
     /// was checked on, and the dispatcher is this server's.
     /// Fetched templates go into `templates`.
+    /// Tailscale's install or removal on the tablet, and what its state line says after it. The daemon's one stop and
+    /// start runs in a unit of its own on the tablet, so a link over Tailscale that drops meanwhile is read again over
+    /// new connections until the tablet answers, for four minutes: the unit waits up to two for the new daemon to hold,
+    /// and puts back what ran before when it does not.
+    async fn tailscale_setup(conn: &mut Conn, info: &LinkInfo, key: &PrivateKey, verb: &str) -> Result<serde_json::Value, LinkError> {
+        let out = match conn.run_for(&format!("tailscale-setup {verb}"), b"", VELLUM_WRITE).await {
+            Ok(out) => out,
+            Err(e) => {
+                tracing::info!(target: "audit", "tablet link: tailscale-setup {verb}: the link ended first ({e}); read again");
+                let mut again = None;
+                for _ in 0..48 {
+                    tokio::time::sleep(TAILSCALE_REREAD).await;
+                    let read = async {
+                        let mut c = Self::reach(info).await?;
+                        c.key(key).await?;
+                        c.run_for("tailscale-setup state", b"", READ_LIMIT).await
+                    }
+                    .await;
+                    if let Ok(read) = read.as_ref().map(|o| o.stdout.lines().rev().find_map(tailscale::Status::parse)) {
+                        if let Some(s) = read.filter(|s| !s.last.is_empty()) {
+                            again = Some(s);
+                            break;
+                        }
+                    }
+                }
+                let Some(now) = again else {
+                    return Err(LinkError::Failed(format!("the link ended during Tailscale's {verb}, and the tablet did not answer again within four minutes")));
+                };
+                return tailscale_done(verb, now);
+            }
+        };
+        match out.code {
+            Some(3) => return Err(LinkError::Refused("Tailscale is not installed".into())),
+            Some(6) => return Err(LinkError::Refused("the tablet has no xovi, whose start runs Tailscale's daemon".into())),
+            _ => {}
+        }
+        match out.stdout.lines().rev().find_map(tailscale::Status::parse) {
+            Some(now) if out.code == Some(0) || !now.left.is_empty() || matches!(now.last.as_str(), "down" | "restored" | "unbooted") => tailscale_done(verb, now),
+            _ => Err(LinkError::Failed(format!("Tailscale's {verb} did not finish, and Tailscale runs as it did: {}", said_err(&out)))),
+        }
+    }
+
+    /// Vellum's own Tailscale packages, where Vellum lists them installed, removed by Vellum's own action over a new
+    /// connection (the link may have dropped with the daemon's restart): the names removed, none where Vellum has none.
+    /// Their state is Tailscale's, and stays.
+    async fn replace_vellum_tailscale(info: &LinkInfo, key: &PrivateKey) -> Result<Vec<&'static str>, LinkError> {
+        let mut c = Self::reach(info).await?;
+        c.key(key).await?;
+        let state = c.run_for("vellum-state", b"", VELLUM_READ).await?;
+        let head = state.stdout.lines().next().unwrap_or("");
+        if state.code != Some(0) || !head.starts_with("homecloud-link vellum-state present=") {
+            return Err(LinkError::Failed(format!("Tailscale {} runs, but what Vellum has could not be read, so Vellum's own Tailscale may still be installed: install again to finish", tailscale::VERSION)));
+        }
+        // the subpackage first: it needs the other
+        let names: Vec<&'static str> = ["tailscale-tun", "tailscale"].into_iter().filter(|n| state.stdout.lines().any(|l| l.starts_with(&format!("installed {n} ")))).collect();
+        if names.is_empty() {
+            return Ok(names);
+        }
+        let out = c.run_for(&format!("vellum-del {}", names.join(",")), b"", VELLUM_WRITE).await?;
+        let code = out.stdout.lines().rev().find(|l| l.starts_with("homecloud-link vellum ")).and_then(|l| l.split_whitespace().find_map(|w| w.strip_prefix("code="))).and_then(|c| c.parse::<i64>().ok());
+        c.close().await;
+        if out.code != Some(0) || code != Some(0) {
+            return Err(LinkError::Failed(format!("Tailscale {} runs, but Vellum did not remove its own Tailscale: {}", tailscale::VERSION, said_err(&out))));
+        }
+        tracing::info!(target: "audit", "tablet link: install-tailscale: Vellum's {} removed", names.join(", "));
+        Ok(names)
+    }
+
     pub async fn run(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
         let _held = self.hold_after_reads(device, &format!("another action ({})", action.name())).await?;
         let mut info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
@@ -3041,6 +3175,44 @@ impl Links {
                 }
                 Action::RepairKeepawake => keepawake_setup(&mut conn, "repair").await,
                 Action::RemoveKeepawake => keepawake_setup(&mut conn, "uninstall").await,
+                Action::InstallTailscale => {
+                    // the pinned version already there: its hook and its boot unit written again, as after an OS
+                    // update took the unit away, and its daemon started only where it does not run; no download and
+                    // no restart. Where that does not leave it running, the whole install follows
+                    let there = conn.run_for("tailscale-setup state", b"", READ_LIMIT).await?;
+                    let mut done = None;
+                    if there.stdout.lines().rev().find_map(tailscale::Status::parse).is_some_and(|now| now.version == tailscale::VERSION) {
+                        match Self::tailscale_setup(&mut conn, &info, &key, "repair").await {
+                            Ok(said) => done = Some(said),
+                            Err(e) => {
+                                // a daemon that runs is not restarted for a file the install would fail to write too
+                                let mut c = Self::reach(&info).await?;
+                                c.key(&key).await?;
+                                let now = c.run_for("tailscale-setup state", b"", READ_LIMIT).await?;
+                                if now.stdout.lines().rev().find_map(tailscale::Status::parse).is_some_and(|n| n.running) {
+                                    return Err(e);
+                                }
+                            }
+                        }
+                    }
+                    if done.is_none() {
+                        let mut conn = Self::reach(&info).await?;
+                        conn.key(&key).await?;
+                        let (archive, sum) = tailscale::fetch(&info.board).await.map_err(LinkError::Refused)?;
+                        let out = conn.run_for(&format!("tailscale-file {sum}"), &archive, VELLUM_WRITE).await?;
+                        drop(archive);
+                        if out.code != Some(0) || !out.stdout.starts_with("homecloud-link written") {
+                            return Err(LinkError::Failed(format!("the tablet did not keep Tailscale's programs, and Tailscale runs as it did: {}", said_err(&out))));
+                        }
+                        done = Some(Self::tailscale_setup(&mut conn, &info, &key, "install").await?);
+                    }
+                    let mut done = done.unwrap_or_default();
+                    // once the link's own runs, Vellum's own Tailscale packages go, as Vellum's action takes them, with
+                    // what Vellum had kept for a take back; their unit is stopped already, so nothing restarts again
+                    done["replaced"] = serde_json::json!(Self::replace_vellum_tailscale(&info, &key).await?);
+                    Ok(done)
+                }
+                Action::RemoveTailscale => Self::tailscale_setup(&mut conn, &info, &key, "uninstall").await,
                 Action::Unpair => {
                     let out = conn.run("unpair", b"").await?;
                     match (out.code, out.stdout.trim().lines().last().and_then(|l| l.strip_prefix("homecloud-link unpaired"))) {
@@ -3066,14 +3238,32 @@ impl Links {
                         _ => Err(LinkError::Failed(format!("the tablet did not change its sleep screen: {}", said_err(&out)))),
                     }
                 }
-                Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll => {
+                Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll | Action::VellumInstall => {
                     steady(&mut conn).await?;
+                    let install = format!("vellum-install {}", clients::VELLUM_BOOTSTRAP_SUM);
                     let command = match action {
                         Action::VellumReenable => "vellum-reenable",
                         Action::VellumUninstall => "vellum-uninstall keep",
+                        Action::VellumInstall => install.as_str(),
                         _ => "vellum-uninstall all",
                     };
-                    let out = conn.run_for(command, b"", VELLUM_WRITE).await?;
+                    // Vellum's uninstall deletes its folder, and with it the programs of every package it installed:
+                    // never while one of them is what the tablet is reached by
+                    if matches!(action, Action::VellumUninstall | Action::VellumUninstallAll) {
+                        let state = conn.run("vellum-state", b"").await?;
+                        let Some(found) = vellum_route_package(state.code, &state.stdout) else {
+                            return Err(LinkError::Refused(
+                                "Could not check what Vellum installed on this tablet, so Vellum stays: try again".into(),
+                            ));
+                        };
+                        if let Some(name) = found {
+                            return Err(LinkError::Refused(format!(
+                                "Vellum installed {name} on this tablet: removing Vellum deletes its program, so {name} stops, and a link or session that goes over it with it. Keep Vellum, or remove {name} on the tablet yourself first"
+                            )));
+                        }
+                    }
+                    let input = if action == Action::VellumInstall { clients::vellum_bootstrap().await.map_err(LinkError::Failed)? } else { Vec::new() };
+                    let out = conn.run_for(command, &input, VELLUM_WRITE).await?;
                     match out.code {
                         Some(0) => {
                             let (output, last) = split_last(&out.stdout);
@@ -3092,7 +3282,14 @@ impl Links {
                         }
                         Some(3) => Err(LinkError::Failing),
                         Some(5) => Err(LinkError::Busy),
+                        Some(6) if action == Action::VellumInstall => Err(LinkError::Refused("Vellum is on the tablet already".into())),
                         Some(6) => Err(LinkError::Refused("Vellum is not installed".into())),
+                        // Vellum's own uninstall takes its folder away, and with it the unit's log where dispatchers
+                        // keep it: the tablet's system then says how the uninstall ended
+                        Some(4) if action != Action::VellumReenable && out.stderr.contains(UNIT_LOG_LOST) => {
+                            let system = conn.run("system", b"").await.ok().and_then(|o| system_of(&o.stdout));
+                            uninstall_seen(command, system.as_ref())
+                        }
                         _ => Err(LinkError::Failed(format!("the tablet did not run {command}: {}", said_err(&out)))),
                     }
                 }
@@ -3304,7 +3501,7 @@ pub(crate) async fn pieces(conn: &mut Conn) -> Result<std::collections::BTreeMap
 /// The words of `system` the server keeps, each at most 64 characters (the hash table's head is read and dropped):
 /// what a tablet says beyond them is not kept in its link.
 const SYSTEM_KEYS: &[&str] = &[
-    "os", "active", "next", "pending", "autoupdate", "engine", "engineboot", "mods", "xovi", "xoviversion", "qrr", "qrrversion", "appload", "apploadversion", "hashtab", "vellum", "vellumversion", "vellumos", "hashtabhead", "converter", "webui",
+    "os", "active", "next", "pending", "autoupdate", "engine", "engineboot", "mods", "xovi", "xoviversion", "qrr", "qrrversion", "appload", "apploadversion", "hashtab", "vellum", "vellumversion", "vellumos", "hashtabhead", "converter", "webui", "sleepscreen",
 ];
 
 /// The other link keys the tablet names (`link-keys`), by their tags' ids; None when it did not say.
@@ -3510,6 +3707,37 @@ async fn keepawake_setup(conn: &mut Conn, verb: &str) -> Result<serde_json::Valu
     Ok(serde_json::json!({ "keepAwake": now }))
 }
 
+/// What Tailscale's install or removal ended in, as its state line says.
+fn tailscale_done(verb: &str, now: tailscale::Status) -> Result<serde_json::Value, LinkError> {
+    if !now.left.is_empty() {
+        let what: Vec<&str> = now
+            .left
+            .split(',')
+            .filter_map(|w| match w {
+                "etc" => Some("/etc is without its overlay"),
+                "root" => Some("the system partition is still writable"),
+                _ => None,
+            })
+            .collect();
+        let tailscale = match now.last.as_str() {
+            "running" => format!("Tailscale {} runs", now.version),
+            "uninstalled" => "Tailscale is removed".to_string(),
+            _ => "Tailscale did not change as asked".to_string(),
+        };
+        return Err(LinkError::Failed(format!(
+            "{tailscale}, but the tablet was not put back as it was: {}. Restart the tablet once to put it back",
+            if what.is_empty() { "the tablet did not say what".to_string() } else { what.join(", and ") }
+        )));
+    }
+    match (verb, now.last.as_str()) {
+        ("install" | "repair", "running") | ("uninstall", "uninstalled") => Ok(serde_json::json!({ "tailscale": now })),
+        ("install" | "repair", "unbooted") => Err(LinkError::Failed(format!("Tailscale {} runs on the tablet, but its boot unit could not be written in /etc/systemd/system: it starts with xovi's start until an install writes it", now.version))),
+        ("install", "restored") => Err(LinkError::Failed(format!("Tailscale {} did not keep running on the tablet, so what ran before runs again, as it was", tailscale::VERSION))),
+        ("install", "down") => Err(LinkError::Failed(format!("Tailscale {} did not keep running on the tablet, and what ran before did not start again: the tablet is off the tailnet until it does", tailscale::VERSION))),
+        _ => Err(LinkError::Failed(format!("Tailscale's {verb} did not finish: the tablet says {}", if now.last.is_empty() { "nothing" } else { &now.last }))),
+    }
+}
+
 /// rmKeepAwake's `on`, `off` or `status` on the tablet, read from its one status line; a tablet without it says so
 /// in the same line, with exit code 3, which is an answer and not a failure.
 async fn keepawake_status(conn: &mut Conn, verb: &str) -> Result<keepawake::Status, LinkError> {
@@ -3519,6 +3747,41 @@ async fn keepawake_status(conn: &mut Conn, verb: &str) -> Result<keepawake::Stat
         (Some(0 | 3), Some(s)) => Ok(s),
         _ => Err(LinkError::Failed(format!("Keep awake did not say its state: {}", said_err(&out)))),
     }
+}
+
+/// The packages through which the tablet can be reached: removing Vellum would cut a link that goes over them.
+const VELLUM_ROUTE_PACKAGES: &[&str] = &["tailscale"];
+
+/// Of what `vellum-state` lists as installed, the first package the tablet may be reached through. `None` when the
+/// read did not answer whole (an exit other than 0, or no head line saying whether Vellum is there): then nothing is
+/// known of what Vellum installed.
+pub(crate) fn vellum_route_package(code: Option<u32>, said: &str) -> Option<Option<&'static str>> {
+    let head = said.lines().next().unwrap_or("");
+    let answered = head == "homecloud-link vellum-state present=no" || head.starts_with("homecloud-link vellum-state present=yes ");
+    if code != Some(0) || !answered {
+        return None;
+    }
+    let installed: Vec<&str> = said.lines().filter_map(|l| l.strip_prefix("installed ")?.split_whitespace().next()).collect();
+    Some(VELLUM_ROUTE_PACKAGES.iter().copied().find(|p| installed.contains(p)))
+}
+
+/// What a dispatcher says when the Vellum unit's log has no last line, as one whose log Vellum's uninstall took away.
+const UNIT_LOG_LOST: &str = "the Vellum unit ended without saying how";
+
+/// An uninstall whose unit's log went with Vellum's folder, judged by the tablet's system read after it: done when
+/// Vellum's program is gone and the interface runs.
+pub(crate) fn uninstall_seen(command: &str, system: Option<&std::collections::BTreeMap<String, String>>) -> Result<serde_json::Value, LinkError> {
+    let Some(sys) = system else {
+        return Err(LinkError::Failed(format!("{command} ended without its log, and the tablet's state could not be read: look on the tablet's page again in a minute")));
+    };
+    if sys.get("vellum").map(String::as_str) != Some("no") {
+        return Err(LinkError::Failed(format!("{command} ended without its log, and Vellum is still on the tablet")));
+    }
+    // mods is the interface's state: yes or no while it runs (with or without the mods), left out when it does not
+    if !matches!(sys.get("mods").map(String::as_str), Some("yes" | "no")) {
+        return Err(LinkError::Failed(format!("{command} removed Vellum, and the tablet's interface is not running: start it from this page in a few minutes")));
+    }
+    Ok(serde_json::json!({ "code": 0, "output": "", "reenable": "", "earlier": false }))
 }
 
 /// What the dispatcher said on its standard error, without its own prefix.

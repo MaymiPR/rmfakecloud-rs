@@ -287,6 +287,11 @@ pub struct State {
     /// start never takes "nothing chosen" for the choice
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings: Option<Value>,
+    /// a removed note's document that is a notebook or is written on moves to Archive instead of following the
+    /// rule for removals. Off unless asked for, and kept here, not in the settings file: a settings file written
+    /// without it (by an older plugin, on another device) changes nothing
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_handwriting: bool,
 }
 
 /// A document that is not a sent note, switched between its PDF and its notebook. The form not on the reMarkable

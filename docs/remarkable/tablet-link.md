@@ -164,19 +164,19 @@ sending it anything:
 ## Actions
 
 A linked tablet's page (**Tablet**) has a header line (its name, model and software, and the link's state) and five
-tabs, each with its own address: **Overview** (what needs you, what happened, and **This tablet**, which opens
-**Manage**: name, details, **Over Tailscale**, **Other link keys**, **Link again**, **Unlink**, **Forget this tablet**
-while it does not answer, **Unpair**), **Mods** (the mods of Vellum and this server's own pieces, see
-[integrations.md](../usage/integrations.md#mods)), **Backups**, **Software** (what runs now and **Your way back**, a
+tabs, each with its own address: **Overview** (what needs you; six cards, each pressed as a whole: **Sync**,
+**Backup**, **reMarkable OS**, **Mods** once mods are set up, **Upgrades**, which opens **Update everything**, and
+**This tablet**, which opens **Manage**: name, details, **Over Tailscale**, **Other link keys**, **Link again**, **Unlink**, **Forget this tablet**
+while it does not answer, **Unpair**; then the **Log**), **Mods** (the mods of Vellum and this server's own pieces, see
+[integrations.md](../usage/integrations.md#mods)), **Backups**, **reMarkable OS** (**Partition A** and **Partition B**, one **Running**, one **Standby**, a
 newer version with **Install**, **Other versions** in a fold, and **Updates from reMarkable**) and **Tools**. **Tools**
 has four groups: **Link to this server** (**Syncing** with **Sync now**, **Reconnect**, the **Home cloud patches** and
-the **Cloud proxy**), **Extras from this server** (each optional piece with its own button, and **Update all**), **On
-the tablet** (**Keep awake** when rmKeepAwake is installed, **Sleep screen**, **Its settings**, **Files**, **Screen
-share**) and **When something is off** (**Restart its app**, **Run without mods**, **Mods stopped loading** with
-**Rebuild**, **After a software update** with **Set up again**, **Before a software update** with **Check**, **For a
-bug report** with **Collect**, and the **Mod installer**, Vellum, with **Remove**). Every row is
-its name with at most one line, then its action, then its state in one column at the right, so the states line
-up. Each state is a word with its
+the **Cloud proxy**), **Server packages** (each package with its own button, and **Update all**), **On
+the tablet** (**Keep awake** when rmKeepAwake is installed, **Sleep screen**, **Default** or **Custom**, with **Reset** and **Choose**, **Configuration**,
+**File Browser**, **Screen share**) and **When something is off** (**reMarkable UI** with **Restart**, **Mods** with
+**Stop**, **Hashtable** with **Rebuild**, **System partition mods** with **Re-enable**, **Check OS** with **Check**,
+**xovi-extensions** with **Debug**, and **Vellum** with **Uninstall**). Every row is its name, its action, and one
+state word in one column at the right, so the states line up; a line under the name only says what needs you. Each state is a word with its
 colour, the same on every page: green when it is there and right, yellow for an update or something to do, red
 when it is missing or broken, a grey ring when it is not known or the tablet does not answer. Rows show only what
 the tablet has, and a row that is done keeps at most a quiet button to do it again.
@@ -192,11 +192,15 @@ These reads only read: the dispatcher's `system` action reads `/etc/os-release`,
 `--next-boot`, `/sys/devices/platform/lpgpr/swu_status`, the `AutoUpdate` line of `xochitl.conf` (the tablet's own
 switch writes it, and stops or starts `update-engine`), whether `update-engine` is active and enabled, whether xovi
 is loaded into the running interface, which of xovi, qt-resource-rebuilder, AppLoad, the hash table and Vellum are
-there, their versions from Vellum's package list, the software Vellum was last set up on, and the first 128 bytes
-of the hash table. It runs none of the updater's scripts and changes nothing.
+there, their versions from Vellum's package list, the software Vellum was last set up on, the first 128 bytes
+of the hash table, and from dispatcher 78 whether `xochitl.conf` names a sleep screen of its own (`SleepScreenPath`,
+`sleepscreen=custom` or `default`), and from dispatcher 79 Tailscale's state (`tailscale=up` while
+[`tailscale status`](https://tailscale.com/kb/1080/cli#status) says it runs, which it does only signed in, `down`
+where a `tailscale` program is there but not up, `none` without one). It runs none of the updater's scripts and
+changes nothing.
 
 The hash table (`/home/root/xovi/exthome/qt-resource-rebuilder/hashtab`) is a run of entries, each an 8-byte key, a
-4-byte length and its bytes; one key holds the software the table was built for. **Hash table** says **Matches**
+4-byte length and its bytes; one key holds the software the table was built for. **Hashtable** says **Matches**
 when that is the tablet's software, **Rebuild** when it is another (after a software update the patches find
 nothing until it is rebuilt on the tablet), and **Missing** when there is none.
 
@@ -286,7 +290,7 @@ the tablet**; a page whose user has no linked tablet says to link one in **Setti
 
 | Action | What it does |
 |---|---|
-| **Send to vault** (Obsidian, **Menu entries on the tablet**) | Writes [rmObsidian](https://github.com/MaymiPR/rmObsidian)'s menu entry at its pinned commit into `/home/root/xovi/exthome/qt-resource-rebuilder/rmobsidian-3.29.qmd`, and its `config.qml` (this server's address and a new token) into `/home/root/.config/rmobsidian/`, removes the two icons its older version used there, then restarts the interface through xovi's start. It needs this server's Home cloud patch, whose **Archive to server** it leaves to it: without it the action asks for **Install patches** first |
+| **rmObsidian patches** (Obsidian, its status block) | Writes [rmObsidian](https://github.com/MaymiPR/rmObsidian)'s menu entry at its pinned commit into `/home/root/xovi/exthome/qt-resource-rebuilder/rmobsidian-3.29.qmd`, and its `config.qml` (this server's address and a new token) into `/home/root/.config/rmobsidian/`, removes the two icons its older version used there, then restarts the interface through xovi's start. It needs this server's Home cloud patch, whose **Archive to server** it leaves to it: without it the action asks for **Install patches** first |
 | **rmPaprika app** (Paprika, **The app on the reMarkable**) | Writes [rmPaprika](https://github.com/MaymiPR/rmPaprika)'s sidebar entry when its release has one, its app from its pinned release into `/home/root/xovi/exthome/appload/rmpaprika/` where AppLoad is installed, and its `config.qml` with a new token into `/home/root/.config/rmpaprika/`, then restarts the interface through xovi's start. From software 3.29.1 on, where the sidebar entry opens the app, the AppLoad copy is not written, and one already there is moved into `/home/root/.homecloud/backup/appload-rmpaprika/` (dispatcher 58), so the tablet shows the app once |
 
 Their files are downloaded when they are installed, from the owner's own repositories at the pins in
@@ -294,7 +298,7 @@ Their files are downloaded when they are installed, from the owner's own reposit
 only at its one place under `/home/root/`. The new token works once the tablet has its `config.qml`, and the one
 before stops working then.
 
-Every read also checks each client's `config.qml` (the Home cloud page's, **Send to vault**'s and the **rmPaprika
+Every read also checks each client's `config.qml` (the Home cloud page's, the **rmObsidian patches**' and the **rmPaprika
 app**'s): the tablet says the address in it and the sha256 of its token, never the token, and the server compares them
 with the token it keeps. The row then says **Connected** in green, or **Token refused** (or **Old address**) in red
 with **Repair**. **Repair** writes that `config.qml` again with a new token, restarts the interface so the client
@@ -303,7 +307,7 @@ refused** when the client's requests were refused three times in ten minutes. A 
 Paprika page refuses the tablet's file at once, so its row asks for **Repair**; **Disconnect** keeps the token's
 sha256, so connecting again does not. An installed client keeps a quiet **Reinstall**.
 
-Each piece the link installs (the patches, the cloud proxy, triple-tap, **Send to vault**, the **rmPaprika app** and
+Each piece the link installs (the patches, the cloud proxy, triple-tap, the **rmObsidian patches**, the **rmPaprika app** and
 the link's software itself) has one row, which every read and every action bring up to date. The server compares
 the sha256 of the piece's main file on the tablet (triple-tap's version, the dispatcher's number) with its own pin:
 
@@ -332,9 +336,9 @@ triple-tap, its own row under **Extras**) says to run the tool's own `repair` on
 While an update waits, a small dot marks the tablet's row in **Devices and apps** and the integration's entry under
 **Connections**.
 
-The link goes by the tablet's software version, not its model. The **Software** row says **Tested** on the versions
+The link goes by the tablet's software version, not its model. The **reMarkable OS** card says **Tested** on the versions
 the interface patches were built and checked on (3.29 today) and **Not tested** on any other. Only the pieces that
-change the interface depend on it: **Install patches**, **Pair**, **Send to vault**, the rmPaprika app and
+change the interface depend on it: **Install patches**, **Pair**, the rmObsidian patches, the rmPaprika app and
 **Convert**. On software they were not tested on, they wait with no button, and the server refuses them. The cloud
 proxy, templates, fonts, triple-tap, the system read and the updates switch run on any version.
 
@@ -363,13 +367,13 @@ from a tablet or added in the web ui. Fetched from a tablet, they remember the s
 A link made by an older version of this server keeps its reads and **Fetch templates**; its **Link software** row
 says **Update**, and **Update** links the tablet again, which updates its dispatcher.
 
-## Extras
+## Server packages
 
-**Extras from this server** (on **Tools**) lists the pieces this server puts on the tablet itself, by the names the
-Connections pages give them: **Triple-tap**, **Send to vault** (Obsidian), the **rmPaprika app** and **Convert**. Each
+**Server packages** (on **Tools**) lists the pieces this server puts on the tablet itself, by the names the
+Connections pages give them: **Triple-tap**, the **rmObsidian patches**, the **rmPaprika app** and **Convert**. Each
 row has its state and its own button: **Install** when it is not there (grey, no fault), **Update** when this server
-pins a newer one, **Reinstall** when it was changed on the tablet, **Repair** when its token is refused (Send to vault
-and the rmPaprika app; it writes the token again and restarts the interface) and **Remove** where the link can take
+pins a newer one, **Reinstall** when it was changed on the tablet, **Repair** when its token is refused (the
+rmObsidian patches and the rmPaprika app; it writes the token again and restarts the interface) and **Remove** where the link can take
 it off (Convert). Each asks first, as each restarts the interface. A piece that needs a Vellum package the tablet does
 not have (xovi, qt-resource-rebuilder, AppLoad) is refused with the reason; the package manager installs Vellum's
 packages and lists nothing of this server's.
@@ -391,8 +395,8 @@ The line stays until both are set up again, by it or by their own buttons, and g
 version it came from. A proxy that rmfakecloud-proxy-rs runs is left to its own repair.
 
 A restart into the other slot is the same on the same software: that slot's system has none of the cloud connection.
-Check link reads the running slot (`os-state`), and **Reboot** on the **Software** tab notes the slot it restarts into at once.
-**Link to this server** then shows **Restarted into slot A** (or B), and **Software** a notice that it started from its way back, each
+Check link reads the running slot (`os-state`), and **Reboot** on the **reMarkable OS** tab notes the slot it restarts into at once.
+**Link to this server** then shows **Restarted into slot A** (or B), and **reMarkable OS** a notice that it started from the standby partition, each
 with one **Reconnect** button: it reinstalls the patches, then
 re-enables the system partition mods when the tablet has Vellum (Tailscale is one of them), then re-applies the cloud
 proxy. **Restart** alone brings the mods back, not the hosts entries, the proxy and its certificate. The line goes
@@ -400,7 +404,7 @@ once they are set up again, or when the tablet runs from the slot it came from.
 
 ## Convert
 
-**Convert** (on **Tools**, **Extras from this server**) installs [rm-convert](../usage/convert.md), the converter that runs on the tablet
+**Convert** (on **Tools**, **Server packages**) installs [rm-convert](../usage/convert.md), the converter that runs on the tablet
 itself, from this server's image: its program into `/home/root/rm-convert/rm-convert`, xovi's start hook into
 `/home/root/xovi/scripts/post-start/rm-convert.sh`, which runs it as a unit that is gone at the next boot, and the
 Convert entry into the qt-resource-rebuilder folder. The interface then restarts through xovi's start, which starts it.
@@ -441,6 +445,72 @@ never a flag the server keeps:
 answers the line the program says once its service took the change. Both run beside whatever holds the tablet. A
 tablet without the mod answers `installed: false` to the `GET`, and its `PUT` is refused; a dispatcher before 77 is
 told to update.
+
+## Tailscale
+
+Tailscale is a Server package of the link's own: Tailscale's official
+[static programs](https://pkgs.tailscale.com/stable/#static) of the release this server pins (1.104.5), run on the
+state Vellum's Tailscale package uses, `/home/root/.local/var/lib/tailscale`, so a tablet that was signed in stays
+signed in. Nothing of it lives in Vellum's folder, so removing Vellum takes none of it. It starts at each boot by
+itself, from a unit file of its own, whether or not xovi starts.
+
+- **Install** (`install-tailscale`, from dispatcher 79) downloads the archive for the tablet's board (aarch64 for the
+  Paper Pro family, armv7 for reMarkable 1 and 2) from pkgs.tailscale.com, checks it against the sha256 Tailscale
+  publishes beside it, which this server pins, and sends it (`tailscale-file`). The dispatcher pins the same two
+  sums and takes only its own board's. It keeps `tailscaled` and `tailscale` only once each answers `--version` on the
+  tablet; otherwise nothing changes and the Tailscale that runs keeps running.
+- Then `tailscale-setup install` notes the port and tun mode the running daemon has (from its command line, else
+  Vellum's `/home/root/.vellum/etc/default/tailscaled`, else port 41641 and userspace networking) in
+  `/home/root/.homecloud/tailscale/flags`, and writes the hook `/home/root/xovi/scripts/post-start/homecloud-tailscale.sh`,
+  which xovi's start runs at each boot, and the boot unit's file beside the programs. In a unit of its own
+  ([systemd-run](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html)), it stops the daemon that
+  runs, `tailscaled.service`, once, moves the programs into `/home/root/.homecloud/tailscale/bin` and runs the hook,
+  which starts `tailscaled` with `--state`, `--socket`, `--port` and the tun mode
+  ([tailscaled's flags](https://tailscale.com/kb/1278/tailscaled)) as the unit `homecloud-tailscaled`. An update is
+  the same install of a newer pin, and an install again writes the hook again.
+- Once the daemon holds (below), the unit writes its boot unit, `/etc/systemd/system/homecloud-tailscaled.service`:
+  Tailscale's own unit with this folder's paths, after and requiring `home.mount` as Vellum's was, enabled with its
+  link in `multi-user.target.wants`, where Vellum's `tailscaled.service` link is taken away. It is the one file of
+  Tailscale outside `/home/root`. To write it, the system partition is made writable and, on a Paper Pro, `/etc`'s
+  overlay is taken off, as Vellum's `mount-rw` does; then both are put back as they were, as its `mount-restore`
+  does, the overlay with the options `/proc/mounts` gave it. Each is checked in `/proc/mounts` afterwards; what was not
+  put back (`left=etc`, `left=root`) is said in `tailscale-setup state`, and the server says it in words with the
+  way back: a restart of the tablet mounts both as at every boot. Nothing restarts: the daemon that holds runs on, and the file starts it from the next boot. Where the file
+  cannot be written, the daemon runs on, the hook starts it at xovi's start, and the result is `unbooted`, which the
+  server says.
+- The new daemon counts as running only once it holds: where Tailscale was up before, it has to be up again
+  ([`tailscale status`](https://tailscale.com/kb/1080/cli#status)) within a minute; then the unit has to stay active
+  for 5 seconds with the same main process and no restart (`MainPID` and `NRestarts`, from
+  [`systemctl show`](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)). Otherwise the unit puts
+  back what ran before: on an update, the link's earlier programs, kept aside until then; over Vellum's, it takes the
+  hook, the programs and the flags away and starts `tailscaled.service` again. Where Vellum's program is gone while
+  its daemon still runs from the deleted file, the install first keeps a copy of that running program (from
+  `/proc/<pid>/exe`) in `/home/root/.homecloud/tailscale/was`, and the way back starts that copy, with the port and
+  tun mode it ran with, as `homecloud-tailscaled` until the next boot. An install judges whether Tailscale was up
+  with the new `tailscale` program against the running daemon. It notes `restored`, and the server says
+  the tablet runs Tailscale as it was; Vellum's packages stay.
+- Once the link's own runs, Vellum's own `tailscale` and `tailscale-tun` packages, where Vellum lists them, go
+  through Vellum's own removal (`vellum-del`), which keeps what Vellum had for a take back. Their unit is stopped
+  already, so nothing restarts again; the tun mode they ran with is the one the link's own keeps. The package
+  manager never offers either: they are not in its list, Update all leaves them, and an install or update of them by
+  name is refused.
+- A link over Tailscale drops while the daemon restarts; the unit goes on and notes how it went, and the server reads
+  `tailscale-setup state` again over a new connection, every 5 seconds for 4 minutes.
+- **Remove** (`remove-tailscale`) deletes the hook, stops `homecloud-tailscaled` and deletes the boot unit, the
+  programs and the flags. The state stays, so a later install signs in as before. It cuts the way in over the
+  tailnet, as Unlink does, so it runs only on a press, never from the queue.
+- None of them restarts the interface or the tablet.
+- An OS update replaces the system partition and with it the boot unit; everything in `/home/root` stays. Until the
+  unit is written again, the hook starts the daemon at xovi's start. The piece then says `+repair`, and **Install** of
+  the version already there writes the hook and the boot unit again (`tailscale-setup repair`), with no download and
+  no restart of a daemon that runs; where that does not leave it running, the whole install follows. The one case
+  left: after an OS update, on a tablet whose xovi does not start, the daemon does not start until that Install runs,
+  which needs the link over the home network or USB.
+
+Its piece in `pieces` is the version it has (`tailscale=1.104.5`, with `+repair` while its hook or its boot unit is
+gone), `vellum`
+while Vellum's `tailscaled.service` runs a program in Vellum's folder, `none` without either, and `nobuild` on a board
+without a pinned archive. Vellum's is shown as changed: an install puts the link's own in its place on the same state.
 
 ## Safe to do now
 
@@ -494,9 +564,12 @@ time:
   what the tablet said and `RM_DISK_FLOOR_MB` left free, and stops once the disk is down to that floor. It is kept
   only once it reads back whole, a check that writes no second copy. A put back starts only with room for the stream
   it sends and the floor. From dispatcher 40 the tablet sends its settings without their `[wifinetworks]` section, as
-  `.homecloud/send/xochitl.conf`, so the Wi-Fi passwords stay on the tablet. A backup still holds the cloud token,
-  so it is readable by the server alone (0600, in a 0700 folder), like the link's key. **Download** gives a copy once confirmed: the confirmation says it holds the
-  tablet's cloud token, and the server sends it only with `?confirmed=token`.
+  `.homecloud/send/xochitl.conf`, so the Wi-Fi passwords stay on the tablet. The rest of `[General]` comes with it,
+  so a backup holds the tablet's cloud token (`devicetoken` and `usertoken`) and its developer password
+  (`DeveloperPassword`, the root password for SSH). Keep a backup private, as that password: the server keeps it in
+  `tablets/<device>/backups/` in its data folder, readable by the server alone (each file 0600, the folders 0700),
+  like the link's key. **Download** gives a copy once confirmed: the confirmation says it holds the tablet's cloud
+  token and its developer password, and the server sends it only with `?confirmed=token`.
 - A backup is the account's that made or loaded it: the server writes the account's key and the host key of the
   tablet linked then beside it, in `<time>Z.tar.owner`, and lists, downloads, puts back and deletes it only for that
   account, whatever tablet is linked under the id. The key is the account's own, kept in the server's database: a
@@ -536,8 +609,8 @@ time:
   It does not run while the interface fails by itself, nor on software the link was not tested on, nor through an
   older dispatcher.
 
-  Each put back keeps what it replaced in a folder of its own for 30 days. The Backups list shows these folders
-  (`replaced-list`), and **Take back** swaps one in the same way (`replaced-restore NAME`). It keeps the documents
+  Each put back keeps what it replaced in a folder of its own for 30 days. **Backups** lists these folders under
+  **Before restore** (`replaced-list`), beside its own backups under **Tablet backup**, and **Take back** swaps one in the same way (`replaced-restore NAME`). It keeps the documents
   it replaces in a new folder, so taking back can be taken back too.
 
 A backup or a restore runs on its own, holding the tablet until it ends, and the row shows how far it is.
@@ -562,19 +635,20 @@ Over Tailscale has not yet run on a real tablet, only on a stand-in.
 
 ## Slots
 
-On a Paper Pro on 3.22 or later, the **Software** tab (dispatcher 28) reads the tablet's two system slots and changes
-them only on the owner's own confirmed press. **Running now** names the running slot's version and how many of the
-installed mods work on it; **Your way back** names the other slot's, with **Switch back**, which checks it and sets
-it to start next. **Newer version** offers reMarkable's newest version for the tablet with one **Install** press, and
+On a Paper Pro on 3.22 or later, the **reMarkable OS** tab (dispatcher 28) reads the tablet's two system slots and
+changes them only on the owner's own confirmed press. They are two cards, **Partition A** (the lower slot) and
+**Partition B**, each with **Running** or **Standby**, its **Version** and its **Compatibility**: **Not tested**, how
+many of the installed mods work on it, or **Compatible**. A press on the **Standby** card checks that partition and
+sets it to start next, after its dialog. **Newer version** offers reMarkable's newest version for the tablet with one **Install** press, and
 **Other versions** (a fold) every version it offers and an image from a file. Once a new slot waits, **Reboot**
-restarts the tablet as a press of its own, and **Stay on** sets the running slot to start next again. Nothing else
-restarts it. Install, Switch back and Reboot each have their own dialog, which says what the tablet will do; when
+restarts the tablet as a press of its own, and a press on the **Running** card sets it to start next again. Nothing
+else restarts it. Install, the switch and Reboot each have their own dialog, which says what the tablet will do; when
 the tablet can not take one now (away, another action holds it, a low battery), the dialog says why, and nothing is
 kept to run later.
 
 - `os-state` reads the software, the running slot, the slot the next restart boots, whether an installed update
   waits (`swu_status`), an install's state, and the tablet's battery and whether it charges (dispatcher 74), which
-  the Software tab shows next to Install.
+  the reMarkable OS tab shows next to Install.
 - `os-check N` checks the slot that is not running: `e2fsck -fn` and a read-only mount (`ro,noload`, so no journal
   is replayed) under `/run` that reads the version it holds. A slot that is mounted, or that `fuser` finds held,
   is neither installed into nor switched to, and without `fuser` neither happens.
@@ -720,8 +794,20 @@ of the web ui:
 - Each run of Vellum has a unit of its own, `homecloud-vellum-run`, which ends it after 10 minutes or at 256 MiB of
   memory ([`MemoryMax=`](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html#MemoryMax=bytes)).
   A run ended there counts as failed. The output of every run goes to
-  `/home/root/.vellum/state/homecloud-vellum.log`; `vellum-log` gives its last 200 lines, whether the action still
-  runs and its exit code.
+  `/home/root/.homecloud/vellum/homecloud-vellum.log`; `vellum-log` gives its last 200 lines, whether the action still
+  runs and its exit code. The log, the exit code and what is kept for a take back live in that folder of the link's
+  own from dispatcher 78, because Vellum's own uninstall deletes `/home/root/.vellum` whole; a dispatcher before 78
+  kept them in `/home/root/.vellum/state`, and the first Vellum action of 78 moves them.
+- `vellum-install SHA256` (from dispatcher 78) puts Vellum on a tablet that has no `/home/root/.vellum`. The server
+  downloads vellum-cli's installer,
+  [`bootstrap.sh`](https://github.com/vellum-dev/vellum-cli#installation) of release v0.3.3, by that release's own
+  address, checks it against the sha256 its README gives, and sends it; the dispatcher takes only that pinned
+  release, checks it again as it arrives, and runs it with `bash` in the Vellum unit, under the same limits as a run
+  of Vellum, then deletes it. The installer downloads apk, Vellum and Vellum's package key, each checked against a
+  sha256 it pins, into `/home/root/.vellum`, installs mount-utils, adds Vellum to `/home/root/.bashrc` and starts
+  nothing. A new release of vellum-cli changes nothing here until this server pins it. A successful install also
+  removes what an earlier Vellum action kept for a take back, as it describes a Vellum that is gone. Nothing
+  restarts the tablet or its interface.
 - What Vellum has (its world file and each package's version) is kept first, and noted as kept until the action
   ends. The next action that finds it still kept (a power cut, a unit ended at its limit) takes that earlier action
   back first, from what it kept, before it keeps anything new (`back=earlier`).

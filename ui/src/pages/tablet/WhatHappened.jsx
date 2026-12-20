@@ -72,15 +72,15 @@ export default function WhatHappened({ device }) {
   if (!list) return null;
   return (
     <div className="what-happened">
-      <Label>What happened</Label>
+      <Label>Log</Label>
       {list.length === 0 ? (
         <div className="k-group">
-          <Empty icon="history" title={failed ? "Could not read what happened" : "Nothing yet"}>
+          <Empty icon="history" title={failed ? "Could not read the log" : "Nothing yet"}>
             {failed || "Its actions, syncs, backups, mods and software changes show here as they happen."}
           </Empty>
         </div>
       ) : (
-        <Timeline days={byDay(list)}>
+        <Timeline days={byDay(list)} label="Log">
           <Row title="" sub={failed ? `Could not read more: ${failed}` : "Kept 90 days."} keep>
             {more && <Button small variant="quiet" disabled={reading} onClick={showOlder}>Show older</Button>}
           </Row>

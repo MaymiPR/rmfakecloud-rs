@@ -49,17 +49,44 @@ export function PageHead({ title, lead, children }) {
 // neither a link nor a button, since a control can not sit inside one.
 // A row's icon: a kit icon in its tile, or one of the owner's projects' own icons (Brand) in its place. `thumb` draws
 // a document's tile instead: "paper" a page (36 by 44, the paper colour), "folder" a square one; its icon is optional.
-const RowIcon = ({ name, thumb }) => (thumb
-  ? <span className={cx("ri thumb", thumb)}>{name && <Icon name={name} />}</span>
+// A picture in the tile (a document's first page): asked for only near the view, shown once it is loaded, and on
+// failure the tile stays as it is. The tile keeps its size, so nothing moves. `src` is an address, or a loader (a
+// function with a `key`) that gives one, or null, once the row comes near the view: a picture drawn in the browser.
+function Picture({ src }) {
+  if (typeof src === "function") return <Drawn load={src} />;
+  const [state, setState] = useState("wait");
+  if (state === "failed") return null;
+  return <img className={cx("k-pic", state === "shown" && "on")} src={src} alt="" loading="lazy" decoding="async" draggable={false}
+    onLoad={() => setState("shown")} onError={() => setState("failed")} />;
+}
+
+function Drawn({ load }) {
+  const spot = useRef(null);
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const io = new IntersectionObserver((seen) => {
+      if (!seen.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      load().then((url) => { if (live && url) setSrc(url); });
+    }, { rootMargin: "200px" });
+    io.observe(spot.current);
+    return () => { live = false; io.disconnect(); };
+  }, [load]);
+  return src ? <Picture src={src} /> : <span ref={spot} className="k-pic-spot" aria-hidden="true" />;
+}
+
+const RowIcon = ({ name, thumb, picture }) => (thumb
+  ? <span className={cx("ri thumb", thumb)}>{name && <Icon name={name} />}{picture && <Picture key={picture.key || picture} src={picture} />}</span>
   : isBrand(name)
     ? <span className="ri brand"><Brand name={name} /></span>
     : <span className="ri"><Icon name={name} /></span>);
 
-export function Row({ lead, icon, thumb, title, sub, who, meta, children, to, onClick, keep, className, ...rest }) {
+export function Row({ lead, icon, thumb, picture, title, sub, who, meta, children, to, onClick, keep, className, ...rest }) {
   const inner = (
     <>
       {lead && <span className="lead">{lead}</span>}
-      {(icon || thumb) && <RowIcon name={icon} thumb={thumb} />}
+      {(icon || thumb) && <RowIcon name={icon} thumb={thumb} picture={picture} />}
       <div className="main">
         {who && <div className="who">{who}</div>}
         <div className="t">{title}</div>
@@ -75,9 +102,6 @@ export function Row({ lead, icon, thumb, title, sub, who, meta, children, to, on
   if (onClick) return <button type="button" className={cls} onClick={onClick} {...rest}>{inner}</button>;
   return <div className={cls} {...rest}>{inner}</div>;
 }
-
-// A folder row: a row that opens a page of its own.
-export const FolderRow = (props) => <Row {...props} />;
 
 // A row that opens in place, for what most people never need. Never fold what needs the person.
 export function Fold({ icon, title, sub, meta, open, children }) {
@@ -127,7 +151,7 @@ function FoldGroup({ item: i, open, onPick }) {
   const word = shownRun === "busy" ? "Working" : shownRun === "failed" ? "Failed" : shownRun === "done" ? "Done" : i.word;
   const mood = shownRun === "busy" ? "busy" : shownRun === "failed" ? "bad" : shownRun === "done" ? "ok" : i.mood;
   return (
-    <section id={i.id} className={cx("k-group k-foldg", open && "open")} data-run={shownRun || undefined}>
+    <section id={i.id} className={cx("k-group k-foldg", open && "open")}>
       <button type="button" className="k-row k-foldg-head" aria-expanded={open} aria-controls={`${i.id}-rows`} onClick={onPick}>
         {i.icon && <RowIcon name={i.icon} />}
         <div className="main"><div className="t">{i.title}</div>{i.sub && <div className="s">{i.sub}</div>}</div>
@@ -276,8 +300,12 @@ export function Switch({ checked, onChange, label, disabled }) {
   );
 }
 
-export function Check({ checked, onChange, label }) {
-  return <input type="checkbox" className="k-check" checked={!!checked} aria-label={label} onChange={(e) => onChange(e.target.checked)} />;
+// `mixed`: some but not all are chosen, drawn as a dash and told to a screen reader as "mixed"
+export function Check({ checked, mixed = false, onChange, label }) {
+  return (
+    <input type="checkbox" className="k-check" checked={!!checked} aria-label={label} onChange={(e) => onChange(e.target.checked)}
+      ref={(el) => { if (el) el.indeterminate = !checked && mixed; }} />
+  );
 }
 
 export function Star({ on, onChange, label }) {

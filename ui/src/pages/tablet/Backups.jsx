@@ -73,9 +73,20 @@ export function Backups({ device, link, name }) {
   // what put backs replaced, kept on the tablet for 30 days, and a put back that was cut off
   const [replaced, setReplaced] = useState([]);
   const [pending, setPending] = useState(false);
-  const readReplaced = useCallback(() => apiService.tabletReplaced(id).then((r) => { setReplaced(r.replaced || []); setPending(!!r.pending); }).catch(() => {}), [id]);
+  const askReplaced = useCallback(() => apiService.tabletReplaced(id).then((r) => { setReplaced(r.replaced || []); setPending(!!r.pending); }), [id]);
+  const readReplaced = useCallback(() => askReplaced().catch(() => {}), [askReplaced]);
   const kept = (list?.backups?.length || 0) > 0;
-  useEffect(() => { if (kept && linked) readReplaced(); }, [kept, linked, running, readReplaced]);
+  // the tablet answers one read at a time, and opening its page starts several: a read refused as busy (or failed)
+  // is asked again a few times, so the list shows without a reload
+  useEffect(() => {
+    if (!kept || !linked) return undefined;
+    let tries = 0;
+    let timer;
+    let gone = false;
+    const ask = () => askReplaced().catch(() => { if (!gone && ++tries < 6) timer = setTimeout(ask, 2000); });
+    ask();
+    return () => { gone = true; clearTimeout(timer); };
+  }, [kept, linked, running, askReplaced]);
 
   // a job this page started is followed by its own action; one that ended while nobody watched says how it went
   // until it is dismissed, also across a reload
@@ -161,20 +172,20 @@ export function Backups({ device, link, name }) {
   const top = running && !mine
     ? <JobProgress job={job} name={name} />
     : running && job.kind !== "backup"
-    ? <Row keep icon="archive" title={`Putting back on ${name}`} sub="Back up now waits until it ends." />
+    ? <Row keep icon="archive" title={`Putting back on ${name}`} />
     : stale
     ? <Result failed={stale.failed} title={stale.title} sub={stale.sub}><Button small variant="quiet" onClick={again}>Dismiss</Button></Result>
     : linked
     ? (
       <Action key={`backup-${round}`} spec={backUp} label="Back up now" confirm={false}>
         {(press) => (
-          <Row keep icon="archive" title={newest ? `Last backup ${ago(madeAt(newest.name))}` : "No backup yet"} sub="Documents and settings, kept on this server.">
+          <Row keep icon="archive" title={newest ? `Last backup ${ago(madeAt(newest.name))}` : "No backup yet"}>
             <Button variant="primary" onClick={press}>Back up now</Button>
           </Row>
         )}
       </Action>
     )
-    : <Row keep icon="archive" title={newest ? `Last backup ${ago(madeAt(newest.name))}` : "No backup yet"} sub="Link the tablet to back it up or put one back." />;
+    : <Row keep icon="archive" title={newest ? `Last backup ${ago(madeAt(newest.name))}` : "No backup yet"} sub="Not linked" />;
 
   return (
     <div>
@@ -197,12 +208,12 @@ export function Backups({ device, link, name }) {
 
       <Group>
         {top}
-        {running && job.cancellable && <Row keep sub="You can keep writing. You can leave this page."><Button small variant="quiet" onClick={cancel}>Cancel</Button></Row>}
+        {running && job.cancellable && <Row keep><Button small variant="quiet" onClick={cancel}>Cancel</Button></Row>}
       </Group>
 
-      <Label>Kept on this server</Label>
+      <Label>Tablet backup</Label>
       {backups.length === 0
-        ? <Group><Empty icon="archive" title="No backups yet">The first one copies its documents and settings. You can keep writing.</Empty></Group>
+        ? <Group><Empty icon="archive" title="No backups yet" /></Group>
         : (
           <Group>
             {backups.map((b) => <BackupRow key={`${b.name}-${round}`} id={id} name={name} b={b} canPutBack={canPutBack && !running}
@@ -212,7 +223,7 @@ export function Backups({ device, link, name }) {
 
       {linked && replaced.length > 0 && (
         <>
-          <Label>Replaced by a put back</Label>
+          <Label>Before restore</Label>
           <Group>
             {replaced.map((r) => <ReplacedRow key={r.name} id={id} name={name} r={r} onDone={readReplaced} />)}
           </Group>
@@ -223,7 +234,7 @@ export function Backups({ device, link, name }) {
         <Group>
           <Action key={`load-${round}`} spec={load} label="Choose a file" confirm={false}>
             {(press) => (
-              <Row icon="upload" title="Load a backup file" sub="One you downloaded before. It is checked first.">
+              <Row icon="upload" title="Load a backup file">
                 <Button small onClick={() => picker.current?.click()}>Choose a file</Button>
                 <input ref={picker} type="file" accept=".tar,application/x-tar" hidden aria-label="Backup file"
                   onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) { chosen.current = f; press(); } }} />
@@ -259,7 +270,7 @@ function BackupRow({ id, name, b, canPutBack, follow, onList, onDone }) {
   };
   const download = {
     title: `Download the backup of ${day}?`,
-    does: "It holds the tablet's cloud token: anyone with the file can sync as this tablet until you pair it again. Keep it somewhere safe.",
+    does: "It holds the tablet's cloud token and its developer password: anyone with the file can sync as this tablet until you pair it again, and sign in to it over SSH until you change that password. Keep it somewhere safe.",
     tablet: "Nothing is sent to the tablet",
     go: "Download",
     toast: false,
@@ -323,7 +334,7 @@ function ReplacedRow({ id, name, r, onDone }) {
       },
     }} label="Take back">
       {(press) => (
-        <Row title={`${docs} from ${when(r.name)}`} sub={`${size(r.size)}${until ? ` · on the tablet until ${until}, in case you want them back` : ""}`}>
+        <Row title={docs} sub={[when(r.name), size(r.size), until ? `kept until ${until}` : ""].filter(Boolean).join(" · ")}>
           <Button small onClick={press}>Take back</Button>
         </Row>
       )}

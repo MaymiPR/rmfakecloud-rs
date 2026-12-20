@@ -1,49 +1,67 @@
 import { useCallback, useEffect, useState } from "react";
 import apiService from "../services/api.service";
-import { confirm } from "../ui/Dialog";
 import { toast, reason } from "../ui/toast";
 import { useLiveReload } from "../ui/live";
 import { ago, fullDate, size } from "../ui/time";
-import { Button, Empty, Group, Loading, Row } from "../ui/kit";
+import { Check, Empty, Group, Loading, Row } from "../ui/kit";
+import ActionBar from "./documents/ActionBar";
 
 // Archived documents live on the server only: they are off the tablet until restored. Each is a document's row, as in
-// My files (docs/design/screens-more.js, archive): its tile, its name, when it was archived and its size, with Restore
-// and Delete forever on the row. The rows carry My files' class, so the end-to-end helpers find either.
+// My files (docs/design/screens-more.js, archive): its tick, its tile, its name, when it was archived and its size.
+// Restore and Trash act on what is ticked, from the same bar as My files'. The rows carry My files' class,
+// so the end-to-end helpers find either.
 export default function Archive() {
   const [items, setItems] = useState(null);
+  const [picked, setPicked] = useState([]);
   const load = useCallback(() => {
-    apiService.listArchive().then(setItems).catch((e) => toast.error(`Could not load the archive: ${reason(e)}`));
+    apiService.listArchive().then((r) => {
+      setItems(r);
+      // what is no longer archived is no longer chosen
+      setPicked((p) => p.filter((id) => (r || []).some((i) => i.id === id)));
+    }).catch((e) => toast.error(`Could not load the archive: ${reason(e)}`));
   }, []);
   useEffect(load, [load]);
   useLiveReload(load);
 
-  const restore = (item) => apiService.restoreDocument(item.id)
-    .catch((e) => toast.error(`Could not restore "${item.name}": ${reason(e)}`))
-    .finally(load);
-  const remove = async (item) => {
-    if (!await confirm({ title: `Delete "${item.name}" forever?`, text: "This can not be undone.", action: "Delete forever", danger: true })) return;
-    apiService.deleteArchived(item.id)
-      .then(() => toast.success(`Deleted "${item.name}"`))
-      .catch((e) => toast.error(`Could not delete "${item.name}": ${reason(e)}`))
-      .finally(load);
+  const chosen = (items || []).filter((i) => picked.includes(i.id));
+  // each in turn; one line says what went, one line per document that did not
+  const each = async (run, done, failed) => {
+    let ok = 0;
+    for (const item of chosen) {
+      try {
+        await run(item);
+        ok++;
+      } catch (e) {
+        toast.error(`${failed} "${item.name}": ${reason(e)}`);
+      }
+    }
+    if (ok) toast.success(ok === 1 && chosen.length === 1 ? `${done} "${chosen[0].name}"` : `${done} ${ok} documents`);
+    setPicked([]);
+    load();
   };
+  const restore = () => each((i) => apiService.restoreDocument(i.id), "Restored", "Could not restore");
+  // into the trash, which the tablets show at their next sync; Put back there brings it to My files
+  const trash = () => each((i) => apiService.trashArchived(i.id), "Moved to trash:", "Could not move to the trash");
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   return (
     <div className="page docs-b">
       <h1 className="sr-only">Archive</h1>
-      <p className="docs-lead">Documents kept on this server, off your tablet. Restore puts one back.</p>
+      <ActionBar count={chosen.length} total={(items || []).length} onClear={() => setPicked([])}
+        onAll={() => setPicked(chosen.length === items.length ? [] : items.map((i) => i.id))} actions={[
+        { label: "Restore", icon: "ccw", disabled: !chosen.length, onClick: restore },
+        { label: "Trash", icon: "trash", danger: true, disabled: !chosen.length, onClick: trash },
+      ]} />
       {!items && <Loading rows={3} label="Loading the archive" />}
       {items && items.length === 0 && (
-        <Group><Empty icon="archive" title="Nothing is archived">To archive a document, open its menu in My files and choose Archive.</Empty></Group>
+        <Group><Empty icon="archive" title="Nothing is archived" /></Group>
       )}
       {items && items.length > 0 && (
-        <Group>
+        <Group className="docs-list">
           {items.map((i) => (
-            <Row key={i.id} className="doc-row" keep thumb="paper" icon={i.type === "notebook" ? "notebook" : "doc"} title={i.name}
-              sub={<><span title={fullDate(i.archivedAt)}>Archived {ago(i.archivedAt)}</span>{i.size ? ` · ${size(i.size)}` : ""}</>}>
-              <Button small onClick={() => restore(i)}>Restore</Button>
-              <Button small variant="danger" onClick={() => remove(i)}>Delete forever</Button>
-            </Row>
+            <Row key={i.id} className={`doc-row${picked.includes(i.id) ? " picked" : ""}`} keep thumb="paper"
+              lead={<Check checked={picked.includes(i.id)} onChange={() => toggle(i.id)} label={`Select ${i.name}`} />} icon={i.type === "notebook" ? "notebook" : "doc"} title={i.name}
+              sub={<><span title={fullDate(i.archivedAt)}>Archived {ago(i.archivedAt)}</span>{i.size ? ` · ${size(i.size)}` : ""}</>} />
           ))}
         </Group>
       )}

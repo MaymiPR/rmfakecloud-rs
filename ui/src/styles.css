@@ -79,10 +79,6 @@ pre {
   color: var(--ink-soft);
 }
 
-.danger-text {
-  color: var(--danger);
-}
-
 :focus-visible {
   outline: 2px solid var(--pen);
   outline-offset: 2px;
@@ -153,17 +149,6 @@ button {
 .btn.icon {
   width: 2.125rem;
   padding: 0;
-}
-
-/* the look while it follows the device: the word, not an icon */
-.btn.icon:has(.theme-word) {
-  width: auto;
-  padding: 0 var(--s-2);
-}
-
-.theme-word {
-  font-size: var(--fs-sm);
-  font-weight: 600;
 }
 
 .btn.small {
@@ -368,71 +353,151 @@ input[type="radio"] {
 
 /* ------------------------------------------------------------ shell */
 
+/* the rail on the left: the name at its top, the four places, and at its foot the server's line. A narrow window keeps
+   it narrow, each place an icon over its word; a phone has the bar at the bottom instead (Shell) */
 .shell {
   display: flex;
-  flex-direction: column;
   height: 100%;
 }
 
-/* the top bar: the name, the four places, the server's version, theme and account */
-.top {
+/* the shell's rail is its <aside>: a bare .rail also names the kit timeline's dot column, which must keep its own look */
+aside.rail {
   flex: none;
   display: flex;
-  align-items: center;
-  gap: var(--s-4);
-  height: 56px;
-  padding: 0 var(--s-4);
+  flex-direction: column;
+  width: 232px;
+  padding: var(--s-5) var(--s-3) var(--s-4);
   background: var(--c-surface);
-  border-bottom: 1px solid var(--c-line);
+  border-right: 1px solid var(--c-line);
 }
 
-.brand {
+/* the logo's link: a bare .brand also names the kit's brand tiles in rows (Obsidian, Paprika, Mods), which keep
+   their own 32 px box */
+a.brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.55rem;
+  padding: 0 var(--s-3);
   font: var(--fw-strong) var(--fs-lg)/1.2 var(--font);
   color: var(--ink);
   text-decoration: none;
 }
 
-.brand .logo,
-.brand-title .logo {
+a.brand .logo {
   flex: none;
   color: var(--pen);
 }
 
-.brand-title {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
 .places {
   display: flex;
-  align-self: stretch;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin-top: var(--s-8);
 }
 
 .places a {
   display: flex;
   align-items: center;
+  gap: var(--s-3);
+  height: 40px;
   padding: 0 var(--s-3);
+  border-radius: var(--r-sm);
   color: var(--c-muted);
   font-weight: 500;
   text-decoration: none;
-  border-bottom: 2px solid transparent;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.places a svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
 }
 
 .places a:hover {
+  background: var(--c-hover);
   color: var(--c-text);
 }
 
 .places a.on {
+  background: var(--c-accent-soft);
   color: var(--c-text);
-  border-bottom-color: var(--c-accent);
+  font-weight: var(--fw-strong);
 }
 
-.top-space {
+.places a.on svg {
+  color: var(--c-accent);
+}
+
+.places .needs-count {
+  margin-left: auto;
+}
+
+.rail-foot {
+  margin-top: auto;
+  padding: var(--s-4) var(--s-3) 0;
+  border-top: 1px solid var(--c-line);
+}
+
+/* the page's column: the bar with Search in its middle, then the page */
+.frame {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.frame > main.main {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.frame > .top {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-4);
+  height: 60px;
+  padding: 0 var(--s-5);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.top-start {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.frame > .top .brand {
+  padding: 0;
+}
+
+/* the logo and the server's dot are in the bar only on a phone, where the rail is not shown */
+.frame > .top .top-start > * {
+  display: none;
+}
+
+.frame > .top .who {
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* a long account name is cut rather than push Search off the middle of the bar */
+.who-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who .menu-wrap,
+.who .btn {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .bottom-places {
@@ -526,10 +591,10 @@ input[type="radio"] {
   }
 }
 
-/* the smallest phones: the five tabs still fit */
+/* the smallest phones: the five tabs, reMarkable OS among them, still fit */
 @media (max-width: 350px) {
   .tablet-tabs a {
-    padding: var(--s-2) 6px;
+    padding: var(--s-2) 3px;
   }
 }
 
@@ -586,38 +651,56 @@ input[type="radio"] {
   color: var(--c-text);
 }
 
-/* the server's version, with a dot before it while the server answers */
+/* the server's line: the dot, then "Server Online" and the version; a newer version over it */
+.server-line {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
 .server-top {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-muted);
+  white-space: nowrap;
 }
 
 .server-dot {
   flex: none;
-  width: 0.55rem;
-  height: 0.55rem;
+  width: 0.6rem;
+  height: 0.6rem;
   border-radius: 50%;
+  background: var(--c-faint);
 }
 
 .server-dot.up {
   background: var(--ok);
+  box-shadow: 0 0 0 3px var(--c-ok-soft);
+}
+
+/* a newer version is out: the update's blue, as its dot elsewhere */
+.server-dot.update {
+  background: var(--pen);
+  box-shadow: 0 0 0 3px var(--c-accent-soft);
 }
 
 .server-dot.down {
   background: var(--danger);
+  box-shadow: 0 0 0 3px var(--c-bad-soft);
+}
+
+.server-state {
+  color: var(--c-text);
+  font-weight: 500;
 }
 
 .who {
   display: flex;
   align-items: center;
   gap: var(--s-1);
-}
-
-.server-line {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
 }
 
 main.main {
@@ -724,6 +807,32 @@ dialog pre {
   vertical-align: middle;
 }
 
+/* an address is written out whole: on one line while it fits, else broken after the @ or before a dot (Users, Email),
+   never a letter a line. In a narrow window, where the column is hidden, it goes under the person's name */
+/* Users: the name takes only its room, so the email column gets the rest */
+.ruled.users td:has(> .name-cell) {
+  width: auto;
+  max-width: none;
+}
+
+.ruled td.cell-email,
+.name-cell .email-under {
+  overflow-wrap: anywhere;
+}
+
+.name-cell .email-under {
+  display: none;
+  color: var(--c-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+}
+
+@media (max-width: 760px) {
+  .name-cell .email-under {
+    display: block;
+  }
+}
+
 .ruled tbody tr:hover {
   background: var(--hover);
 }
@@ -731,10 +840,6 @@ dialog pre {
 .ruled tr.picked,
 .ruled tbody tr.picked:hover {
   background: var(--pen-soft);
-}
-
-.ruled .grow {
-  width: 100%;
 }
 
 .ruled .tight {
@@ -745,15 +850,6 @@ dialog pre {
 .ruled .num {
   color: var(--ink-soft);
   white-space: nowrap;
-}
-
-.ruled .row-actions {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.ruled .row-actions .btn + .btn {
-  margin-left: 0.4rem;
 }
 
 .ruled td:has(> .name-cell) {
@@ -807,21 +903,6 @@ button.name-cell {
 
 .name-cell:not(.is-folder) {
   font-weight: 400;
-}
-
-.name-cell .folder-go {
-  display: flex;
-  margin-left: auto;
-  padding-left: 0.5rem;
-  overflow: visible;
-}
-
-.name-cell .folder-go .icon-svg {
-  color: var(--ink-soft);
-}
-
-a.name-cell:hover .folder-go .icon-svg {
-  color: var(--pen);
 }
 
 a.name-cell:hover span {
@@ -1072,31 +1153,36 @@ html.moving-rows * {
 }
 
 .reader-head {
-  padding: var(--s-4) var(--s-5) var(--s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
   border-bottom: 1px solid var(--c-line);
 }
 
 .reader-head .k-back {
-  margin-bottom: var(--s-2);
-}
-
-.reader-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-
-.reader-bar h1 {
-  flex: 1;
-  min-width: 0;
+  flex: none;
   margin: 0;
-  font-size: var(--fs-xl);
+}
+
+.reader-head h1 {
+  flex: 0 1 auto;
+  min-width: 4rem;
+  max-width: 40%;
+  margin: 0;
+  font-size: var(--fs-lg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* the Documents tabs give way to an open document */
+body.reading .doc-tabs {
+  display: none;
+}
+
 .reader-pages {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: var(--s-1);
@@ -1110,14 +1196,6 @@ html.moving-rows * {
   font-variant-numeric: tabular-nums;
 }
 
-.reader-keys {
-  margin: 0;
-  padding: var(--s-2);
-  color: var(--c-faint);
-  font-size: var(--fs-sm);
-  text-align: center;
-}
-
 .desk {
   flex: 1;
   min-height: 0;
@@ -1125,7 +1203,7 @@ html.moving-rows * {
   background: var(--panel);
   display: grid;
   place-items: center;
-  padding: 1.5rem;
+  padding: var(--s-3);
 }
 
 .desk canvas {
@@ -1154,8 +1232,7 @@ dialog.sheet::backdrop {
   background: var(--c-scrim);
 }
 
-dialog.sheet form,
-dialog.sheet .sheet-body {
+dialog.sheet form {
   padding: 1.25rem;
 }
 
@@ -1174,31 +1251,6 @@ dialog.sheet .sheet-text {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 1.25rem;
-}
-
-.folder-pick {
-  max-height: 16rem;
-  overflow-y: auto;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  padding: 0.25rem;
-}
-
-.folder-pick label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0.5rem;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.folder-pick label:hover {
-  background: var(--hover);
-}
-
-.folder-pick label:has(input:checked) {
-  background: var(--pen-soft);
 }
 
 .menu-wrap {
@@ -1490,81 +1542,98 @@ dialog.sheet .sheet-text {
 
 /* screen share */
 
-.share-stage {
-  margin-top: 1rem;
-}
-
-.share-stage canvas {
-  max-width: 100%;
-}
-
 /* ------------------------------------------------------------ small screens */
 
-/* the top bar's steps when it does not fit (Shell, useBarFit): the same as on a phone, one part at a time */
-.shell:not([data-fit="0"]) .who-name,
-.shell:not([data-fit="0"]) .server-update .update-text {
-  display: none;
-}
-
-.shell:not([data-fit="0"]) .server-update {
-  padding-left: 0;
-}
-
-.shell[data-fit="3"] .server-line {
-  display: none;
-}
-
-.shell[data-fit="2"] .places,
-.shell[data-fit="3"] .places {
-  display: none;
-}
-
-.shell[data-fit="2"] main.main,
-.shell[data-fit="3"] main.main {
-  padding-bottom: 72px;
-}
-
-.shell[data-fit="2"] .bottom-places,
-.shell[data-fit="3"] .bottom-places {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 30;
-  background: var(--c-surface);
-  border-top: 1px solid var(--c-line);
-  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-}
-
-.shell[data-fit="2"] .bottom-places a,
-.shell[data-fit="3"] .bottom-places a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 4px 0;
-  color: var(--c-muted);
-  font-size: 11.5px;
-  text-decoration: none;
-}
-
-.shell[data-fit="2"] .bottom-places a.on,
-.shell[data-fit="3"] .bottom-places a.on {
-  color: var(--c-accent);
-}
-
-body:has(.shell[data-fit="2"]) .toasts,
-body:has(.shell[data-fit="3"]) .toasts {
-  bottom: 80px;
-}
-
+/* a narrow window: the rail keeps the four places, each an icon over its word, and the server's line under its dot */
 @media (max-width: 760px) {
-  .places,
-  .server-line,
+  aside.rail {
+    width: 92px;
+    padding: var(--s-4) var(--s-2);
+    align-items: stretch;
+  }
+
+  aside.rail .brand {
+    justify-content: center;
+    padding: 0;
+  }
+
+  aside.rail .brand-name {
+    display: none;
+  }
+
+  .places {
+    gap: var(--s-2);
+    margin-top: var(--s-6);
+  }
+
+  .places a {
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    height: 60px;
+    padding: 0 2px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+
+  .places .needs-count {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 6px);
+    margin: 0;
+  }
+
+  .rail-foot {
+    padding: var(--s-3) 0 0;
+  }
+
+  aside.rail .server-top {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 0.4rem;
+    font-size: 11.5px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  aside.rail .server-state {
+    white-space: nowrap;
+  }
+
+  aside.rail .server-version {
+    flex-basis: 100%;
+  }
+
   .who-name {
     display: none;
+  }
+
+  .frame > .top {
+    padding: 0 var(--s-4);
+  }
+}
+
+/* a phone: the four places in the bar at the bottom, the logo and the server's dot at the top left */
+@media (max-width: 480px) {
+  aside.rail {
+    display: none;
+  }
+
+  .frame > .top .top-start > * {
+    display: flex;
+  }
+
+  .frame > .top {
+    grid-template-columns: auto 1fr auto;
+    height: 56px;
+    gap: var(--s-2);
+    padding: 0 var(--s-3);
+  }
+
+  .frame > .top .server-line {
+    display: flex;
+    align-items: center;
   }
 
   main.main {
@@ -1602,7 +1671,9 @@ body:has(.shell[data-fit="3"]) .toasts {
   .toasts {
     bottom: 80px;
   }
+}
 
+@media (max-width: 760px) {
   .doc-tabs,
   .tablet-frame {
     padding: var(--s-4) 1rem 0;
@@ -1729,13 +1800,6 @@ body:has(.shell[data-fit="3"]) .toasts {
   color: var(--ink-soft);
 }
 
-/* two details side by side in one row, each taking half */
-.ob-row-pair > .ob-row-text {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .ob-row-control {
   display: flex;
   align-items: center;
@@ -1814,56 +1878,6 @@ input.ob-switch:checked::after {
   font-weight: 600;
 }
 
-
-.ob-alert {
-  margin-top: 1rem;
-  padding: 0.9rem 1rem;
-  border-left: 3px solid var(--danger);
-  background: var(--danger-soft);
-  border-radius: var(--radius);
-  max-width: 48rem;
-}
-
-.ob-alert p {
-  margin: 0.3rem 0 0.5rem;
-}
-
-.ob-alert ul {
-  margin: 0 0 0.75rem;
-}
-
-.ob-list {
-  list-style: none;
-  margin: 0.5rem 0;
-  padding: 0;
-}
-
-.ob-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.ob-list li > span {
-  display: grid;
-  gap: 0.15rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.ob-list small {
-  color: var(--ink-soft);
-}
-
-.ob-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.9rem;
-}
 
 .ob-compare {
   display: grid;
@@ -1967,21 +1981,6 @@ details.field > summary {
   color: var(--pen);
 }
 
-.ob-heartbeat {
-  display: flex;
-  align-items: flex-end;
-  gap: 0.5rem;
-  max-width: 48rem;
-}
-
-.ob-heartbeat .field {
-  flex: 1;
-}
-
-.ob-heartbeat .btn {
-  margin-bottom: 2.3rem;
-}
-
 /* the Obsidian settings, grouped as the plugin's screen is in Obsidian: cards of rows */
 .ob {
   max-width: 52rem;
@@ -1989,11 +1988,6 @@ details.field > summary {
 
 .ob-group {
   margin-top: 1.25rem;
-}
-
-/* a section's own button below its rows, as far below them as the next section */
-.ob-actions {
-  margin: 1.25rem 0 0;
 }
 
 /* Add a tablet's steps: numbered dots on one line, the finished ones ticked, then the one step's content */
@@ -2091,22 +2085,6 @@ details.field > summary {
   border-top: 0;
 }
 
-.ob-text {
-  margin: 0;
-  padding: 0.8rem 1rem;
-  color: var(--ink-soft);
-}
-
-.ob-group-rows > .ob-list {
-  margin: 0;
-  padding: 0 1rem;
-  border-top: 1px solid var(--rule);
-}
-
-.ob-group-rows > .ob-list li:last-child {
-  border-bottom: 0;
-}
-
 .ob-row-block {
   display: block;
 }
@@ -2117,10 +2095,6 @@ details.field > summary {
 
 .ob-row-block .copy-line pre {
   background: var(--panel);
-}
-
-.ob-row-block .ob-heartbeat {
-  max-width: none;
 }
 
 button.ob-nav {
@@ -2221,18 +2195,6 @@ button.ob-nav > svg {
   color: var(--ink-soft);
 }
 
-tr.ob-open {
-  cursor: pointer;
-}
-
-tr.ob-open:hover {
-  background: var(--hover);
-}
-
-tr.ob-open .row-actions svg {
-  color: var(--ink-soft);
-}
-
 .crumbs {
   display: flex;
   align-items: center;
@@ -2248,23 +2210,13 @@ tr.ob-open .row-actions svg {
 }
 
 .server-version {
-  color: var(--ink-soft);
-  font-size: 0.8rem;
+  color: var(--c-muted);
   text-decoration: none;
-}
-
-.server-channel {
-  min-width: 0;
-  overflow: hidden;
-  padding-left: 1rem;
-  color: var(--ink-soft);
-  font-size: 0.75rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
 .server-version:hover {
-  color: var(--ink);
+  color: var(--c-text);
   text-decoration: underline;
 }
 
@@ -2283,42 +2235,13 @@ tr.ob-open .row-actions svg {
 
 /* ------------------------------------------------------------ an integration's page (ui/integration.jsx) */
 
-/* a link that opens a dialog: Recent activity, what an alert would change */
-.link-button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--pen);
-  font: inherit;
-  font-size: 0.9rem;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-  border-radius: 2px;
-}
-
-.link-button:focus-visible {
-  outline: 2px solid var(--pen);
-  outline-offset: 2px;
-}
-
-.ig-status-links,
-.ob-alert > .link-button {
+.ig-status-links {
   display: block;
   margin: 0.5rem 0;
 }
 
 .ob-row-text label {
   cursor: pointer;
-}
-
-.ig-crumb {
-  display: inline-flex;
-  align-items: center;
-}
-
-.ig-empty-action {
-  margin-top: 1rem;
 }
 
 /* a setup guide: its heading says how it stands, with a mark once it is done */
@@ -2491,18 +2414,6 @@ h1 .ig-dot {
   width: 11rem;
 }
 
-.ig-inline-form {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
-  max-width: 40rem;
-}
-
-.ig-inline-form input {
-  flex: 1;
-  min-width: 0;
-}
-
 /* a command stays on its line: a wrapped line reads as two commands */
 .ig-step-control .copy-line pre {
   white-space: pre;
@@ -2520,17 +2431,13 @@ h1 .ig-dot {
 }
 
 
-.ob-list li > .ob-row-control {
-  display: flex;
-}
-
 /* ---------------------------------------------------------------- choices shown at once (no dropdowns) */
 
 .ig-options {
   display: inline-flex;
   flex-shrink: 0;
   border: 1px solid var(--rule);
-  border-radius: 999px;
+  border-radius: var(--r-sm);
   overflow: hidden;
   background: var(--paper);
 }
@@ -2634,24 +2541,16 @@ h1 .ig-dot {
   vertical-align: 0.15em;
 }
 
-/* a newer server version, under the version in the sidebar: one quiet line that opens Settings, Server */
-.server-update {
-  display: block;
-  overflow: hidden;
-  padding-left: 1rem;
-  color: var(--ink-soft);
-  font-size: 0.75rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+/* with a newer version the server's line opens Settings, Server: it reads as the line, not as a link */
+a.server-top,
+a.server-dot-link {
+  color: inherit;
   text-decoration: none;
 }
 
-.server-update:hover {
-  color: var(--ink);
-}
-
-.server-update .update-dot {
-  margin: 0 0.4rem 0 0;
+a.server-top:hover .server-version {
+  color: var(--c-text);
+  text-decoration: underline;
 }
 
 /* a state in a word with its colour (Mark): the word says it, the colour repeats it */
@@ -2720,20 +2619,6 @@ dialog.sheet.wide {
   flex: none;
   min-width: 3.5rem;
 }
-.mods-open {
-  font: inherit;
-  font-weight: 600;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.mods-open:hover,
-.mods-open:focus-visible {
-  text-decoration: underline;
-}
 .mods-readme {
   max-height: 55vh;
   overflow: auto;
@@ -2754,14 +2639,6 @@ dialog.sheet.wide {
 .mods-readme h4,
 .mods-readme h5 {
   margin: 1rem 0 0.4rem;
-}
-
-/* The NAS dialog's last test: a dot, a word, and the reason. */
-.nas-check {
-  display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-  margin: 0;
 }
 
 /* a row of states (StateRow): the same grid as the kit's row. Name, action, then the state in one column at the right
@@ -2986,28 +2863,34 @@ button.ob-nav.nav-state .state-st {
   padding: 0;
 }
 
-/* Find anything: the box in the top bar, and the dialog it opens */
+/* Search: the box in the middle of the bar over the page, and the dialog it opens */
 .find-open {
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  height: 32px;
-  min-width: 220px;
-  padding: 0 10px;
+  width: min(440px, 42vw);
+  height: 36px;
+  padding: 0 12px;
   border: 1px solid var(--c-line);
   border-radius: var(--r-md);
   background: var(--c-bg);
-  color: var(--c-faint);
+  color: var(--c-muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease);
+}
+
+.find-open:hover {
+  border-color: var(--c-line-strong);
 }
 
 .find-open kbd {
   margin-left: auto;
-  padding: 0 5px;
+  padding: 1px 6px;
   border: 1px solid var(--c-line);
   border-radius: 4px;
+  color: var(--c-faint);
   font-family: inherit;
   font-size: 11px;
 }
@@ -3077,12 +2960,17 @@ dialog.find-box li .s,
   padding: var(--s-3) var(--s-4);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 640px) {
   .find-open {
-    min-width: 0;
+    width: min(320px, 46vw);
+  }
+}
+
+@media (max-width: 480px) {
+  .find-open {
+    width: 100%;
   }
 
-  .find-open span,
   .find-open kbd {
     display: none;
   }

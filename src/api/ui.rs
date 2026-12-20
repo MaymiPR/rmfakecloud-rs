@@ -12,7 +12,7 @@ use crate::user::{IntegrationConfig, User};
 use crate::util::{rfc3339nano, sanitize};
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Multipart, Path, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, head, post};
 use axum::{Json, Router};
@@ -51,6 +51,8 @@ pub fn routes() -> Router<S> {
         .route("/ui/api/documents/upload", big(post(create_document)))
         .route("/ui/api/documents/{docid}", get(get_document).delete(delete_document).patch(rename_document))
         .route("/ui/api/documents/{docid}/parent", axum::routing::patch(move_document))
+        .route("/ui/api/documents/{docid}/thumbnail", get(document_thumbnail))
+        .route("/ui/api/documents/{docid}/file", get(document_file))
         .route("/ui/api/trash/empty", post(empty_trash))
         .route("/ui/api/documents/{docid}/metadata", get(|_: Web| async { Json("TODO") }))
         .route("/ui/api/folders", post(create_folder))
@@ -409,6 +411,8 @@ struct InternalDoc {
     name: String,
     parent: String,
     size: i64,
+    /// the row may show a picture of the first page (`HashDoc::may_have_first_page_picture`)
+    thumb: bool,
 }
 
 fn zero_time() -> String {
@@ -446,7 +450,12 @@ fn document_tree(mut docs: Vec<InternalDoc>) -> Value {
             let kids: Vec<Value> = if depth > 64 { vec![] } else { children.get(d.id.as_str()).map(|c| c.iter().map(|k| build(*k, docs, children, depth + 1)).collect()).unwrap_or_default() };
             json!({"id": d.id, "name": d.name, "children": kids, "lastModified": d.last_modified, "isFolder": true})
         } else {
-            json!({"id": d.id, "name": d.name, "type": d.file_type, "lastModified": d.last_modified, "size": d.size})
+            let mut doc = json!({"id": d.id, "name": d.name, "type": d.file_type, "lastModified": d.last_modified, "size": d.size});
+            // only when there is one, so the answer stays the Go server's for every other document
+            if d.thumb {
+                doc["thumb"] = json!(true);
+            }
+            doc
         }
     }
     let list = |ids: &[usize]| -> Vec<Value> { ids.iter().map(|i| build(*i, &docs, &children, 0)).collect() };
@@ -466,6 +475,7 @@ fn tree_from_hash_tree(t: &HashTree) -> Value {
                 last_modified: millis_to_time(&d.meta.last_modified),
                 file_type: d.shown_type(),
                 size: d.display_size(),
+                thumb: d.may_have_first_page_picture(),
             })
             .collect(),
     )
@@ -486,6 +496,7 @@ async fn list_documents(State(app): State<S>, web: Web) -> Response {
                         typ: d.typ,
                         file_type: "TODO".into(),
                         size: 0,
+                        thumb: false,
                     })
                     .collect(),
             )
@@ -529,6 +540,157 @@ async fn get_document(State(app): State<S>, web: Web, Path(docid): Path<String>,
         Ok(Err(e)) => err500(e),
         Err(e) => err500(e),
     }
+}
+
+/// The picture of a document's first page, for its row in the list: the tablet's own stored PNG, else for a
+/// notebook its first page drawn here as an SVG (see `first_page_picture`). Found only in the signed-in user's own
+/// documents. Its validator is the hash of the file it is made from, known before anything is read or drawn, so a
+/// picture the browser has is never drawn again; 404 when there is none, and the row keeps its plain tile.
+async fn document_thumbnail(State(app): State<S>, web: Web, Path(docid): Path<String>, headers: HeaderMap) -> Response {
+    // pages drawn at once, and how long one may take: the Pi is small, and a long list asks for many. A turn is held
+    // by the drawing itself, so a drawing that outlives its answer still counts until it ends.
+    static DRAWING: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)));
+    const DRAW_TIME: Duration = Duration::from_secs(10);
+    if !web.sync15 || !crate::storage::docs15::is_document_id(&docid) {
+        return status(StatusCode::NOT_FOUND);
+    }
+    let (st, uid, id) = (app.st.clone(), web.uid.clone(), docid.clone());
+    let which = match tokio::task::spawn_blocking(move || st.first_page_picture(&uid, &id)).await {
+        Ok(Ok(Some(w))) => w,
+        // none, no such document of this user's, or a file of it missing: the same answer
+        Ok(Ok(None)) | Ok(Err(_)) => return status(StatusCode::NOT_FOUND),
+        Err(e) => return err500(e),
+    };
+    let etag = which.etag();
+    let validators = |resp: &mut Response| {
+        let h = resp.headers_mut();
+        if let Ok(v) = HeaderValue::from_str(&etag) {
+            h.insert(header::ETAG, v);
+        }
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    };
+    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(',').any(|t| t.trim() == etag)) {
+        let mut resp = status(StatusCode::NOT_MODIFIED);
+        validators(&mut resp);
+        return resp;
+    }
+    let drawn = matches!(which, crate::storage::docs15::FirstPage::Drawn(_));
+    let turn = if drawn {
+        match tokio::time::timeout(DRAW_TIME, DRAWING.clone().acquire_owned()).await {
+            Ok(Ok(t)) => Some(t),
+            _ => return status(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        None
+    };
+    let (st, uid) = (app.st.clone(), web.uid.clone());
+    let read = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        st.read_first_page_picture(&uid, &which)
+    });
+    let (data, kind) = match tokio::time::timeout(DRAW_TIME, read).await {
+        Ok(Ok(Ok(Some(p)))) => p,
+        Ok(Ok(Ok(None))) | Ok(Ok(Err(_))) => return status(StatusCode::NOT_FOUND),
+        Ok(Err(e)) => return err500(e),
+        Err(_) => {
+            tracing::warn!("drawing the first page of {docid} took longer than {DRAW_TIME:?}");
+            return status(StatusCode::SERVICE_UNAVAILABLE);
+        }
+    };
+    let mut resp = bytes_response(data, kind);
+    validators(&mut resp);
+    if drawn {
+        // an image only: opened on its own it runs nothing and loads nothing
+        resp.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"));
+    }
+    resp
+}
+
+/// The one byte range of a `Range` header over a file of `len` bytes, as (first, last), inclusive: `bytes=a-b`,
+/// `bytes=a-` or `bytes=-n`. Ok(None) for no header or one this answer ignores (several ranges, another unit): the
+/// whole file is sent. Err for a range past the end, answered 416.
+fn byte_range(value: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, ()> {
+    let Some(spec) = value.and_then(|v| v.trim().strip_prefix("bytes=")) else { return Ok(None) };
+    if spec.contains(',') {
+        return Ok(None);
+    }
+    let Some((a, b)) = spec.split_once('-') else { return Ok(None) };
+    let (a, b) = (a.trim(), b.trim());
+    let num = |s: &str| s.parse::<u64>().map_err(|_| ());
+    let range = match (a.is_empty(), b.is_empty()) {
+        (true, true) => return Ok(None),
+        (true, false) => {
+            let n = num(b)?.min(len);
+            if n == 0 {
+                return Err(());
+            }
+            (len - n, len - 1)
+        }
+        (false, true) => (num(a)?, len.saturating_sub(1)),
+        (false, false) => (num(a)?, num(b)?.min(len.saturating_sub(1))),
+    };
+    if len == 0 || range.0 >= len || range.0 > range.1 {
+        return Err(());
+    }
+    Ok(Some(range))
+}
+
+/// A PDF document's own file, as the tablet uploaded it, for the web ui to draw its first page in the list: pdf.js
+/// asks for the byte ranges it needs, so a large PDF is not fetched whole for a small picture. Found only in the
+/// signed-in user's own documents; 404 for any other document. Sent as a download, never shown on its own, and only
+/// ever read from the file on disk (the server draws nothing).
+async fn document_file(State(app): State<S>, web: Web, Path(docid): Path<String>, headers: HeaderMap) -> Response {
+    if !web.sync15 || !crate::storage::docs15::is_document_id(&docid) {
+        return status(StatusCode::NOT_FOUND);
+    }
+    let (st, uid, id) = (app.st.clone(), web.uid.clone(), docid.clone());
+    let (hash, path, len) = match tokio::task::spawn_blocking(move || st.document_pdf(&uid, &id)).await {
+        Ok(Ok(Some(f))) => f,
+        Ok(Ok(None)) | Ok(Err(_)) => return status(StatusCode::NOT_FOUND),
+        Err(e) => return err500(e),
+    };
+    let etag = format!("\"{hash}\"");
+    let header_of = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
+    let fresh = header_of(header::IF_NONE_MATCH).is_some_and(|v| v.split(',').any(|t| t.trim() == etag));
+    // a range of an older file is not one of this file: the whole file then
+    let same = header_of(header::IF_RANGE).is_none_or(|v| v.trim() == etag);
+    let range = if fresh || !same { Ok(None) } else { byte_range(header_of(header::RANGE), len) };
+    let mut resp = match (fresh, range) {
+        (true, _) => status(StatusCode::NOT_MODIFIED),
+        (false, Err(())) => {
+            let mut r = status(StatusCode::RANGE_NOT_SATISFIABLE);
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{len}")) {
+                r.headers_mut().insert(header::CONTENT_RANGE, v);
+            }
+            r
+        }
+        (false, Ok(None)) => file_response(&path, Some(len), "application/pdf"),
+        (false, Ok(Some((first, last)))) => {
+            use std::io::Seek;
+            let part = std::fs::File::open(&path).and_then(|mut f| f.seek(std::io::SeekFrom::Start(first)).map(|_| f));
+            let Ok(file) = part else { return status(StatusCode::NOT_FOUND) };
+            let count = last - first + 1;
+            let body = axum::body::Body::from_stream(tokio_util::io::ReaderStream::with_capacity(tokio::io::AsyncReadExt::take(tokio::fs::File::from_std(file), count), 1 << 16));
+            let mut r = Response::new(body);
+            *r.status_mut() = StatusCode::PARTIAL_CONTENT;
+            let h = r.headers_mut();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/pdf"));
+            h.insert(header::CONTENT_LENGTH, HeaderValue::from(count));
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes {first}-{last}/{len}")) {
+                h.insert(header::CONTENT_RANGE, v);
+            }
+            r
+        }
+    };
+    let h = resp.headers_mut();
+    if let Ok(v) = HeaderValue::from_str(&etag) {
+        h.insert(header::ETAG, v);
+    }
+    h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment"));
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
+    resp
 }
 
 #[derive(Deserialize)]
@@ -1443,7 +1605,7 @@ mod tests {
     }
 
     fn doc(id: &str, name: &str, typ: &str, parent: &str) -> InternalDoc {
-        InternalDoc { id: id.into(), last_modified: zero_time(), typ: typ.into(), file_type: "pdf".into(), name: name.into(), parent: parent.into(), size: 1 }
+        InternalDoc { thumb: false, id: id.into(), last_modified: zero_time(), typ: typ.into(), file_type: "pdf".into(), name: name.into(), parent: parent.into(), size: 1 }
     }
 
     /// A reMarkable document uploaded again is refused with its id; with `copy=yes` it is imported beside it under a
@@ -1503,6 +1665,180 @@ mod tests {
         let tree: Value = http.get(format!("{base}/ui/api/documents")).bearer_auth(&token).send().await.unwrap().json().await.unwrap();
         let names = |k: &str| tree[k].as_array().map(|a| a.iter().map(|e| e["id"].as_str().unwrap().to_string()).collect::<Vec<_>>()).unwrap_or_default();
         assert_eq!((names("Entries"), names("Trash")), (vec![new_id.clone()], vec![id.to_string()]));
+    }
+
+    /// A row's picture is the tablet's own of the first page, for the owner only: 304 while it is the same picture,
+    /// 404 for another user's document, one without a picture, or a picture that is no PNG or too large.
+    #[tokio::test]
+    async fn a_document_s_first_page_picture_is_its_owner_s_alone() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::for_tests();
+        cfg.data_dir = dir.path().to_path_buf();
+        let app = super::super::App::new(std::sync::Arc::new(cfg)).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = super::super::router(app.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let http = reqwest::Client::new();
+        let login = |who: &'static str, pass: &'static str| http.post(format!("{base}/ui/api/login")).json(&json!({"email": who, "password": pass})).send();
+        let token = login("owner", "a-test-password").await.unwrap().text().await.unwrap();
+        let made = http.post(format!("{base}/ui/api/users")).bearer_auth(&token).json(&json!({"userid": "friend", "email": "friend@example.com", "newPassword": "another-test-password"})).send().await.unwrap();
+        assert!(made.status().is_success(), "{}", made.status());
+        let friend = login("friend", "another-test-password").await.unwrap().text().await.unwrap();
+        let png = |shade: u8| {
+            let mut out = Vec::new();
+            image::DynamicImage::ImageLuma8(image::GrayImage::from_pixel(4, 5, image::Luma([shade]))).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+            out
+        };
+        // pages "b" then "a" in the file, "a" first by its place
+        let upload = |id: &'static str, name: &'static str, first: Vec<u8>, second: Vec<u8>| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file(format!("{id}.metadata"), opts).unwrap();
+            zip.write_all(format!(r#"{{"visibleName": "{name}", "type": "DocumentType", "parent": ""}}"#).as_bytes()).unwrap();
+            zip.start_file(format!("{id}.content"), opts).unwrap();
+            zip.write_all(br#"{"fileType": "notebook", "formatVersion": 2, "cPages": {"pages": [{"id": "b", "idx": {"value": "bb"}}, {"id": "a", "idx": {"value": "ba"}}]}}"#).unwrap();
+            zip.start_file(format!("{id}.thumbnails/a.png"), opts).unwrap();
+            zip.write_all(&first).unwrap();
+            zip.start_file(format!("{id}.thumbnails/b.png"), opts).unwrap();
+            zip.write_all(&second).unwrap();
+            let form = reqwest::multipart::Form::new().text("parent", "root").part("file", reqwest::multipart::Part::bytes(zip.finish().unwrap().into_inner()).file_name(format!("{name}.rmdoc")));
+            http.post(format!("{base}/ui/api/documents/upload")).bearer_auth(&token).multipart(form).send()
+        };
+        let id = "5e5e5e5e-0000-4000-8000-00000000f1a5";
+        assert_eq!(upload(id, "Sketch", png(10), png(200)).await.unwrap().status(), 200);
+        let pic = |id: &str, who: &str| http.get(format!("{base}/ui/api/documents/{id}/thumbnail")).bearer_auth(who.to_string()).send();
+        let got = pic(id, &token).await.unwrap();
+        assert_eq!(got.status(), 200);
+        assert_eq!(got.headers()["content-type"], "image/png");
+        assert_eq!(got.headers()["cache-control"], "private, no-cache");
+        let etag = got.headers()["etag"].to_str().unwrap().to_string();
+        assert_eq!(got.bytes().await.unwrap().to_vec(), png(10), "the first page's picture");
+        let again = http.get(format!("{base}/ui/api/documents/{id}/thumbnail")).bearer_auth(&token).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(again.status(), 304, "the same picture is not sent again");
+        assert_eq!(pic(id, &friend).await.unwrap().status(), 404, "another user's document has no picture for this user");
+        assert_eq!(pic("not an id", &token).await.unwrap().status(), 404);
+        let tree: Value = http.get(format!("{base}/ui/api/documents")).bearer_auth(&token).send().await.unwrap().json().await.unwrap();
+        assert_eq!(tree["Entries"][0]["thumb"], true, "{tree}");
+        // a first page whose picture is no PNG, or larger than the cap, has none
+        let id2 = "5e5e5e5e-0000-4000-8000-00000000f1a6";
+        assert_eq!(upload(id2, "Not a picture", b"<svg/>".to_vec(), png(1)).await.unwrap().status(), 200);
+        assert_eq!(pic(id2, &token).await.unwrap().status(), 404);
+        let id3 = "5e5e5e5e-0000-4000-8000-00000000f1a7";
+        let mut huge = png(1);
+        huge.resize(crate::storage::docs15::THUMBNAIL_MAX as usize + 1, 0);
+        assert_eq!(upload(id3, "Too large", huge, png(1)).await.unwrap().status(), 200);
+        assert_eq!(pic(id3, &token).await.unwrap().status(), 404);
+
+        // a sync 1.5 tablet uploads no pictures: a notebook's first page is drawn here instead, as an SVG of its ink
+        // and its typed text
+        let ink = std::fs::read(format!("{}/tests/fixtures/rm6/writing_tools.rm", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let pages = |id: &'static str, name: &'static str, kind: &'static str, first: Vec<u8>| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file(format!("{id}.metadata"), opts).unwrap();
+            zip.write_all(format!(r#"{{"visibleName": "{name}", "type": "DocumentType", "parent": ""}}"#).as_bytes()).unwrap();
+            zip.start_file(format!("{id}.content"), opts).unwrap();
+            zip.write_all(format!(r#"{{"fileType": "{kind}", "formatVersion": 2, "cPages": {{"pages": [{{"id": "b", "idx": {{"value": "bb"}}}}, {{"id": "a", "idx": {{"value": "ba"}}}}]}}}}"#).as_bytes()).unwrap();
+            zip.start_file(format!("{id}/a.rm"), opts).unwrap();
+            zip.write_all(&first).unwrap();
+            zip.start_file(format!("{id}/b.rm"), opts).unwrap();
+            zip.write_all(b"reMarkable .lines file, version=6          ").unwrap();
+            let form = reqwest::multipart::Form::new().text("parent", "root").part("file", reqwest::multipart::Part::bytes(zip.finish().unwrap().into_inner()).file_name(format!("{name}.rmdoc")));
+            http.post(format!("{base}/ui/api/documents/upload")).bearer_auth(&token).multipart(form).send()
+        };
+        let drawn = "5e5e5e5e-0000-4000-8000-00000000f1b1";
+        assert_eq!(pages(drawn, "Written", "notebook", ink.clone()).await.unwrap().status(), 200);
+        let got = pic(drawn, &token).await.unwrap();
+        assert_eq!(got.status(), 200);
+        assert_eq!(got.headers()["content-type"], "image/svg+xml");
+        assert!(got.headers()["content-security-policy"].to_str().unwrap().contains("sandbox"), "{:?}", got.headers());
+        let etag = got.headers()["etag"].to_str().unwrap().to_string();
+        assert!(etag.starts_with(&format!("\"ink2-{}-", crate::pages::fonts().tag())), "{etag}");
+        let svg = got.text().await.unwrap();
+        assert!(svg.starts_with("<svg") && svg.contains("<path"), "the first page's ink: {}", &svg[..svg.len().min(200)]);
+        let again = http.get(format!("{base}/ui/api/documents/{drawn}/thumbnail")).bearer_auth(&token).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(again.status(), 304, "a page the browser has is not drawn again");
+        assert_eq!(pic(drawn, &friend).await.unwrap().status(), 404);
+        // a page of typed text shows its letters, as outlines in the server's fonts, never as text
+        let typed = "5e5e5e5e-0000-4000-8000-00000000f1b4";
+        let page = rmapi::lines::page_with_markdown("# Font reference\n- Typed", uuid::Uuid::nil()).unwrap();
+        assert_eq!(pages(typed, "Typed", "notebook", page).await.unwrap().status(), 200);
+        let svg = pic(typed, &token).await.unwrap().text().await.unwrap();
+        assert_eq!(svg.matches("<use ").count(), "FontreferenceTyped".len(), "every letter is drawn: {svg}");
+        assert!(!svg.contains("Font reference") && !svg.contains("Typed") && !svg.contains("<text"), "{svg}");
+        // a PDF's page can not be drawn here, and a page over the cap is not read
+        let pdf = "5e5e5e5e-0000-4000-8000-00000000f1b2";
+        assert_eq!(pages(pdf, "A PDF", "pdf", ink.clone()).await.unwrap().status(), 200);
+        assert_eq!(pic(pdf, &token).await.unwrap().status(), 404);
+        let tree: Value = http.get(format!("{base}/ui/api/documents")).bearer_auth(&token).send().await.unwrap().json().await.unwrap();
+        let flag = |name: &str| tree["Entries"].as_array().unwrap().iter().find(|e| e["name"] == name).map(|e| e["thumb"].clone()).unwrap();
+        assert_eq!(flag("Written"), true);
+        assert_eq!(flag("A PDF"), Value::Null, "no picture is asked for");
+        let big = "5e5e5e5e-0000-4000-8000-00000000f1b3";
+        let mut large = ink.clone();
+        large.resize(crate::storage::docs15::PAGE_MAX as usize + 1, 0);
+        assert_eq!(pages(big, "Large page", "notebook", large).await.unwrap().status(), 200);
+        assert_eq!(pic(big, &token).await.unwrap().status(), 404);
+    }
+
+    /// A PDF's own file, for the list to draw its first page: the owner's alone, in the byte ranges asked for, sent
+    /// as a download that runs nothing; 404 for another user and a malformed id.
+    #[tokio::test]
+    async fn a_pdf_s_own_file_is_sent_in_ranges_to_its_owner_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::for_tests();
+        cfg.data_dir = dir.path().to_path_buf();
+        let app = super::super::App::new(std::sync::Arc::new(cfg)).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = super::super::router(app.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let http = reqwest::Client::new();
+        let login = |who: &'static str, pass: &'static str| http.post(format!("{base}/ui/api/login")).json(&json!({"email": who, "password": pass})).send();
+        let token = login("owner", "a-test-password").await.unwrap().text().await.unwrap();
+        let made = http.post(format!("{base}/ui/api/users")).bearer_auth(&token).json(&json!({"userid": "friend", "email": "friend@example.com", "newPassword": "another-test-password"})).send().await.unwrap();
+        assert!(made.status().is_success(), "{}", made.status());
+        let friend = login("friend", "another-test-password").await.unwrap().text().await.unwrap();
+        let pdf = crate::pages::tests::tiny_pdf(2);
+        let form = reqwest::multipart::Form::new().text("parent", "root").part("file", reqwest::multipart::Part::bytes(pdf.clone()).file_name("Paper.pdf"));
+        let up = http.post(format!("{base}/ui/api/documents/upload")).bearer_auth(&token).multipart(form).send().await.unwrap();
+        assert_eq!(up.status(), 200);
+        let id = up.json::<Value>().await.unwrap()[0]["ID"].as_str().unwrap().to_string();
+        let file = |who: &str, range: Option<&str>| {
+            let mut r = http.get(format!("{base}/ui/api/documents/{id}/file")).bearer_auth(who.to_string());
+            if let Some(v) = range {
+                r = r.header("range", v);
+            }
+            r.send()
+        };
+        let whole = http.get(format!("{base}/ui/api/documents/{id}/file")).bearer_auth(&token).header("accept-encoding", "gzip, br").send().await.unwrap();
+        assert_eq!(whole.status(), 200);
+        let h = whole.headers().clone();
+        // its length, with no compression, so pdf.js can ask for byte ranges
+        assert!(h.get("content-encoding").is_none() && h["content-length"] == pdf.len().to_string().as_str(), "{h:?}");
+        assert_eq!((h["content-type"].to_str().unwrap(), h["accept-ranges"].to_str().unwrap(), h["content-disposition"].to_str().unwrap()), ("application/pdf", "bytes", "attachment"));
+        assert!(h["content-security-policy"].to_str().unwrap().contains("sandbox"));
+        assert_eq!(whole.bytes().await.unwrap().to_vec(), pdf, "the file as uploaded");
+        let len = pdf.len();
+        for (asked, from, to) in [("bytes=0-9", 0, 9), ("bytes=5-", 5, len - 1), ("bytes=-7", len - 7, len - 1), ("bytes=10-999999999", 10, len - 1)] {
+            let part = file(&token, Some(asked)).await.unwrap();
+            assert_eq!(part.status(), 206, "{asked}");
+            assert_eq!(part.headers()["content-range"], format!("bytes {from}-{to}/{len}").as_str(), "{asked}");
+            assert_eq!(part.bytes().await.unwrap().to_vec(), pdf[from..=to].to_vec(), "{asked}");
+        }
+        let past = file(&token, Some(&format!("bytes={len}-"))).await.unwrap();
+        assert_eq!(past.status(), 416);
+        assert_eq!(past.headers()["content-range"], format!("bytes */{len}").as_str());
+        assert_eq!(file(&token, Some("bytes=0-1,4-5")).await.unwrap().status(), 200, "several ranges: the whole file");
+        let etag = h["etag"].to_str().unwrap().to_string();
+        let again = http.get(format!("{base}/ui/api/documents/{id}/file")).bearer_auth(&token).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(again.status(), 304);
+        let older = http.get(format!("{base}/ui/api/documents/{id}/file")).bearer_auth(&token).header("range", "bytes=0-9").header("if-range", "\"another\"").send().await.unwrap();
+        assert_eq!(older.status(), 200, "a range of another version is the whole file");
+        assert_eq!(file(&friend, None).await.unwrap().status(), 404, "another user's PDF");
+        assert_eq!(http.get(format!("{base}/ui/api/documents/not%20an%20id/file")).bearer_auth(&token).send().await.unwrap().status(), 404);
     }
 
     /// The web ui's sign-in answer is the claims, never the token; other clients still get the token.

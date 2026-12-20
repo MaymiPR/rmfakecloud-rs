@@ -192,6 +192,38 @@ def shoot_integrations(page):
         page.unroute(f"**/ui/api/{path}")
 
 
+def sample_tablet(now):
+    """What the tablet's page reads for a linked tablet: sample names only."""
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    link = {"device": "RM-EXAMPLE-0001", "reach": "ok", "linked": True, "unpaired": False, "current": True, "version": "3.29.1.0",
+            "product": "reMarkable Paper Pro Move", "tripletap": "", "obsidian": "", "paprika": "", "pairing": None, "pairExpired": False,
+            "updates": 0, "tested": True, "fits": True, "pieces": {}, "configs": {}, "system": {},
+            "keepAwake": {"on": False, "awake": False, "at": 0, "pen": "", "error": "", "heldUntil": 0}}
+    ready = {"reachable": True, "lastSeen": iso(now - 60), "battery": {"percent": 64, "charging": False},
+             "restarts": {"count": 0, "windowMin": 10, "nextOkAt": None}, "busy": None, "goodTime": True, "reason": "Now is a good time for changes."}
+    events = [{"at": iso(now - 600), "kind": "sync", "title": "Synced 3 documents", "cause": "They changed on the tablet.", "mood": "ok"},
+              {"at": iso(now - 7200), "kind": "backup", "title": "Backed up", "cause": "Every night at 3.", "mood": "ok"},
+              {"at": iso(now - 86400), "kind": "mods", "title": "Updated AppLoad", "cause": "You pressed Update.", "mood": "ok"}]
+    return link, ready, events
+
+
+def shoot_tablet(page):
+    """A tablet's Overview tab. The server reaches a tablet over SSH, which is not at hand here, so what the page reads
+    about the tablet is a sample answer; the page itself is the server's."""
+    link, ready, events = sample_tablet(time.time())
+    answer = lambda body: lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    page.route("**/ui/api/tablets", lambda route: answer({"links": [link]})(route) if route.request.method == "GET" else route.continue_())
+    page.route("**/ui/api/tablets/RM-EXAMPLE-0001/readiness", answer(ready))
+    page.route("**/ui/api/tablets/RM-EXAMPLE-0001/events**", answer(events))
+    page.route("**/ui/api/tablets/RM-EXAMPLE-0001/update-plan**", answer({"plan": {"id": "none", "steps": [], "breaks": [], "notes": []}, "run": None}))
+    page.goto(BASE + "/tablet/RM-EXAMPLE-0001")
+    page.wait_for_selector(".tablet-overview")
+    page.wait_for_timeout(1200)
+    save(page, "tablet.png")
+    for path in ("", "/RM-EXAMPLE-0001/readiness", "/RM-EXAMPLE-0001/events**", "/RM-EXAMPLE-0001/update-plan**"):
+        page.unroute("**/ui/api/tablets" + path)
+
+
 def save(page, name):
     path = os.path.join(OUT, name)
     page.screenshot(path=path)
@@ -202,10 +234,10 @@ def save(page, name):
 
 def shoot(page):
     def row(name):
-        return page.locator("tr", has_text=name).first
+        return page.locator(".doc-row", has_text=name).first
 
     page.goto(BASE + "/documents")
-    page.wait_for_selector("tr:has-text('Pen samples')")
+    page.wait_for_selector(".doc-row:has-text('Pen samples')")
     page.wait_for_timeout(400)
     save(page, "hero.png")
 
@@ -213,19 +245,19 @@ def shoot(page):
     page.evaluate("""() => {
         const dt = new DataTransfer();
         dt.items.add(new File(['%PDF-1.4'], 'Article.pdf', {type: 'application/pdf'}));
-        const row = [...document.querySelectorAll('tbody tr')].find(r => r.innerText.includes('Reading'));
+        const row = [...document.querySelectorAll('.doc-row')].find(r => r.innerText.includes('Reading'));
         for (const t of ['dragenter', 'dragover']) row.dispatchEvent(new DragEvent(t, {bubbles: true, cancelable: true, dataTransfer: dt}));
     }""")
     page.wait_for_selector(".drop-hint")
     page.wait_for_timeout(200)
     save(page, "upload-to-folder.png")
     page.reload()
-    page.wait_for_selector("tr:has-text('Pen samples')")
+    page.wait_for_selector(".doc-row:has-text('Pen samples')")
 
     row("Quarterly report").locator("input[type=checkbox]").check()
     row("Reading list").locator("input[type=checkbox]").check()
-    page.locator(".k-selbar").get_by_role("button", name="Download").click()
-    page.wait_for_selector("dialog .choices")
+    page.locator(".docs-bar").get_by_role("button", name="Download").click()
+    page.locator("dialog").get_by_role("button", name="PDF").wait_for()
     page.wait_for_timeout(300)
     save(page, "download.png")
     page.keyboard.press("Escape")
@@ -253,7 +285,7 @@ def shoot(page):
     save(page, "activity.png")
 
     page.goto(BASE + "/archive")
-    page.wait_for_selector("tr:has-text('Recipes')")
+    page.wait_for_selector(".k-row:has-text('Recipes')")
     save(page, "archive.png")
 
     page.goto(BASE + "/settings/users")
@@ -261,17 +293,18 @@ def shoot(page):
     save(page, "users.png")
 
     shoot_integrations(page)
+    shoot_tablet(page)
 
     page.evaluate("() => { localStorage.setItem('theme', 'dark'); }")
     page.goto(BASE + "/documents")
-    page.wait_for_selector("tr:has-text('Pen samples')")
+    page.wait_for_selector(".doc-row:has-text('Pen samples')")
     page.wait_for_timeout(400)
     save(page, "hero-dark.png")
 
     page.set_viewport_size({"width": 390, "height": 760})
     page.evaluate("() => { localStorage.setItem('theme', 'light'); }")
     page.reload()
-    page.wait_for_selector("tr:has-text('Pen samples')")
+    page.wait_for_selector(".doc-row:has-text('Pen samples')")
     page.wait_for_timeout(300)
     save(page, "phone.png")
 

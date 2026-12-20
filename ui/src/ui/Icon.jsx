@@ -77,5 +77,3 @@ export default function Icon({ name, label }) {
       dangerouslySetInnerHTML={{ __html: shapes[name] || shapes.note }} />
   );
 }
-
-export const ICON_NAMES = Object.keys(shapes);

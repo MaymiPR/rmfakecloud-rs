@@ -21,7 +21,8 @@ pub fn routes() -> Router<S> {
 }
 
 /// The tablet link's actions the queue takes, with their words, whether they start the interface again, and whether
-/// they run only once confirmed by name. Pair, the sleep screen, xovi's debug and Unpair are pressed on the page only.
+/// they run only once confirmed by name. Pair, the sleep screen, xovi's debug, Unpair and removing Tailscale (which
+/// cuts the way in over the tailnet, as Unlink does) are pressed on the page only.
 const LINK_ACTIONS: &[(&str, &str, bool, bool)] = &[
     ("restart", "Restart the interface", true, false),
     ("reapply", "Reconnect", true, false),
@@ -41,6 +42,8 @@ const LINK_ACTIONS: &[(&str, &str, bool, bool)] = &[
     ("vellum-reenable", "Re-enable the system partition mods", true, false),
     ("vellum-uninstall", "Uninstall Vellum", true, true),
     ("vellum-uninstall-all", "Uninstall Vellum and its mods", true, true),
+    ("vellum-install", "Install Vellum", false, true),
+    ("install-tailscale", "Install Tailscale", false, false),
 ];
 
 /// Whether `by` may still run an action on `device`: an administrator, and the tablet paired to them and linked.
@@ -430,8 +433,9 @@ mod link_tests {
 
     #[test]
     fn the_press_only_actions_are_not_queue_actions() {
-        // Unlink, Unpair, Pair, Put back and taking documents back, a software install, a slot switch and a reboot
-        for name in ["unlink", "unpair", "pair", "putback", "restore", "os-install", "os-slot", "os-reboot", "reboot"] {
+        // Unlink, Unpair, Pair, Put back and taking documents back, a software install, a slot switch, a reboot and
+        // removing Tailscale
+        for name in ["unlink", "unpair", "pair", "putback", "restore", "os-install", "os-slot", "os-reboot", "reboot", "remove-tailscale"] {
             assert!(!LINK_ACTIONS.iter().any(|(a, ..)| *a == name), "{name} must run only on a press");
         }
     }

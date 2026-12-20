@@ -50,16 +50,20 @@ check(guide.locator(".k-setup-steps > li").count() == 3 and guide.locator(".cn-s
 check(page.get_by_role("button", name="Connect", exact=True).count() == 0 and "once the server has these lines" in page.inner_text(".page"),
       "and it offers no Connect yet, saying when it will")
 sent = []
-page.on("request", lambda r: sent.append(r.url) if r.method != "GET" else None)
+def note_sent(r):
+    if r.method != "GET":
+        sent.append(r.url)
+page.on("request", note_sent)
 guide.locator("input[name=setup-id]").fill("my-client-id")
 lines = guide.locator("pre").inner_text()
 check(lines == "RM_GOOGLE_CLIENT_ID=my-client-id\nRM_GOOGLE_CLIENT_SECRET=CHANGE_ME", "the keys typed fill in the .env lines to copy")
 check(not sent, "and they are not sent to the server")
+page.remove_listener("request", note_sent)
 shot("integration-setup")
 add("Slack")
 check(page.locator("input[name=accesstoken]").count() == 1 and page.locator("input[name=channel]").count() == 1, "Slack asks for a bot token and a channel")
 page.set_viewport_size({"width": 375, "height": 800})
-add("NAS (SMB)")
+add("SMB")
 wide = page.evaluate("() => document.documentElement.scrollWidth")
 check(wide <= 375, "a setup page fits a 375 px phone: %d" % wide)
 shot("connection-setup-phone")
@@ -71,6 +75,7 @@ page.goto(base + "/connections")
 page.wait_for_selector(".k-pagehead h1", timeout=15000)
 squeezed = page.evaluate("() => [...document.querySelectorAll('.k-row .main')].filter((m) => m.getBoundingClientRect().width < 150).length")
 check(squeezed == 0, "on a phone no row squeezes its text: %d" % squeezed)
+check("Each shows in the tablet" not in page.inner_text("main"), "Connections has no sentence under its list")
 page.set_viewport_size({"width": 1280, "height": 800})
 add("Obsidian")
 check(page.locator("input[name=name]").count() == 0 and page.locator(".k-setup-steps > li").count() == 3, "an Obsidian vault is connected with LiveSync's setup link, in three steps")
@@ -81,6 +86,14 @@ try:
     check(True, "a wrong setup URI says what is wrong")
 except Exception:
     check(False, "a wrong setup URI says what is wrong: " + " | ".join(page.locator(".k-result").all_inner_texts()))
+# the Obsidian page's groups open one at a time: open the one named, if it is closed
+def ob_open(fid):
+    head = page.locator("#%s .k-foldg-head" % fid)
+    if head.get_attribute("aria-expanded") != "true":
+        head.click()
+    return page.locator("#" + fid)
+
+
 if os.environ.get("E2E_OBSIDIAN_URI"):
     # with a vault to connect to (tests/livesync): the whole page
     page.locator("textarea[name=setupuri]").fill(os.environ["E2E_OBSIDIAN_URI"])
@@ -94,7 +107,7 @@ if os.environ.get("E2E_OBSIDIAN_URI"):
     shot("obsidian")
     gone = page.evaluate("async () => (await fetch('/ui/api/obsidian/fold')).status")
     check(gone == 404, "there is no fold to offer: the one-time move of the old layout is gone (" + str(gone) + ")")
-    check(page.get_by_role("switch", name="Show the vault under Import files").is_checked(), "a vault just connected shows under Import files")
+    check(page.get_by_role("switch", name="Vault under Import files").is_checked(), "a vault just connected shows under Import files")
     listed = "async () => (await (await fetch('/ui/api/integrations')).json()).filter((i) => i.Provider === 'obsidianfiles').length"
     check(page.evaluate(listed) == 1, "a vault just connected is one storage integration for the reMarkable")
     page.get_by_role("switch", name="Pause everything").check()
@@ -111,22 +124,14 @@ if os.environ.get("E2E_OBSIDIAN_URI"):
     conn("Obsidian").click()
     page.wait_for_url("**/connections/obsidian", timeout=15000)
     check(True, "the Obsidian row in Connections opens its settings")
-    page.get_by_role("switch", name="Show the vault under Import files").click()
+    page.get_by_role("switch", name="Vault under Import files").click()
     page.wait_for_function("async () => !(await (await fetch('/ui/api/obsidian')).json()).importFiles", timeout=15000)
     check(True, "the vault leaves Import files with its switch")
-    menu = page.locator("details.k-fold", has_text="Menu entries on the tablet")
-    menu.locator("summary").click()
-    commands = menu.locator("pre[aria-label=Commands]").inner_text()
-    check("config.qml" in commands and "archive-server.svg" not in commands, "the menu entries are put on by hand with config.qml and the entry, and no icons")
-    with page.expect_download():
-        menu.get_by_role("button", name="Download the files").click()
-    menu.get_by_role("button", name="New config.qml").wait_for(timeout=15000)
-    menu.get_by_role("button", name="New config.qml").click()
-    check("stops working" in page.inner_text("dialog"), "making another config.qml asks first and says the old one stops working")
-    page.locator("dialog").get_by_role("button", name="Cancel").click()
+    check(page.locator("#ob-menu").count() == 0 and page.get_by_role("button", name="New config.qml").count() == 0,
+          "the page has no Menu entries group and no config.qml to download: the patches row is the one way")
     page.goto(base + "/connections/obsidian/vault")
-    page.wait_for_selector("text=Disconnect the vault", timeout=30000)
-    check(True, "the old address of Advanced opens the page")
+    page.wait_for_selector("#ob-advanced .k-foldg-head[aria-expanded=true]", timeout=30000)
+    check(True, "the old address of Advanced opens the page with Advanced open")
     page.get_by_role("button", name="Disconnect").click()
     page.locator("dialog").get_by_role("button", name="Disconnect").click()
     page.wait_for_url("**/connections", timeout=15000)
@@ -162,7 +167,7 @@ page.wait_for_url("**/connections", timeout=15000)
 page.wait_for_selector("text=No connections yet", timeout=15000)
 check(True, "a connection is removed")
 # a NAS share: Test and save says plainly why it cannot connect and saves nothing; the password never comes back
-add("NAS (SMB)")
+add("SMB")
 check("It saves only when the test works." in page.inner_text("main") and page.get_by_role("button", name="Save", exact=True).count() == 0,
       "a NAS is tested before it is saved, with one button")
 page.locator("input[name=address]").fill("127.0.0.1:1")
@@ -200,10 +205,14 @@ check(page.locator("input[name=password]").input_value() == "" and "Saved" in (p
 page.wait_for_selector(".k-notice.bad", timeout=30000)
 check("refuses the connection" in page.inner_text(".k-notice.bad"), "its page says at the top why it can not connect")
 checks = []
-page.on("request", lambda q: checks.append(q.url) if q.url.endswith("/smb/check") else None)
+def note_nas_check(q):
+    if q.url.endswith("/smb/check"):
+        checks.append(q.url)
+page.on("request", note_nas_check)
 page.locator(".k-notice.bad").get_by_role("button", name="Test again").click()
 page.wait_for_timeout(1500)
 check(len(checks) == 1 and page.locator(".k-notice.bad").count() == 1, "Test again checks the NAS once more and still says why: %s" % checks)
+page.remove_listener("request", note_nas_check)
 shot("connection-nas")
 # saved for another share with the password left empty: refused, so the saved one never goes to another place
 import json as _json
@@ -236,8 +245,18 @@ vault["status"]["log"] = ["09:00:01 Sent: Garden plan.md", "09:00:02 Brought in:
 vault["status"]["waiting"] = {"id": "w1", "count": 12, "items": ["Notes/Note 01.md", "Notes/Note 02.md"]}
 page.goto(base + "/connections/obsidian")
 page.wait_for_selector(".ob-now", timeout=15000)
-check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Needs you", "What syncs", "When things disagree", "Kept for you", "Advanced"], "the Obsidian page is one page in sections")
+check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Needs you", "Folders", "Settings"], "the Obsidian page: the sync on top, then what needs you, the folders and the settings")
+check(page.locator(".ob-folders").get_by_role("button", name="Choose folders").nth(1).is_visible() and page.get_by_role("switch", name="Vault under Import files").is_visible(),
+      "the folders that sync are chosen on the page itself, not in a closed group")
+heads = [t.split("\n") for t in page.locator(".k-foldg-head").all_inner_texts()]
+check([h[0] for h in heads] == ["reMarkable", "Obsidian Vault", "File management", "Advanced"]
+      and page.locator(".k-foldg-head[aria-expanded=true]").count() == 0 and heads[0][1:] == ["Medium"] and heads[2][1:] == ["Ask · Trash"],
+      "the rest is one list of groups, closed, each with one state word: %s" % heads)
+ob_open("ob-notes")
+ob_open("ob-rules")
+check(page.locator(".k-foldg-head[aria-expanded=true]").count() == 1 and page.get_by_role("switch", name="Bring handwriting back").is_hidden(), "one group is open at a time")
 shot("obsidian-page")
+check(icons_off() == [], "the Obsidian page's row icons, its brand tile with them, are on one column at one size: %s" % icons_off())
 page.get_by_role("button", name="Look").click()
 check([t.strip() for t in page.locator("dialog .k-row .t").all_inner_texts()] == ["Notes/Note 01.md", "Notes/Note 02.md", "and 10 more"], "the waiting removals are listed in a dialog")
 page.locator("dialog").get_by_role("button", name="Close").click()
@@ -246,21 +265,27 @@ check("12 removals" in page.inner_text("dialog") and page.evaluate("() => docume
 page.locator("dialog").get_by_role("button", name="Allow these removals").click()
 page.wait_for_timeout(500)
 check(actions and actions[-1] == {"type": "allow", "target": "w1"}, "allowing sends the removals' id: %s" % actions[-1:])
-page.locator(".k-row", has_text="Recent activity").get_by_role("button", name="Show").click()
+ob_open("ob-advanced").locator(".k-row", has_text="Recent activity").get_by_role("button", name="Show").click()
 check([t.strip() for t in page.locator("dialog .k-row .t").all_inner_texts()] == ["09:00:02 Brought in: Meeting, 1 page", "09:00:01 Sent: Garden plan.md"], "Recent activity opens the log, newest first")
 page.locator("dialog").get_by_role("button", name="Close").click()
 vault["status"]["log"] = []
 del vault["status"]["waiting"]
-page.get_by_role("switch", name="Show the vault under Import files").click()
+page.get_by_role("switch", name="Vault under Import files").click()
 page.wait_for_timeout(300)
 check(actions and actions[-1] == {"on": True}, "the vault under Import files is a switch on the Obsidian page")
 check(page.get_by_role("heading", name="Sent notes").count() == 0 and page.get_by_role("searchbox", name="Find a note").count() == 0, "the web ui lists no sent notes: sending happens on the reMarkable and in Obsidian")
-page.locator("button[name='When a note changes in both places']").click()
+ob_open("ob-rules").locator("button[name='Changed in both places']").click()
 check(page.locator("[role=listbox] [role=option]").count() == 4, "a note changed in both places: four ways, in the one select")
 page.keyboard.press("Escape")
-page.locator(".k-row", has_text="How things are removed").get_by_role("button", name="Delete for good").click()
+page.locator(".k-row", has_text="Removals").get_by_role("button", name="Delete for good").click()
 check("no way back" in page.inner_text("dialog"), "deleting for good asks first and says there is no way back")
 page.locator("dialog").get_by_role("button", name="Cancel").click()
+rules = ob_open("ob-rules")
+check(not rules.get_by_role("switch", name="Keep handwriting").is_checked() and rules.locator(".k-row", has_text="Trash").count() >= 1 and rules.locator(".k-row", has_text="No longer synced").count() == 1,
+      "File management holds what was under Kept, and handwriting is not kept unless switched on")
+rules.get_by_role("switch", name="Keep handwriting").click()
+page.wait_for_timeout(300)
+check(actions and actions[-1] == {"type": "keepHandwriting", "target": "on"}, "Keep handwriting asks the server: %s" % actions[-1:])
 shot("obsidian-settings")
 page.set_viewport_size({"width": 375, "height": 800})
 wide = page.evaluate("() => document.documentElement.scrollWidth")
@@ -268,12 +293,15 @@ squeezed = page.evaluate("() => [...document.querySelectorAll('.k-row .main')].f
 check(wide <= 375 and squeezed == 0, "the Obsidian page fits a 375 px phone: %d, %d squeezed" % (wide, squeezed))
 shot("obsidian-phone")
 page.set_viewport_size({"width": 1280, "height": 800})
-# the menu entries on a linked tablet: their state, Repair when the key is refused, else Open Tools
+# the rmObsidian patches on a linked tablet, above Pause everything: their state, version and one button, Install,
+# Update or Repair, as on the tablet's Tools
 vault["switch"] = {"token": False, "lastAsked": None}
 page.reload()
-menu = page.locator("details.k-fold", has_text="Menu entries on the tablet")
-menu.locator("summary").click()
-check("Link a tablet in Devices" in menu.inner_text() and menu.get_by_role("button", name="Download the files").count() == 1, "with no linked tablet, the menu entries say to link one, and are put on by hand")
+patches = page.locator(".ob-now .k-row", has_text="rmObsidian patches")
+check("No linked tablet" in patches.inner_text() and patches.get_by_role("link", name="Devices").count() == 1 and page.get_by_role("button", name="Download the files").count() == 0,
+      "with no linked tablet, the patches row says so and links Devices, and nothing is put on by hand")
+check(page.locator(".ob-now .k-row").nth(1).inner_text().startswith("rmObsidian patches") and "Pause everything" in page.locator(".ob-now .k-row").nth(2).inner_text(),
+      "the rmObsidian patches row is right above Pause everything")
 linked = {"device": "RM03B0000000000", "linked": True, "unpaired": False, "current": True, "version": "3.29.1.0", "product": "reMarkable Paper Pro Move", "tripletap": "", "obsidian": "", "paprika": "", "pairing": None, "pairExpired": False,
           "pieces": {"obsidian": {"state": "current", "installed": "7e2981fb", "pinned": "7e2981fb"}}}
 page.route("**/ui/api/tablets", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"links": [linked]})))
@@ -283,13 +311,12 @@ tab_ready = {"reachable": True, "lastSeen": None, "battery": None, "restarts": {
 tab_now = dict(tab_ready)
 page.route("**/ui/api/tablets/RM03B0000000000/readiness", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(tab_now)))
 page.reload()
-menu.locator("summary").click()
-menu.locator(".k-row", has_text="The menu entries on the tablet").wait_for(timeout=15000)
-entries = menu.locator(".k-row", has_text="The menu entries on the tablet")
-check("Installed" in entries.inner_text() and "Version 7e2981fb." in entries.inner_text() and entries.get_by_role("link", name="Open Tools").count() == 1, "installed: the state, its version and Open Tools")
+entries = page.locator(".ob-now .k-row", has_text="rmObsidian patches")
+entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
+check("Installed" in entries.inner_text() and "Version 7e2981fb" in entries.inner_text() and entries.get_by_role("button").count() == 1 and entries.get_by_role("link").count() == 0,
+      "installed: the state, its version and the one button Repair")
 linked["configs"] = {"rmobsidian": {"state": "refused"}}
 page.reload()
-menu.locator("summary").click()
 entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
 repaired = []
 page.route("**/actions/repair-config*", lambda r: (repaired.append(r.request.url), r.fulfill(status=200, content_type="application/json", body="{}")))
@@ -304,7 +331,6 @@ queued = []
 tab_now.update({"reachable": False, "goodTime": False, "reason": "Not now: the tablet is asleep or off the network. Wake it, then try again."})
 page.route("**/ui/api/tablets/RM03B0000000000/queue**", lambda r: (queued.append(r.request.post_data), r.fulfill(status=200, content_type="application/json", body='{"id": 3, "runAt": null}')))
 page.reload()
-menu.locator("summary").click()
 entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
 page.wait_for_timeout(500)
 entries.get_by_role("button", name="Repair").click()
@@ -321,7 +347,6 @@ linked["pieces"] = {"obsidian": {"state": "none", "installed": "", "pinned": "7e
 installs = []
 page.route("**/actions/install-obsidian*", lambda r: (installs.append((r.request.method, r.request.url)), r.fulfill(status=200, content_type="application/json", body="{}")))
 page.reload()
-menu.locator("summary").click()
 entries.get_by_role("button", name="Install").wait_for(timeout=15000)
 entries.get_by_role("button", name="Install").click()
 check("restarts its interface" in page.inner_text("dialog[open]"), "Install asks first and says the tablet's interface restarts")
@@ -330,16 +355,34 @@ page.wait_for_timeout(500)
 check(len(installs) == 1 and installs[0][0] == "POST" and "/RM03B0000000000/actions/install-obsidian" in installs[0][1],
       "Install puts the menu entries on that tablet: %s" % installs)
 page.unroute("**/actions/install-obsidian*")
+# installed and working, Repair puts it on again, the files replaced
+installs = []
+linked["pieces"] = {"obsidian": {"state": "current", "installed": "7e2981fb", "pinned": "7e2981fb"}}
+page.route("**/actions/install-obsidian*", lambda r: (installs.append(r.request.url), r.fulfill(status=200, content_type="application/json", body="{}")))
+page.reload()
+entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
+entries.get_by_role("button", name="Repair").click()
+check("restarts its interface" in page.inner_text("dialog[open]") and "again" in page.inner_text("dialog[open]"), "Repair of a working install asks first and says it puts it on again")
+page.locator("dialog[open]").get_by_role("button", name="Repair").click()
+page.wait_for_timeout(500)
+check(len(installs) == 1 and "install-obsidian?replace=true" in installs[0], "Repair of a working install runs install-obsidian with its files replaced: %s" % installs)
+page.unroute("**/actions/install-obsidian*")
+# an update waiting: Update
+linked["pieces"] = {"obsidian": {"state": "update", "installed": "7e2981fb", "pinned": "0123abcd"}}
+page.reload()
+entries.get_by_role("button", name="Update").wait_for(timeout=15000)
+check(entries.get_by_role("button").count() == 1, "an update waiting: the one button is Update")
+linked["pieces"] = {"obsidian": {"state": "none", "installed": "", "pinned": "7e2981fb"}}
 # on software the install was not tested on, it is left to the tablet's Tools
 linked["tested"] = False
 page.reload()
-menu.locator("summary").click()
 entries.get_by_role("link", name="Open Tools").wait_for(timeout=15000)
 check(entries.get_by_role("button", name="Install").count() == 0, "on untested software Install is left to the tablet's Tools")
 linked.pop("tested")
 linked["pieces"] = {"obsidian": {"state": "update", "installed": "7e2981fb", "pinned": "0123abcd"}}
 page.goto(base + "/connections")
 conn("Obsidian").locator(".k-tag", has_text="Update").wait_for(timeout=15000)
+check(icons_off() == [], "the Connections list's icons, brand tiles and plain ones, are on one column at one size: %s" % icons_off())
 check(True, "the Obsidian row in Connections says an update waits")
 page.unroute("**/ui/api/tablets")
 page.unroute("**/ui/api/tablets/RM03B0000000000/readiness")
@@ -367,9 +410,11 @@ page.wait_for_selector(".pk-status .k-dot.ok", timeout=30000)
 read = page.locator(".pk-status .k-row").first.inner_text()
 check("2 in the pantry" in read and "1 to buy on Groceries" in read, "the Paprika page says what it read in one line: " + read.replace("\n", ", "))
 shot("paprika")
-check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["The app on the tablet", "How often", "Account"], "under the status, three sections: the app, how often, the account")
+check(icons_off() == [], "the Paprika page's row icons, its brand tile with them, are on one column at one size: %s" % icons_off())
+check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["How often", "Account"], "under the status, two sections: how often and the account")
+app_row = page.locator(".pk-status .k-row", has_text="rmPaprika app")
+check("No linked tablet" in app_row.inner_text() and app_row.get_by_role("link", name="Devices").count() == 1, "with no linked tablet, the rmPaprika app row says so and links Devices")
 check(page.get_by_role("switch").count() == 0 and page.locator("input[name=paprikafolder]").count() == 0 and not re.search(r"\bpen\b|handwrit", page.locator(".page").inner_text()), "the page offers neither a document in the library nor anything about handwriting")
-check("Link a tablet in Devices" in page.inner_text(".page"), "with no linked tablet, the page says to link one in Devices")
 fold = page.locator("details.k-fold", has_text="Without a linked tablet")
 check(fold.get_attribute("open") is not None, "with no linked tablet and no key yet, the way by hand is open")
 check([h.strip() for h in fold.locator(".k-setup-steps > li > h3").all_inner_texts()] == ["Download the app", "Download config.qml", "Copy both to the tablet", "Open it"], "the app is put on by hand in four steps")
@@ -385,8 +430,8 @@ commands = page.inner_text("pre[aria-label=Commands]")
 check(commands.startswith("tar -xf "), "the Paprika commands start with the command itself")
 check("Paprika in the sidebar" in fold.inner_text(), "both ways to open the app are named: AppLoad and the sidebar entry")
 check("scp config.qml root@10.11.99.1:/home/root/.config/rmpaprika/config.qml" in commands and "scp -r rmpaprika root@10.11.99.1:/home/root/xovi/exthome/appload/" in commands, "the page gives the commands that put the app and its config.qml on the reMarkable")
-page.get_by_role("button", name="New key").wait_for(timeout=15000)
-check(True, "once a key is made, a new key is offered in its own row")
+check(page.get_by_role("button", name="New key").count() == 0 and "Make a new key" not in page.inner_text("body"),
+      "once a key is made, the page offers no row to make a new one: disconnecting and connecting again does")
 state = page.request.get(base + "/paprika/api/state", headers={"Authorization": "Bearer " + token})
 check(state.ok and [s["key"] for s in state.json()["sections"]] == ["pantry", "L1"], "the app's token opens the app's api")
 check(page.request.get(base + "/paprika/api/state", headers={"Authorization": "Bearer " + "x" * 40}).status == 401, "another token does not")
@@ -399,9 +444,9 @@ page.wait_for_selector("text=Saved", timeout=15000)
 page.reload()
 page.wait_for_selector("button[name='While the app is closed']", timeout=30000)
 check("Never" in page.inner_text("button[name='While the app is closed']"), "the pace is kept")
-# a new key asks first, and says what the app on the tablet does meanwhile
-page.get_by_role("button", name="New key").click()
-check("stops showing the lists" in page.inner_text("dialog"), "making a new key asks first and says the app stops until it gets the new file")
+# disconnecting asks first, and says the app on the tablet stops until it gets a new key
+page.get_by_role("button", name="Disconnect", exact=True).click()
+check("Install or Repair gives it a new key" in page.inner_text("dialog"), "disconnecting asks first and says the app stops until Install or Repair gives it a new key")
 page.locator("dialog").get_by_role("button", name="Cancel").click()
 page.set_viewport_size({"width": 375, "height": 800})
 wide = page.evaluate("() => document.documentElement.scrollWidth")
@@ -426,20 +471,43 @@ page.wait_for_url("**/connections", timeout=15000)
 page.wait_for_selector("text=No connections yet", timeout=15000)
 check(page.request.get(base + "/paprika/api/state", headers={"Authorization": "Bearer " + token}).status == 401, "disconnecting ends the app's token")
 
-# mods: added from Connections, they live on the tablet's Mods tab (its steps are in tablet.py); with no linked tablet
-# the tab asks for a link first, and turning them off asks first
+# mods: added from Connections in two steps, mods turned on here, then Vellum on a linked tablet; with no linked tablet
+# the second step asks for a link first. They live on the tablet's Mods tab (its steps are in tablet.py)
 add("Mods")
-page.get_by_role("button", name="Add mods").click()
-page.wait_for_url("**/mods", timeout=15000)
+page.get_by_role("button", name="Turn on mods").click()
+page.wait_for_selector("text=Mods are on", timeout=15000)
+check(page.get_by_text("Link a tablet first, on its Overview.").count() == 1 and page.get_by_role("button", name="Install Vellum").count() == 0,
+      "mods are turned on from Connections, and with no linked tablet Install Vellum waits for a link")
+# a tablet with Vellum opens its Mods; one without Vellum is offered Install Vellum, also where xovi runs on its own
+three = {"links": [{"device": d, "linked": True, "system": sysd} for d, sysd in
+                   [("t-vel", {"vellum": "yes", "xovi": "yes"}), ("t-xovi", {"vellum": "no", "xovi": "yes"}), ("t-none", {"vellum": "no", "xovi": "no"})]]}
+page.route(re.compile(r"/ui/api/tablets$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(three)))
+page.route(re.compile(r"/ui/api/devices$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
+    [{"id": "t-vel", "named": True, "description": "Vellum tablet"}, {"id": "t-xovi", "named": True, "description": "Xovi tablet"}, {"id": "t-none", "named": True, "description": "Bare tablet"}])))
+page.reload()
+page.wait_for_selector("text=Its mods run without Vellum", timeout=15000)
+srow = lambda n: page.locator(".k-row", has_text=n)
+check(srow("Vellum tablet").get_by_role("link", name="Open Mods").count() == 1 and srow("Vellum tablet").get_by_role("button", name="Install Vellum").count() == 0
+      and srow("Xovi tablet").get_by_role("button", name="Install Vellum").count() == 1 and srow("Bare tablet").get_by_role("button", name="Install Vellum").count() == 1
+      and "No Vellum yet" in srow("Bare tablet").inner_text(),
+      "Install Vellum is offered wherever Vellum is not, also beside mods that run without it")
+srow("Xovi tablet").get_by_role("button", name="Install Vellum").click()
+asked = page.locator("dialog[open]").inner_text()
+check("No restart. The tablet's app keeps running." in asked and "installs no mods" in asked, "Install Vellum asks first and restarts nothing: %s" % asked)
+page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
+page.unroute(re.compile(r"/ui/api/tablets$"))
+page.unroute(re.compile(r"/ui/api/devices$"))
+page.goto(base + "/mods")
 page.wait_for_url("**/tablet/*/mods", timeout=15000)
 page.wait_for_selector("text=Not linked yet", timeout=15000)
-check(True, "mods are added from Connections and the tablet's Mods tab asks for a link first")
-# Turn off, under the tab's Settings: asked first, the tablets keep theirs
+check(True, "the tablet's Mods tab asks for a link first")
+# Remove the connection, under the tab's Settings: asked first, and by default the tablets keep Vellum and the mods
 page.locator(".k-empty").get_by_role("link", name="Settings").click()
 page.wait_for_url("**/mods/settings", timeout=15000)
-page.get_by_role("button", name="Turn off", exact=True).click()
-check("Nothing changes on the tablets" in page.locator("dialog").inner_text(), "turning mods off says the tablets keep theirs")
-page.locator("dialog").get_by_role("button", name="Turn off", exact=True).click()
+page.get_by_role("button", name="Remove", exact=True).click()
+check("Nothing changes on the tablet" in page.locator("dialog").inner_text() and page.locator("dialog").get_by_label("Keep Vellum and the mods on the tablet").is_checked(),
+      "removing the Mods connection keeps Vellum and the mods on the tablet unless asked otherwise")
+page.locator("dialog").get_by_role("button", name="Remove the connection", exact=True).click()
 page.wait_for_selector("text=Mods are off on this server", timeout=15000)
 page.goto(base + "/connections")
 page.wait_for_selector("text=No connections yet", timeout=15000)

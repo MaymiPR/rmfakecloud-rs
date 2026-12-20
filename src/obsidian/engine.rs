@@ -104,6 +104,8 @@ pub struct Engine {
     pub settings_known: bool,
     /// the wait for the settings file was said
     settings_wait_said: bool,
+    /// when the reMarkable's menu last asked this server, and for what: for the status file, which the plugin shows
+    pub menu: Option<(i64, String)>,
     pub state: State,
     /// the sent notes: one record each in the server's note records
     pub notes: Notes,
@@ -227,6 +229,7 @@ impl Engine {
             settings_from_file: false,
             settings_known: false,
             settings_wait_said: false,
+            menu: None,
             state,
             notes,
             state_path,
@@ -726,6 +729,11 @@ impl Engine {
             "notSynced": not_synced,
             "done": self.state.done,
             "trashDays": TRASH_DAYS,
+            // shown by the plugin, never read back: whether the reMarkable lists the vault under Import files, and
+            // the last use of the reMarkable's menu entries since the server started
+            "importFiles": self.import_files(),
+            "keepHandwriting": self.state.keep_handwriting,
+            "menu": self.menu.as_ref().map(|(at, what)| json!({"at": at, "what": what})),
         })
     }
 
@@ -796,7 +804,7 @@ impl Engine {
         let top = path.split('/').next().unwrap_or("");
         let folder = parent_of(path);
         let below = if top == SEND_ROOT && folder.starts_with(top) { folder[top.len()..].trim_matches('/').to_string() } else { folder.to_string() };
-        if keep_ink && self.acc.annotated(&node.id)? {
+        if keep_ink && self.state.keep_handwriting && self.acc.annotated(&node.id)? {
             let moved = self.remarkable_move(path, &join(ARCHIVE, &below))?;
             return Ok(format!("it has your handwriting, so it is kept in {}", parent_of(&moved)));
         }
@@ -864,9 +872,9 @@ impl Engine {
                 self.remove_vault_path(&rel).await
             }
             Removal::Copy { rel, path } => {
-                // a note deleted in the vault: its document leaves the reMarkable as any removed document does. A
-                // notebook, or a document written on, goes to Archive; another goes to the trash, or is deleted
-                // when that was chosen. What this server keeps of the note goes to Archive with the next sweep
+                // a note deleted in the vault: its document leaves the reMarkable as any removed document does: to
+                // the trash, or deleted when that was chosen. With handwriting kept, a notebook or a document
+                // written on goes to Archive instead. What this server keeps of the note follows with the next sweep
                 let known = self.notes.remove(&rel);
                 self.notes.text.remove(&rel);
                 let mut ids: Vec<String> = self.listing.docs.get(&path).map(|n| n.id.clone()).into_iter().collect();
@@ -879,7 +887,7 @@ impl Engine {
                 let mut said = Vec::new();
                 for id in &ids {
                     let Some(at) = self.listing.docs.iter().find(|(_, n)| &n.id == id).map(|(p, _)| p.clone()) else { continue };
-                    let what = if notebook && known.as_ref().is_some_and(|k| k.id.as_ref() == Some(id)) {
+                    let what = if self.state.keep_handwriting && notebook && known.as_ref().is_some_and(|k| k.id.as_ref() == Some(id)) {
                         let top = at.split('/').next().unwrap_or("");
                         let folder = parent_of(&at);
                         let below = if top == SEND_ROOT && folder.starts_with(top) { folder[top.len()..].trim_matches('/').to_string() } else { folder.to_string() };
@@ -911,8 +919,8 @@ impl Engine {
             Removal::Unsend(rel) => {
                 let Some(known) = self.notes.get(&rel).cloned() else { return Ok("no longer sent".into()) };
                 let path = known.path.clone();
-                let said = if known.notebook() && self.listing.docs.contains_key(&path) {
-                    // a notebook may hold edits that have not reached the note: never removed
+                let said = if self.state.keep_handwriting && known.notebook() && self.listing.docs.contains_key(&path) {
+                    // a notebook may hold edits that have not reached the note: kept when handwriting is kept
                     let folder = path[SEND_ROOT.len().min(path.len())..].rsplit_once('/').map(|x| x.0).unwrap_or("").trim_matches('/').to_string();
                     let moved = self.remarkable_move(&path, &join(ARCHIVE, &folder))?;
                     format!("no longer sent; its notebook is now in {}", parent_of(&moved))
@@ -1278,8 +1286,40 @@ impl Engine {
         }
     }
 
+    /// Whether the reMarkable lists the vault under Import files.
+    fn import_files(&self) -> bool {
+        self.acc.st.get_user(&self.uid).map(|u| crate::integrations::vault_files(&u)).unwrap_or(false)
+    }
+
     pub async fn request(&mut self, typ: &str, target: Option<&str>, kind: Option<&str>, to: Option<&str>, from: &str) {
         match (typ, target) {
+            // a request, not a setting, as Import files below: only "on" and "off" are taken
+            ("keepHandwriting", Some(t @ ("on" | "off"))) => {
+                let on = t == "on";
+                if self.state.keep_handwriting == on {
+                    self.say(format!("Keep handwriting: already {t}; the request from {from} changes nothing"));
+                } else {
+                    self.state.keep_handwriting = on;
+                    self.save_state();
+                    self.audit(format!("keep handwriting is {t}"));
+                    self.say(format!("Keep handwriting: {t}, asked for from {from}"));
+                }
+            }
+            // the pass that reads the request is the sync it asks for
+            ("sync", _) => self.say(format!("Sync: asked for from {from}")),
+            // a request, not a setting: a settings file written without it (by an older plugin, on another device)
+            // changes nothing, and only "on" and "off" are taken
+            ("importFiles", Some(t @ ("on" | "off"))) => {
+                let on = t == "on";
+                match self.acc.st.modify_user_or(&self.uid, |u| if crate::integrations::set_vault_files(u, on) { Ok(()) } else { Err(()) }) {
+                    Ok(Ok(())) => {
+                        self.audit(format!("the vault is {} Import files", if on { "listed under" } else { "taken off" }));
+                        self.say(format!("Import files: the vault is {}, asked for from {from}", if on { "listed" } else { "no longer listed" }));
+                    }
+                    Ok(Err(())) => self.say(format!("Import files: already {t}; the request from {from} changes nothing")),
+                    Err(e) => self.say(format!("Import files: could not be changed: {e}")),
+                }
+            }
             ("allow", Some(t)) => {
                 self.state.approved.push(t.to_string());
                 self.say(format!("Removal: allowed from {from}"));
@@ -1537,13 +1577,27 @@ impl Engine {
         Ok(())
     }
 
-    /// What was kept for a note whose record is gone (the note was deleted, or is no longer sent) goes to this
-    /// server's archive, so nothing written on is deleted with a record.
+    /// What was kept for a note whose record is gone (the note was deleted, or is no longer sent) follows the note:
+    /// to the reMarkable's trash, or deleted when that was chosen for removals. With handwriting kept it goes to
+    /// this server's archive instead.
     pub fn sweep_kept(&mut self) {
+        let keep = self.state.keep_handwriting;
+        let permanent = self.settings.permanent();
         for (dir, files) in self.notes.orphans() {
             for f in files {
-                let res = std::fs::read(&f).map_err(anyhow::Error::from).and_then(|data| self.acc.archive_kept(&mut self.listing, &data));
+                if !keep && permanent {
+                    match std::fs::remove_file(&f) {
+                        Ok(()) => self.say("Removal: a document kept with a note that is no longer sent: deleted".to_string()),
+                        Err(e) => self.audit(format!("a document kept with a note that is gone could not be deleted ({e}); it stays in the note records")),
+                    }
+                    continue;
+                }
+                let res = std::fs::read(&f).map_err(anyhow::Error::from).and_then(|data| if keep { self.acc.archive_kept(&mut self.listing, &data) } else { self.acc.trash_kept(&data) });
                 match res {
+                    Ok(name) if !keep => {
+                        let _ = std::fs::remove_file(&f);
+                        self.say(format!("Removal: \"{name}\": it was kept with a note that is no longer sent, and is in the reMarkable's trash now"));
+                    }
                     Ok(name) => {
                         let _ = std::fs::remove_file(&f);
                         self.say(format!("Archive: \"{name}\": it was kept with a note that is no longer sent, and is in Archive now"));

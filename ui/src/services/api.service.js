@@ -139,9 +139,13 @@ class ApiServices {
     });
   }
 
-  emptyTrash() {
-    return fetch(`${constants.ROOT_URL}/trash/empty`, { method: "POST", headers: this.header() })
-      .then(async (r) => { await handleError(r); return r.json(); });
+  // the tablet's picture of a document's first page; a new address when the document changed
+  pictureOf(doc) {
+    return `${constants.ROOT_URL}/documents/${encodeURIComponent(doc.id)}/thumbnail?v=${encodeURIComponent(doc.lastModified || "")}`;
+  }
+  // a PDF document's own file, in the byte ranges pdf.js asks for, to draw its first page
+  pdfFileOf(doc) {
+    return `${constants.ROOT_URL}/documents/${encodeURIComponent(doc.id)}/file`;
   }
   deleteDocument(id) {
     return fetch(`${constants.ROOT_URL}/documents/${id}`, {
@@ -296,7 +300,7 @@ class ApiServices {
   keepHeldLibrary() { return this.send("POST", "root/held/keep"); }
   archiveDocument(id) { return this.send("POST", `documents/${id}/archive`); }
   restoreDocument(id) { return this.send("POST", `archive/${id}/restore`); }
-  deleteArchived(id) { return this.send("DELETE", `archive/${id}`); }
+  trashArchived(id) { return this.send("POST", `archive/${id}/trash`); }
   shareTargets() { return this.getJson("sharetargets"); }
   shareDocument(id, userid) { return this.send("POST", `documents/${id}/share`, { userid }); }
   listShares() { return this.getJson("shares"); }
@@ -349,10 +353,6 @@ class ApiServices {
   obsidianConflict(id) { return this.getJson(`obsidian/conflicts/${encodeURIComponent(id)}`); }
   obsidianAction(action) {
     return fetch(`${constants.ROOT_URL}/obsidian/action`, { method: "POST", headers: this.header(), body: JSON.stringify(action) })
-      .then(async (r) => { await handleError(r); return r.json(); });
-  }
-  obsidianToken() {
-    return fetch(`${constants.ROOT_URL}/obsidian/token`, { method: "POST", headers: this.header() })
       .then(async (r) => { await handleError(r); return r.json(); });
   }
   // the package manager for the tablets' mods; its actions are work on the tablet, as the link's are

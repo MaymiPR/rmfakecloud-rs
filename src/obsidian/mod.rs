@@ -327,6 +327,7 @@ impl Manager {
                 }
                 let e = guard.as_mut().unwrap();
                 carry_out_held(&r, &self.hub, e).await;
+                e.menu = r.menu.lock().unwrap().map(|(at, what)| (at, what.to_string()));
                 r.passing.store(true, Ordering::SeqCst);
                 let res = e.run_once().await;
                 r.passing.store(false, Ordering::SeqCst);
@@ -709,7 +710,7 @@ async fn action(State(app): State<S>, web: Web, body: Bytes) -> Response {
                 }
             }
             "keptToArchive" => format!("\"{}\" is in Archive", e.kept_to_archive(a.target.as_deref().unwrap_or(""), a.id.as_deref().unwrap_or(""))?),
-            t @ ("allow" | "resume" | "emptyTrash" | "archive") => {
+            t @ ("allow" | "resume" | "emptyTrash" | "archive" | "keepHandwriting") => {
                 e.request(t, a.target.as_deref(), a.kind.as_deref(), a.to.as_deref(), "the web ui").await;
                 "done".into()
             }

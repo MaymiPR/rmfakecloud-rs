@@ -42,7 +42,7 @@ export function OtherWays() {
       <BackLink to="/settings/devices">Devices and apps</BackLink>
       <PageHead title="Pair with a code" />
       <Group>
-        <Way name="Pair with a code" desc="For apps and tools, or a tablet that is already set up" open={open === "code"} onToggle={() => toggle("code")}>
+        <Way name="Pair with a code" open={open === "code"} onToggle={() => toggle("code")}>
           <div className="way-head">
             <small>On the tablet: Settings, Account, Pair, then type the code. It works once.</small>
             <span className="way-buttons">
@@ -52,7 +52,7 @@ export function OtherWays() {
           </div>
           <div className="code"><output aria-label="Pairing code" aria-live="polite">{code}</output></div>
         </Way>
-        <Way name="Set up from a computer" desc="When this server cannot reach the tablet" open={open === "computer"} onToggle={() => toggle("computer")}>
+        <Way name="Set up from a computer" open={open === "computer"} onToggle={() => toggle("computer")}>
           <SetupCommands code={code} />
         </Way>
       </Group>
@@ -61,11 +61,11 @@ export function OtherWays() {
 }
 
 // A row that opens below itself, like a folder.
-function Way({ name, desc, open, onToggle, children }) {
+function Way({ name, open, onToggle, children }) {
   return (
     <div className={`way${open ? " open" : ""}`}>
       <button type="button" className="ob-row ob-nav way-row" aria-expanded={open} onClick={onToggle}>
-        <span className="ob-row-text"><strong>{name}</strong><small>{desc}</small></span>
+        <span className="ob-row-text"><strong>{name}</strong></span>
         <Icon name={open ? "down" : "right"} />
       </button>
       {open && <div className="way-body">{children}</div>}
@@ -113,11 +113,7 @@ function SetupCommands({ code }) {
 // The tablet link: this server's own SSH key on the tablet, limited to the link's actions. Over the home network or
 // USB: the address and the root password, used once. The server reads the tablet's key first and pins it, so every
 // later connection must show the same key; the page shows it in one line. Over Tailscale: no password.
-const WAYS = [
-  ["home", "Home network", "Same Wi-Fi as this server. Root password, once."],
-  ["tailscale", "Tailscale", "Both on your tailnet. No password."],
-  ["usb", "USB", "Cabled to this server. Root password, once."],
-];
+const WAYS = [["home", "Local"], ["tailscale", "Tailscale"], ["usb", "USB"]];
 const NOT_HERE = "This address is not on your home network: link over Tailscale or USB.";
 
 // Tailscale's approval link is a link here only when it is Tailscale's own login page; anything else shows as text.
@@ -147,7 +143,6 @@ export function ApproveInTailscale({ url }) {
   return (
     <div className="tailscale-approve" role="status">
       <strong>Approve it in Tailscale, once</strong>
-      <span className="muted">Tailscale asks you to approve this server&apos;s login to the tablet. Open the link and approve it: this goes on by itself.</span>
       <div className="tailscale-approve-link">
         {linkable ? <a href={url} target="_blank" rel="noopener noreferrer">{url}</a> : <code>{url}</code>}
         <Button small onClick={() => copy(url)}>Copy</Button>
@@ -212,10 +207,9 @@ export function LinkDialog({ device, title, steps, onClose, onLinked }) {
       <div className="step-body" data-step="link">
       {!way && (
         <div className="choices link-ways">
-          {WAYS.map(([w, name, when]) => (
+          {WAYS.map(([w, name]) => (
             <button type="button" key={w} onClick={() => pick(w)}>
               <strong>{name}</strong>
-              <span>{when}</span>
             </button>
           ))}
         </div>
@@ -225,7 +219,7 @@ export function LinkDialog({ device, title, steps, onClose, onLinked }) {
         <label className="field">
           <span>Tailscale name or address</span>
           <input type="text" value={address} autoFocus placeholder="remarkable" onChange={(e) => setAddress(e.target.value)} />
-          <small>As the Tailscale admin console lists the tablet. Your tailnet's SSH rules must let this server in as root.</small>
+          <small>As the Tailscale admin console lists the tablet.</small>
         </label>
       )}
       {way === "tailscale" && approve && <ApproveInTailscale url={approve} />}
@@ -413,17 +407,13 @@ export function UnpairedPage({ link, onLinks, onPair }) {
 // server reaches it, where it is, and Add it, which links it (its password used once, never kept), sets it up through
 // the link and waits for the one step left on the tablet. `first`: the first run's welcome, with what you get.
 export const ADD = "add";
-const REACH = {
-  home: ["Same Wi-Fi", "On your home network. Needs its password once."],
-  tailscale: ["Tailscale", "Both on your tailnet. Works away from home. No password."],
-  usb: ["USB cable", "Cabled to this server. Needs its password once."],
-};
+const REACH = { home: "Local", tailscale: "Tailscale", usb: "USB" };
 const GET = [
   ["files", "Your documents here", "Read, upload, move and share from any browser."],
   ["archive", "Backups", "Every night, and put back in one step."],
   ["disk", "Software you choose", "Install a version, with a way back."],
   ["box", "Mods", "Find, preview and install them here."],
-  ["plug", "Connections", "Obsidian, Paprika, a NAS and more."],
+  ["plug", "Connections", "Obsidian, Paprika, SMB and more."],
   ["pulse", "A health check", "What is wrong, and the one fix."],
 ];
 const keyOf = (k) => (k || "").trim().replace(/^SHA256:/i, "");
@@ -495,8 +485,7 @@ export function AddTabletPage({ first, onDone }) {
       <ol className="add-steps">
         <li>
           <h2>How does this server reach it?</h2>
-          <Chips label="How this server reaches it" value={way} onChange={pick} options={Object.entries(REACH).map(([value, [label]]) => ({ value, label }))} />
-          <p className="muted">{REACH[way][1]}</p>
+          <Chips label="How this server reaches it" value={way} onChange={pick} options={Object.entries(REACH).map(([value, label]) => ({ value, label }))} />
         </li>
         <li>
           <h2>Where is it?</h2>
@@ -505,7 +494,7 @@ export function AddTabletPage({ first, onDone }) {
               <label className="field">
                 <span>Its Tailscale name</span>
                 <input type="text" value={address} placeholder="paper-pro-move" spellCheck="false" autoComplete="off" onChange={(e) => setAddress(e.target.value)} />
-                <small>As the Tailscale app lists it. Your tailnet must let this server in as root.</small>
+                <small>As the Tailscale app lists it.</small>
               </label>
               {approve && <ApproveInTailscale url={approve} />}
             </>
@@ -519,10 +508,9 @@ export function AddTabletPage({ first, onDone }) {
               <label className="field">
                 <span>Its password</span>
                 <input type="password" value={password} autoComplete="off" onChange={(e) => setPassword(e.target.value)} />
-                <small>Used once to set it up. Never kept.</small>
               </label>
               <KitGroup>
-                <Fold title="Check its key" sub="Optional, for the careful">
+                <Fold title="Check its key">
                   <label className="field">
                     <span>Tablet&apos;s key</span>
                     <input type="text" className="mono" value={expect} placeholder="SHA256:..." spellCheck="false" autoComplete="off" onChange={(e) => setExpect(e.target.value)} />
@@ -538,7 +526,6 @@ export function AddTabletPage({ first, onDone }) {
         </li>
         <li>
           <h2>Add it</h2>
-          <p className="muted">It restarts its app once. Nothing on it is deleted.</p>
           <KitGroup>
             {/* the row is the action's: its progress and its result take the row's whole width */}
             <Action spec={{
@@ -554,7 +541,7 @@ export function AddTabletPage({ first, onDone }) {
               )}
             </Action>
           </KitGroup>
-          {waiting && <div className="add-wait"><Progress step={`On ${name}: ${nextStep(added.pairing)}`} detail="This page goes on by itself once it has paired." /></div>}
+          {waiting && <div className="add-wait"><Progress step={`On ${name}: ${nextStep(added.pairing)}`} /></div>}
           {added?.expired && <Result failed title="The code ran out">Open its page to pair again.</Result>}
           {added && (paired || !added.pairing) && (
             <Result title={paired ? `${name} is paired` : `${name} is linked`} sub={paired ? "It syncs here now." : undefined}>
@@ -572,7 +559,7 @@ export function AddTabletPage({ first, onDone }) {
           </div>
         </>
       )}
-      <p className="add-other"><Link to={`/settings/devices/${OTHER_WAYS}`}>Other ways: a USB cable from a computer, or a pairing code for apps</Link></p>
+      <p className="add-other"><Link to={`/settings/devices/${OTHER_WAYS}`}>Pair with a code</Link></p>
     </div>
   );
 }

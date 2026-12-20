@@ -198,7 +198,7 @@ impl Manager {
         crate::storage::write_atomic(&self.dir.join("offers.json"), &serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 
-    /// What installing several names does on a tablet, Vellum's packages and Home cloud items mixed, from a fresh
+    /// What installing several names does on a tablet, Vellum's packages and Server packages mixed, from a fresh
     /// read of it.
     pub async fn select(&self, device: &str, names: &[String], pieces: &BTreeMap<&'static str, crate::link::pieces::Piece>) -> Result<items::Selection, String> {
         if names.is_empty() || names.len() > 32 {
@@ -421,6 +421,8 @@ impl Manager {
         names.extend(w.installed.keys().map(String::as_str));
         names.sort_unstable();
         names.dedup();
+        // Vellum's packages a Server package replaces are not in the list, installed or not
+        names.retain(|n| !resolve::REPLACED.contains(n));
         names
             .into_iter()
             .map(|name| {
@@ -1202,7 +1204,7 @@ struct SelectionRequest {
     names: Vec<String>,
 }
 
-/// POST {names}: what installing them does, Vellum's packages and Home cloud items together.
+/// POST {names}: what installing them does, Vellum's packages and Server packages together.
 async fn selection(State(app): State<S>, admin: Admin, Path(device): Path<String>, Json(req): Json<SelectionRequest>) -> Response {
     if let Err(r) = own(&app, &admin, &device) {
         return r;
@@ -1218,7 +1220,7 @@ struct StarRequest {
     starred: bool,
 }
 
-/// PUT {starred}: stars or unstars a package, or a Home cloud piece, for the account.
+/// PUT {starred}: stars or unstars a package, or a Server package, for the account.
 async fn star(State(app): State<S>, admin: Admin, Path(name): Path<String>, Json(req): Json<StarRequest>) -> Response {
     if !valid_name(&name) && items::item(&name).is_none() {
         return refuse(StatusCode::BAD_REQUEST, "not a package name");

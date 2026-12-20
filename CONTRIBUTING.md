@@ -34,6 +34,11 @@ A change to what the server does comes with a test. A change to the web ui comes
 
 1. Branch `fix/<slug>`, `feature/<slug>` or `chore/<slug>` from `main`.
 2. Make the change, with its test.
+   A change to [`tablet/link.sh`](tablet/link.sh) raises its `dispatcher=` number, with `DISPATCHER_VERSION` and
+   `CURRENT_DISPATCHER` in [`src/link/mod.rs`](src/link/mod.rs), and pins the new number with the script's sha256
+   (`git hash-object` is not it: `sha256sum tablet/link.sh` on the LF file) in `DISPATCHER_PIN` in
+   [`src/link/tests.rs`](src/link/tests.rs). A branch that merges `main` after another took that number takes the
+   next one.
 3. `scripts/check.sh` passes.
 4. A change to what a reMarkable sees or loses runs on a device: say in the pull request which model and software.
 5. Open a pull request into `main`; CI runs on it. Squash merge when it passes, with the CHANGELOG line in a new file

@@ -296,15 +296,6 @@ export default function ScreenShare() {
           const buf = new ArrayBuffer(header.length + 2);
           new Uint8Array(buf).set(header);
           dc.send(buf);
-          pc.getStats().then(stats => {
-            stats.forEach(s => {
-              if (s.type === "candidate-pair" && s.state === "succeeded") {
-                const local = stats.get(s.localCandidateId);
-                const remote = stats.get(s.remoteCandidateId);
-                console.log("[screenshare] peer:", remote?.address, s.nominated ? "(active)" : "");
-              }
-            });
-          });
         };
 
         dc.onmessage = (e) => {

@@ -1,17 +1,18 @@
 // What the tablet's tabs share: the link's rows read as words, the device's state and name, and the folders of the
 // tablet's page.
 import { pieceMark } from "../../ui/PieceRow";
-import { summarize } from "../../ui/integration";
 import { ago } from "../../ui/time";
 
-// The optional pieces this server puts on a tablet itself, by the names the Integrations pages give them: each with
-// its state and its own Install, Update, Repair or Remove, on the tablet's page. Vellum's packages are the package
-// manager's. `client`: the piece's config.qml, which Repair writes again; `remove`: the action that takes it off.
+// The Server packages a connection puts on a tablet, by the names the Connections pages give them: each with its state
+// and its own Install, Update, Repair or Remove, on the tablet's page. Convert and Triple-tap install from Mods
+// only, and Vellum's packages are Mods' too. `client`: the piece's config.qml, which Repair writes again; `remove`: the action that takes it off;
+// `does` and `removeDoes`: what its dialogs say it does, and `calm`: it never restarts the tablet's app.
 export const OPTIONAL = [
-  { field: "tripletap", name: "Triple-tap", action: "install-tripletap", desc: "Brings the mods back after a restart: press the power button three times.", rust: "xovi-tripletap repair" },
-  { field: "obsidian", name: "Send to vault", action: "install-obsidian", client: "rmobsidian", desc: "The Obsidian entry in a document's menu. Needs the Obsidian connection.", tried: true },
-  { field: "paprika", name: "rMPaprika app", action: "install-paprika", client: "rmpaprika", desc: "Recipes, pantry and groceries from Paprika. Needs the Paprika connection.", tried: true },
-  { field: "converter", name: "Convert", action: "install-converter", remove: "remove-converter", desc: "Turns a PDF into a notebook, and back, from a document's More menu.", tried: true },
+  { field: "obsidian", name: "rmObsidian patches", action: "install-obsidian", client: "rmobsidian", desc: "The Obsidian entry in a document's menu. Needs the Obsidian connection.", tried: true },
+  { field: "paprika", name: "rmPaprika app", action: "install-paprika", client: "rmpaprika", desc: "Recipes, pantry and groceries from Paprika. Needs the Paprika connection.", tried: true },
+  { field: "tailscale", name: "Tailscale", action: "install-tailscale", remove: "remove-tailscale", calm: true, desc: "Reaches the tablet over your tailnet, with the sign-in it has.",
+    does: "Tailscale's own programs, the release this server pins, go in a folder of this server's on the tablet and run on the sign-in the tablet has. The Tailscale that runs now stops once, and a link over Tailscale drops for a moment. Once it holds, it starts at each boot by itself; if it does not hold, the Tailscale that ran before runs again.",
+    removeDoes: "Its programs go and the tablet leaves your tailnet; its sign-in stays on the tablet for a later install." },
 ];
 
 // A client's config.qml, checked by the server against the token it accepts.
@@ -45,12 +46,12 @@ export function interfaceRows(link) {
     rows.push({
       name: "Mods",
       desc: sys.mods === "yes" ? `xovi ${v("xovi")}`.trim() : "Restart to load them.",
-      ...(sys.mods === "yes" ? { tone: "good", word: "Running" } : sys.mods === "no" ? { tone: "bad", word: "Not running", brief: "Mods not running" } : { tone: "unknown", word: "Interface stopped" }),
+      ...(sys.mods === "yes" ? { tone: "good", word: "Running" } : sys.mods === "no" ? { tone: "bad", word: "Not running", brief: "Mods not running" } : { tone: "unknown", word: "UI stopped" }),
     });
   }
   if (sys.qrr === "yes") {
     const [tone, word, why] = table();
-    rows.push({ name: "Hash table", desc: [why, v("qrr") && `qt-resource-rebuilder ${v("qrr")}.`].filter(Boolean).join(" "), tone, word });
+    rows.push({ name: "Hashtable", desc: [why, v("qrr") && `qt-resource-rebuilder ${v("qrr")}.`].filter(Boolean).join(" "), tone, word });
   }
   if (sys.appload === "yes") rows.push({ name: "AppLoad", desc: ver("appload"), tone: "good", word: "Installed" });
   if (sys.vellum === "yes") {
@@ -66,7 +67,7 @@ export function interfaceRows(link) {
 export function osRows(link) {
   const sys = link.system || {};
   const rows = [{
-    name: "Software",
+    name: "reMarkable OS",
     desc: [link.version, link.tested === false && misfit(link)].filter(Boolean).join(". "),
     tone: link.tested === false ? "warn" : "good",
     word: link.tested === false ? "Not tested" : "Tested",
@@ -93,16 +94,6 @@ export function updatesOf(link) {
   return { off, stillRuns: sys.autoupdate === "off" && sys.engine === "active" };
 }
 
-// The link as the last read found it, a word with its colour: linked, not reachable (asleep or away), or to be linked
-// again.
-export const linkMark = (link) => ({
-  ok: ["good", "Linked", ""],
-  unreachable: ["unknown", "Not reachable", "Asleep or away; read again once it answers."],
-  relink: ["warn", "Link again", "The tablet no longer takes this server's key."],
-  changed: ["bad", "Host key changed", "Another device answers at its address, or the tablet was reset. Nothing was sent."],
-  error: ["bad", "Error", ""],
-}[link.reach] || ["unknown", "Reading", ""]);
-
 // A piece the owner's Rust tool does on the tablet: shown at its own version, never replaced with the original from
 // here; after an OS update its own repair command puts its system files back.
 export const rustTool = (piece, repair) => !piece?.tool ? "" : `By ${piece.tool}.${piece.repair ? ` A software update took its system files: run ${repair} on the tablet.` : ""}`;
@@ -127,7 +118,7 @@ export const nameOf = (d) => (d.named ? d.description : d.product || d.descripti
 export const SECTIONS = {
   cloud: { name: "Cloud", icon: "sync", desc: "Sync, patches, repairs" },
   interface: { name: "Interface", icon: "screen", desc: "The reMarkable UI and its mods" },
-  os: { name: "Software", icon: "tablet", desc: "Updates and your way back" },
+  os: { name: "reMarkable OS", icon: "tablet", desc: "Partition A and B, updates" },
   tools: { name: "Tools", icon: "gear", desc: "Settings, files" },
   manage: { name: "Manage", icon: "user", desc: "Rename, unlink, unpair" },
 };
@@ -155,16 +146,4 @@ export function tabletView(link, state) {
   const updatable = offered.filter((p) => pieces[p.field]?.state === "update" && !pieces[p.field].tool);
   const ifaceRows = [...asSummary(iface), ...optionalMarks];
   return { sync, configs, patchesBroken, cloud, iface, ifaceFine, os, updates, pieces, offered, optionalMarks, updatable, ifaceRows };
-}
-
-// each folder's state in a few words, from its worst row
-export function folderMarks(link, v, shownOff) {
-  const { cloud, ifaceRows, ifaceFine, os, updates } = v;
-  return !link ? {} : {
-    cloud: summarize(cloud, "All set"),
-    interface: summarize(ifaceRows, ifaceFine),
-    os: summarize(asSummary(os), updates ? (shownOff ? "Updates off" : "Updates on") : link.version),
-    tools: ["", ""],
-    manage: ["", ""],
-  };
 }

@@ -202,6 +202,21 @@ impl HashDoc {
         self.lacks_content() || matches!(self.payload_type.as_str(), "pdf" | "epub") && !self.files.iter().any(|f| f.entry_name.ends_with(&format!(".{}", self.payload_type)))
     }
 
+    /// The tablet's pictures of this document's pages (`<id>.thumbnails/<page id>.png`), by page id.
+    pub fn thumbnails(&self) -> impl Iterator<Item = (&str, &HashEntry)> {
+        let dir = format!("{}.thumbnails/", self.entry.entry_name);
+        self.files.iter().filter_map(move |f| {
+            let page = f.entry_name.strip_prefix(dir.as_str())?.strip_suffix(".png")?;
+            (!page.is_empty() && !page.contains('/')).then_some((page, f))
+        })
+    }
+
+    /// Whether the web ui may ask for a picture of the first page: the tablet stored pictures of its pages, or it is a
+    /// notebook with a written page (drawn when asked). Read from the index alone; the answer may still be none.
+    pub fn may_have_first_page_picture(&self) -> bool {
+        self.thumbnails().next().is_some() || self.payload_type == "notebook" && self.files.iter().any(|f| f.entry_name.ends_with(".rm"))
+    }
+
     /// Whether this is a document (not a folder) whose index has no .content: its name alone, with nothing to show.
     pub fn lacks_content(&self) -> bool {
         self.meta.collection_type == DOCUMENT_TYPE && !self.files.iter().any(|f| f.is_content())
