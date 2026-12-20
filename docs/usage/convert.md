@@ -64,7 +64,7 @@ only when none of them is wanted back.
 
 | What shows | Why | What to do |
 |---|---|---|
-| **rmConvert is not running** | the program does not answer and no server convert is set up | restart reMarkable UI from the tablet's **Tools**, which runs the start hook |
+| **The converter is not running** | the program does not answer and no server convert is set up | restart the interface from the tablet's page, which runs the start hook |
 | **Not converted: ... switch it on in Settings, Storage** | the USB web interface is off | switch it on and convert again |
 | **Not converted: the document is in the cloud only** | the document is archived to the cloud | bring it back to the reMarkable first |
 | **Converted; the replaced documents stay in My files** | the selection changed while the convert ran, so nothing was moved to the trash | move the replaced documents to the trash by hand |

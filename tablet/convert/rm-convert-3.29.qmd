@@ -5,11 +5,11 @@
 ; interface and keeps the replaced one whole in /home/root/rm-convert/kept; this entry then moves the replaced
 ; documents to the trash, as the trash button does, and only when the selection is still the documents it asked for.
 ;
-; With rmObsidian's menu patch and its config.qml, the server is asked first which documents it converts itself: the
+; With rMObsidian's menu patch and its config.qml, the server is asked first which documents it converts itself: the
 ; notes sent from the vault, whose convert changes the note, and the documents it keeps the other form of. Those go
 ; to the server as before, the others to the program. The program keeps the list, so with no Wi-Fi the last one
-; counts. When the program does not answer, every convert goes to the server; without rmObsidian a notice says
-; rmConvert is not running.
+; counts. When the program does not answer, every convert goes to the server; without rMObsidian a notice says the
+; converter is not running.
 ;
 ; Several documents: with the server's Home cloud patch (homecloud-3.29.qmd), which reads the selection. Without
 ; it the entry works on one held document.
@@ -37,7 +37,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                 height: 0
 
                 property bool busy: false
-                // rmObsidian's settings (its server's address and token), read once; null without them
+                // rMObsidian's settings (its server's address and token), read once; null without them
                 property var obsidian: null
                 property bool looked: false
 
@@ -77,7 +77,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                 // Converts the documents: to is the form they become ("pdf" or "notebook"). Answers what the entry
                 // shows, "" when the convert is under way.
                 //
-                // With rmObsidian set up, its server is asked first which documents it converts itself: the notes
+                // With rMObsidian set up, its server is asked first which documents it converts itself: the notes
                 // sent from the vault, whose convert changes the note, and the documents it keeps the other form
                 // of. The program is told and keeps the list, so with no Wi-Fi the last list counts. A server from
                 // before this question converts everything itself, as it did.
@@ -145,7 +145,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                         busy = false;
                         if (xhr.status !== 200) {
                             console.log("rm-convert: the program did not answer (" + xhr.status + ")");
-                            away(ids, to, qsTr("rmConvert is not running; restart reMarkable UI from Tools"));
+                            away(ids, to, qsTr("The converter is not running; restart the interface from the tablet's page"));
                             return;
                         }
                         var answer = null;
@@ -153,7 +153,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                             answer = JSON.parse(xhr.responseText);
                         } catch (e) {}
                         if (!answer || !answer.results || answer.results.length !== ids.length) {
-                            tell(qsTr("Not converted: rmConvert gave no answer"));
+                            tell(qsTr("Not converted: the converter gave no answer"));
                             return;
                         }
                         console.log("rm-convert: " + answer.converted + " of " + ids.length + " converted in " + answer.ms + " ms");
@@ -195,7 +195,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                         tell(qsTr("%1 converted").arg(good.length) + kept);
                     }
                     if (theirs.length) {
-                        away(theirs, to, qsTr("Not converted: rmObsidian's menu patch is missing"));
+                        away(theirs, to, qsTr("Not converted: rMObsidian's menu patch is missing"));
                         return;
                     }
                     // leave the hold bar
@@ -232,7 +232,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                     }
                 }
 
-                // The server converts these, with rmObsidian's patch: the documents that are the server's own, and
+                // The server converts these, with rMObsidian's patch: the documents that are the server's own, and
                 // every document when the program does not answer. missing is said when that cannot be done.
                 function away(ids, to, missing) {
                     try {
@@ -312,7 +312,7 @@ AFFECT /qml/device/view/navigator/MyFilesMoreFoldout.qml
                         try {
                             said = rmConvertJobs.convert(chosen, k === "notebook" ? "pdf" : "notebook");
                         } catch (e) {
-                            said = qsTr("rmConvert's patch is not whole");
+                            said = qsTr("The converter's patch is not whole");
                             console.log("rm-convert: " + e);
                         }
                         status = said === "" ? (chosen.length > 1 ? qsTr("Converting %1 documents").arg(chosen.length) : qsTr("Converting")) : said;
