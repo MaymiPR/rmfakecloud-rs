@@ -1113,7 +1113,7 @@ krow("Install updates by itself").get_by_text("Could not turn on: the tablet is 
 check(krow("Install updates by itself").get_by_role("button", name="Try again").count() == 1, "a failure says why and offers Try again")
 page.unroute("**/actions/updates-*")
 mine["system"].update({"autoupdate": "on", "engine": "active"})
-# Tools, Settings: one setting at a time, secrets hidden, each change asked first; or restored from a copy
+# Tools, Settings: one setting at a time, secrets hidden, each change asked first; or put back from a copy
 conf_calls = []
 conf_read = {"sections": [{"name": "General", "settings": [{"key": "WebInterfaceEnabled", "value": "false"}, {"key": "SleepTimeout", "value": "1200"}, {"key": "DeveloperPassword", "hidden": True}]}],
              "copies": ["xochitl.conf.20261217T170202Z.1762", "xochitl.conf.20261217T165439Z.92184"]}
@@ -1153,14 +1153,14 @@ check(sheet.get_by_role("combobox").count() == 0 and sheet.locator("button.ob-na
 sheet.locator("button.ob-nav", has_text="Earlier settings").click()
 copies_list = sheet.get_by_label("Earlier settings", exact=True)
 copies_list.wait_for(timeout=5000)
-check(copies_list.locator("li").count() == 2 and copies_list.get_by_role("button", name="Restore", exact=True).count() == 2, "it opens to the dated copies, each with its own Restore")
-copies_list.locator("li").nth(1).get_by_role("button", name="Restore", exact=True).click()
+check(copies_list.locator("li").count() == 2 and copies_list.get_by_role("button", name="Put back").count() == 2, "it opens to the dated copies, each with its own Put back")
+copies_list.locator("li").nth(1).get_by_role("button", name="Put back").click()
 confirm_text = page.locator("dialog[open]").last.inner_text()
-page.locator("dialog[open]").last.get_by_role("button", name="Restore", exact=True).click()
-page.get_by_text("Settings restored").wait_for(timeout=15000)
+page.locator("dialog[open]").last.get_by_role("button", name="Put back and restart").click()
+page.get_by_text("Settings put back").wait_for(timeout=15000)
 posts = [c for c in conf_calls if c[0] == "POST"]
-check("Replaces all" in confirm_text and "reMarkable UI" in confirm_text and len(posts) == 1 and json.loads(posts[0][2]) == {"copy": "xochitl.conf.20261217T165439Z.92184"},
-      "Restore asks first and restores the copy of that row: %s" % posts)
+check("Replaces all" in confirm_text and len(posts) == 1 and json.loads(posts[0][2]) == {"copy": "xochitl.conf.20261217T165439Z.92184"},
+      "Put back asks first and puts back the copy of that row: %s" % posts)
 sheet.get_by_role("button", name="Back", exact=True).click()
 sheet.get_by_label("Find a setting").wait_for(timeout=5000)
 sheet.get_by_role("button", name="Close").click()

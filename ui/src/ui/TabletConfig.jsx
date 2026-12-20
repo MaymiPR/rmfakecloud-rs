@@ -15,8 +15,8 @@ const copyTime = (name) => {
 const isSwitch = (v) => v === "true" || v === "false";
 
 // The tablet's settings (xochitl.conf), listed by section with their values and a search: one changed at a time, or
-// all restored from a copy kept before a change: Earlier settings is a folder row that opens to the copies, newest first. Secrets (tokens, passwords, e-mail addresses) are never shown or
-// changed. Each change restarts reMarkable UI, so each is asked first.
+// all put back from a copy kept before a change: Earlier settings is a folder row that opens to the copies, newest first. Secrets (tokens, passwords, e-mail addresses) are never shown or
+// changed. Each change restarts the interface, so each is asked first.
 export default function TabletConfig({ device, name, onClose, onDone }) {
   const [conf, setConf] = useState(null);
   const [error, setError] = useState(null);
@@ -40,12 +40,12 @@ export default function TabletConfig({ device, name, onClose, onDone }) {
       .finally(() => setWorking(false));
   };
   const set = async (section, key, to) => {
-    if (!await confirm({ title: `Set ${key}?`, text: `Restarts reMarkable UI on ${name} to read it. A copy of the settings is kept first.`, action: "Set and restart" })) return;
+    if (!await confirm({ title: `Set ${key}?`, text: `Restarts ${name}'s interface to read it. A copy of the settings is kept first.`, action: "Set and restart" })) return;
     run(apiService.setTabletConfig(device, section, key, to), `${key} set`);
   };
   const putBack = async (copy) => {
-    if (!await confirm({ title: `Restore the settings of ${copyTime(copy)}?`, text: `Replaces all of ${name}'s settings and restarts reMarkable UI. The settings as they are now are kept as a copy first.`, action: "Restore", danger: true })) return;
-    run(apiService.restoreTabletConfig(device, copy), "Settings restored");
+    if (!await confirm({ title: "Put back these settings?", text: `Replaces all of ${name}'s settings with the copy from ${copyTime(copy)} and restarts its interface. The settings as they are now are kept as a copy first.`, action: "Put back and restart", danger: true })) return;
+    run(apiService.restoreTabletConfig(device, copy), "Settings put back");
   };
   const edit = (id, v) => { setEditing(id); setValue(v ?? ""); };
 
@@ -65,7 +65,7 @@ export default function TabletConfig({ device, name, onClose, onDone }) {
           {copies.map((c) => (
             <li key={c}>
               <span><strong>{copyTime(c)}</strong></span>
-              <button type="button" className="btn small" disabled={working} onClick={() => putBack(c)}>Restore</button>
+              <button type="button" className="btn small" disabled={working} onClick={() => putBack(c)}>Put back</button>
             </li>
           ))}
         </ul>
