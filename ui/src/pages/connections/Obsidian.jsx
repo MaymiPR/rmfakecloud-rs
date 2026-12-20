@@ -191,7 +191,7 @@ function HeartbeatDialog({ value, onClose, onSave }) {
   return (
     <Dialog title="Heartbeat" onClose={onClose} onSubmit={() => onSave(url.trim())}
       footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">Save</Button></>}>
-      <Field label="Address called after every good sync" type="url" name="heartbeat" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://status.example.com/api/push/CHANGE_ME" spellCheck="false" autoComplete="off" autoFocus />
+      <Field label="Address called once a minute while the sync works" type="url" name="heartbeat" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://status.example.com/api/push/CHANGE_ME" spellCheck="false" autoComplete="off" autoFocus />
     </Dialog>
   );
 }
@@ -430,7 +430,7 @@ export default function Obsidian() {
       )}
       {dialog?.heartbeat && (
         <HeartbeatDialog value={o.heartbeat} onClose={close}
-          onSave={(url) => { setDialog(null); apiService.obsidianHeartbeat(url).then(() => { toast.success(url ? "Saved: it is called after the next good sync" : "No address is called"); load(); }).catch((e) => toast.error(reason(e))); }} />
+          onSave={(url) => { setDialog(null); apiService.obsidianHeartbeat(url).then(() => { toast.success(url ? "Saved: it is called once a minute while the sync works" : "No address is called"); load(); }).catch((e) => toast.error(reason(e))); }} />
       )}
     </div>
   );

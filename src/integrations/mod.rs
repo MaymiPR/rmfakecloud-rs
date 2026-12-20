@@ -2,6 +2,7 @@
 //! dropbox), messaging (webhook) and calendar (ics).
 
 pub mod cloud;
+pub mod heartbeat;
 pub mod ics;
 pub mod net;
 

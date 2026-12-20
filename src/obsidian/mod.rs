@@ -101,7 +101,8 @@ pub struct Runner {
     stop: AtomicBool,
     error: Mutex<Option<String>>,
     status: Mutex<Value>,
-    beat: Mutex<Option<std::time::Instant>>,
+    /// the heartbeat: called once a minute while the sync is healthy
+    beat: crate::integrations::heartbeat::Beat,
     /// a pass is running
     passing: AtomicBool,
     /// when the last pass finished without an error
@@ -135,6 +136,11 @@ struct Outcome {
 }
 
 impl Runner {
+    /// Whether the sync is healthy: the last pass went through, and no failure stands since.
+    fn healthy(&self) -> bool {
+        self.last_ok.lock().is_some() && self.error.lock().is_none()
+    }
+
     fn outcome(&self, request: &str, id: &str, to: &str, state: &'static str, message: String) {
         let mut all = self.outcomes.lock();
         all.retain(|o| o.request != request);
@@ -149,7 +155,7 @@ struct Switching<'a>(&'a Runner, String);
 
 impl Runner {
     fn new(uid: &str) -> Runner {
-        Runner { uid: uid.to_string(), engine: tokio::sync::Mutex::new(None), wake: tokio::sync::Notify::new(), stop: AtomicBool::new(false), error: Mutex::new(None), status: Mutex::new(Value::Null), beat: Mutex::new(None), passing: AtomicBool::new(false), last_ok: Mutex::new(None), generation: Mutex::new(None), switching: Mutex::new(HashSet::new()), menu: Mutex::new(None), held: Mutex::new(Vec::new()), synced: Mutex::new(None), outcomes: Mutex::new(Vec::new()) }
+        Runner { uid: uid.to_string(), engine: tokio::sync::Mutex::new(None), wake: tokio::sync::Notify::new(), stop: AtomicBool::new(false), error: Mutex::new(None), status: Mutex::new(Value::Null), beat: Default::default(), passing: AtomicBool::new(false), last_ok: Mutex::new(None), generation: Mutex::new(None), switching: Mutex::new(HashSet::new()), menu: Mutex::new(None), held: Mutex::new(Vec::new()), synced: Mutex::new(None), outcomes: Mutex::new(Vec::new()) }
     }
 
     fn menu_asked(&self, what: &'static str) {
@@ -304,6 +310,18 @@ impl Manager {
             old.stop.store(true, Ordering::SeqCst);
             old.wake.notify_one();
         }
+        // the heartbeat, once a minute while the sync is healthy, between passes too
+        let (me, beating) = (self.clone(), r.clone());
+        tokio::spawn(async move {
+            while !beating.stop.load(Ordering::SeqCst) {
+                let healthy = beating.healthy();
+                if beating.beat.ready(healthy) {
+                    let url = me.config(&beating.uid).map(|c| c.heartbeat).unwrap_or_default();
+                    beating.beat.tick("obsidian", healthy, url, reach(&me.st, &beating.uid));
+                }
+                tokio::time::sleep((beating.beat.every() / 12).max(Duration::from_millis(50))).await;
+            }
+        });
         let me = self.clone();
         tokio::spawn(async move {
             // a pass that panics ends the run; the runner starts again from what is on disk, after a pause
@@ -357,24 +375,6 @@ impl Manager {
                     Ok(()) => {
                         *r.error.lock() = None;
                         *r.last_ok.lock() = Some(std::time::Instant::now());
-                        let url = self.config(&r.uid).map(|c| c.heartbeat).unwrap_or_default();
-                        let due = r.beat.lock().is_none_or(|t| t.elapsed() >= Duration::from_secs(60));
-                        if !url.is_empty() && due {
-                            *r.beat.lock() = Some(std::time::Instant::now());
-                            let reach = reach(&self.st, &r.uid);
-                            tokio::spawn(async move {
-                                // the address is the account's to set: it is held to what the account may reach.
-                                // It is left out of the log: it can hold a key of the service it reports to
-                                let sent = async {
-                                    crate::integrations::net::check_url(&url, reach)?;
-                                    crate::integrations::net::client(false, reach, Duration::from_secs(10))?.get(&url).send().await.map_err(|e| anyhow::anyhow!("{}", e.without_url()))?;
-                                    anyhow::Ok(())
-                                };
-                                if let Err(e) = sent.await {
-                                    tracing::warn!("obsidian: the heartbeat address did not answer: {e}");
-                                }
-                            });
-                        }
                     }
                     Err(err) => {
                         // kept as it may be shown: a JSON error by its kind and place, never the value it met

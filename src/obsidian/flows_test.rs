@@ -2643,3 +2643,45 @@ async fn the_settings_file_moves_to_its_new_spelling_where_case_is_kept() {
     e.write_status().await;
     assert!(e.exists(STATUS_FILE) && !e.exists(OLD_STATUS));
 }
+
+/// The heartbeat goes on once a pace between passes while the sync is healthy, and stops while a failure stands.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_heartbeat_beats_between_passes_and_stops_on_a_failure() {
+    use std::sync::atomic::Ordering;
+    let url = match std::env::var("RM_TEST_COUCHDB") {
+        Ok(url) => url,
+        Err(_) => super::fakecouch::start().await,
+    };
+    let user = std::env::var("RM_TEST_COUCHDB_USER").unwrap_or_else(|_| "admin".into());
+    let pass = std::env::var("RM_TEST_COUCHDB_PASSWORD").unwrap_or_else(|_| "admin".into());
+    let db = new_db(&url, &user, &pass).await;
+    let link = Link { couchdb_uri: url, couchdb_user: user, couchdb_password: pass, couchdb_dbname: db, ..Default::default() };
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = crate::config::Config::for_tests();
+    cfg.data_dir = dir.path().to_path_buf();
+    let app = crate::api::App::new(Arc::new(cfg)).unwrap();
+    let uid = "beat";
+    app.st.register_user(&crate::user::User::new(uid, "pw").unwrap()).unwrap();
+    app.st.create_empty_root(uid).unwrap();
+    let (monitor, hits) = crate::integrations::heartbeat::tests::monitor(200).await;
+    app.obsidian.save_config(uid, &super::Config { link, token_sha256: String::new(), heartbeat: monitor }).unwrap();
+    app.obsidian.launch(uid);
+    let r = app.obsidian.runner(uid).unwrap();
+    r.beat.set_every(std::time::Duration::from_millis(300));
+    for _ in 0..200 {
+        if hits.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(r.healthy(), "a pass went through");
+    let first = hits.load(Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert!(hits.load(Ordering::SeqCst) >= first + 3, "beats between passes, which come every two minutes at most");
+    *r.error.lock() = Some("the vault cannot be reached".into());
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    let stopped = hits.load(Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+    assert_eq!(hits.load(Ordering::SeqCst), stopped, "no beat while a failure stands");
+    app.obsidian.stop(uid);
+}
