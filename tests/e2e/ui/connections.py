@@ -427,20 +427,24 @@ page.wait_for_url("**/connections", timeout=15000)
 page.wait_for_selector("text=No connections yet", timeout=15000)
 check(page.request.get(base + "/paprika/api/state", headers={"Authorization": "Bearer " + token}).status == 401, "disconnecting ends the app's token")
 
-# mods: added from Connections, they live on the tablet's Mods tab (its steps are in tablet.py); with no linked tablet
-# the tab asks for a link first, and turning them off asks first
+# mods: added from Connections in two steps, mods turned on here, then Vellum on a linked tablet; with no linked tablet
+# the second step asks for a link first. They live on the tablet's Mods tab (its steps are in tablet.py)
 add("Mods")
-page.get_by_role("button", name="Add mods").click()
-page.wait_for_url("**/mods", timeout=15000)
+page.get_by_role("button", name="Turn on mods").click()
+page.wait_for_selector("text=Mods are on", timeout=15000)
+check(page.get_by_text("Link a tablet first, on its Overview.").count() == 1 and page.get_by_role("button", name="Install Vellum").count() == 0,
+      "mods are turned on from Connections, and with no linked tablet Install Vellum waits for a link")
+page.goto(base + "/mods")
 page.wait_for_url("**/tablet/*/mods", timeout=15000)
 page.wait_for_selector("text=Not linked yet", timeout=15000)
-check(True, "mods are added from Connections and the tablet's Mods tab asks for a link first")
-# Turn off, under the tab's Settings: asked first, the tablets keep theirs
+check(True, "the tablet's Mods tab asks for a link first")
+# Remove the connection, under the tab's Settings: asked first, and by default the tablets keep Vellum and the mods
 page.locator(".k-empty").get_by_role("link", name="Settings").click()
 page.wait_for_url("**/mods/settings", timeout=15000)
-page.get_by_role("button", name="Turn off", exact=True).click()
-check("Nothing changes on the tablets" in page.locator("dialog").inner_text(), "turning mods off says the tablets keep theirs")
-page.locator("dialog").get_by_role("button", name="Turn off", exact=True).click()
+page.get_by_role("button", name="Remove", exact=True).click()
+check("Nothing changes on the tablet" in page.locator("dialog").inner_text() and page.locator("dialog").get_by_label("Keep Vellum and the mods on the tablet").is_checked(),
+      "removing the Mods connection keeps Vellum and the mods on the tablet unless asked otherwise")
+page.locator("dialog").get_by_role("button", name="Remove the connection", exact=True).click()
 page.wait_for_selector("text=Mods are off on this server", timeout=15000)
 page.goto(base + "/connections")
 page.wait_for_selector("text=No connections yet", timeout=15000)

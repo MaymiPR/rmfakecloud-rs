@@ -37,6 +37,8 @@ export default function Devices() {
   const history = useHistory();
   const [devices, setDevices] = useState(null);
   const [links, setLinks] = useState({});
+  // whether the Mods connection is added on this server: the Mods tab needs it
+  const [modsAdded, setModsAdded] = useState(true);
   const [waiting, setWaiting] = useState([]);
   const [adding, setAdding] = useState(false);
   // the tablet whose Pair steps are open
@@ -59,6 +61,7 @@ export default function Devices() {
       .catch(() => { setLinks({}); setWaiting([]); });
   }, [admin, deviceId, history]);
   useEffect(loadLinks, [loadLinks]);
+  useEffect(() => { if (admin) apiService.mods().then((m) => setModsAdded(!!m.added)).catch(() => {}); }, [admin]);
 
   const load = useCallback((event) => {
     apiService.listDevices().then(setDevices).catch((e) => toast.error(`Could not load the devices: ${reason(e)}`));
@@ -103,7 +106,7 @@ export default function Devices() {
       }
       return (
         <>
-          <TabletFrame device={device.id} label={nameOf(device)} section={section} tabs={admin && links[device.id] ? tabsFor(links[device.id]) : [""]} hint={admin && !!links[device.id]}
+          <TabletFrame device={device.id} label={nameOf(device)} section={section} tabs={admin && links[device.id] ? tabsFor(links[device.id], modsAdded) : [""]} hint={admin && !!links[device.id]}
             line={!(admin && links[device.id]) ? status(device) : undefined}
             onRead={admin && links[device.id] && !["relink", "changed"].includes(links[device.id].reach) ? () => apiService.checkTablet(device.id).catch(() => {}).finally(loadLinks) : undefined} />
           <TabletPage device={device} admin={admin} link={links[device.id]} section={section} onLinks={loadLinks} onChanged={load} onUnpaired={dropDevice} />

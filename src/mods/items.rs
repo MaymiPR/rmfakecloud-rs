@@ -1,6 +1,8 @@
-//! The Home cloud items: the pieces this server puts on a tablet itself (its patches, triple-tap, the Obsidian and
-//! Paprika clients, the converter), listed next to Vellum's packages under a filter of their own. None installs by
-//! itself: each is chosen, with the Vellum packages it needs (xovi, qt-resource-rebuilder, AppLoad), in one plan.
+//! The pieces this server puts on a tablet itself (its patches, triple-tap, the Obsidian and Paprika clients, the
+//! converter, Keep awake). Mods lists two of them next to Vellum's packages, as Server packages: Convert and
+//! Triple-tap, which install only from there. None installs by itself: each is chosen, with the Vellum packages it
+//! needs (xovi, qt-resource-rebuilder, AppLoad), in one plan. The others install from their connection's page or the
+//! tablet's Tools tab, and are here for the update plan.
 //!
 //! An item is installed by the link's own action for it, which pins and checks its files; its state is the link's
 //! (`link::pieces`). The package manager only plans and orders: Vellum's packages first, then the items.
@@ -35,6 +37,10 @@ pub struct Item {
     /// what the owner should know before it goes on, said in the dialog
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<&'static str>,
+    /// it installs from Mods, as a Server package there; the others install from their connection or from the
+    /// tablet's Tools tab, and are here for the update plan only
+    #[serde(skip)]
+    pub in_mods: bool,
 }
 
 /// Item names start with this, so none is taken for one of Vellum's packages (Vellum has its own tripletap).
@@ -53,6 +59,7 @@ pub const ITEMS: &[Item] = &[
         is_mod: true,
         restarts: true,
         note: None,
+        in_mods: false,
     },
     Item {
         name: TRIPLETAP,
@@ -65,6 +72,7 @@ pub const ITEMS: &[Item] = &[
         is_mod: false,
         restarts: true,
         note: None,
+        in_mods: true,
     },
     Item {
         name: "homecloud-obsidian",
@@ -77,6 +85,7 @@ pub const ITEMS: &[Item] = &[
         is_mod: true,
         restarts: true,
         note: None,
+        in_mods: false,
     },
     Item {
         name: "homecloud-paprika",
@@ -89,6 +98,7 @@ pub const ITEMS: &[Item] = &[
         is_mod: true,
         restarts: true,
         note: None,
+        in_mods: false,
     },
     Item {
         name: "homecloud-converter",
@@ -101,6 +111,7 @@ pub const ITEMS: &[Item] = &[
         is_mod: true,
         restarts: false,
         note: None,
+        in_mods: true,
     },
     Item {
         name: "homecloud-keepawake",
@@ -113,6 +124,7 @@ pub const ITEMS: &[Item] = &[
         is_mod: false,
         restarts: false,
         note: Some("The tablet stays unlocked and uses battery while this is on."),
+        in_mods: false,
     },
 ];
 
@@ -133,10 +145,14 @@ pub fn state(pieces: &BTreeMap<&'static str, crate::link::pieces::Piece>, it: &I
     }
 }
 
+/// The items Mods lists and installs, as Server packages: Convert and Triple-tap.
+pub fn listed() -> impl Iterator<Item = &'static Item> {
+    ITEMS.iter().filter(|i| i.in_mods)
+}
+
 /// The rows of the items for the list, in the shape of the packages' rows.
 pub fn rows(pieces: &BTreeMap<&'static str, crate::link::pieces::Piece>) -> Vec<Value> {
-    ITEMS
-        .iter()
+    listed()
         .map(|it| {
             let p = pieces.get(it.piece);
             json!({
@@ -175,8 +191,10 @@ pub struct Selection {
     pub vellum: Vec<String>,
     /// the items to install, in the order they run, with the link action of each
     pub items: Vec<Item>,
-    /// triple-tap is offered (ticked by default): the first mod goes on a tablet that has never been asked
+    /// triple-tap is recommended: what goes on loads into the interface, and the tablet has no triple-tap
     pub offer_tripletap: bool,
+    /// the recommendation starts ticked: its first time on this tablet
+    pub tripletap_ticked: bool,
 }
 
 /// Works out what installing `names` does on a tablet. `pieces` is the link's view of it; `asked` says whether the
@@ -190,10 +208,12 @@ pub fn select(w: &World, pieces: &BTreeMap<&'static str, crate::link::pieces::Pi
             continue;
         }
         seen.push(name.clone());
-        match item(name) {
+        match item(name).filter(|it| it.in_mods) {
             Some(it) => {
+                // installed, it goes on again only to repair what a software update took
+                let repair = pieces.get(it.piece).is_some_and(|p| p.repair);
                 match state(pieces, it) {
-                    "installed" => {
+                    "installed" if !repair => {
                         sel.plan.problems.push(format!("{} is installed", it.title));
                         continue;
                     }
@@ -210,6 +230,7 @@ pub fn select(w: &World, pieces: &BTreeMap<&'static str, crate::link::pieces::Pi
                 }
                 sel.items.push(*it);
             }
+            None if item(name).is_some() => sel.plan.problems.push(format!("{name} installs from its connection's page or the tablet's Tools tab, not from Mods")),
             None if name.starts_with(PREFIX) => sel.plan.problems.push(format!("{name} is not one of this server's pieces")),
             None if super::valid_name(name) => {
                 if !wanted.contains(name) {
@@ -243,9 +264,13 @@ pub fn select(w: &World, pieces: &BTreeMap<&'static str, crate::link::pieces::Pi
         }
         sel.vellum.push(name.clone());
     }
-    let mods_before = ITEMS.iter().any(|it| it.is_mod && state(pieces, it) == "installed");
+    // Triple-tap is recommended with every install that loads into the interface, so needs its start, while the
+    // tablet has none: until then the mods are gone after a restart. It is ticked the first time, and left for the
+    // owner to tick once the offer was answered
+    let loads = sel.plan.steps.iter().any(|s| s.verb != "remove" && w.loads_in_ui(&s.name)) || sel.items.iter().any(|i| i.is_mod);
     let tripletap_there = item(TRIPLETAP).is_some_and(|t| state(pieces, t) != "none");
-    sel.offer_tripletap = !asked && !mods_before && !tripletap_there && sel.items.iter().any(|i| i.is_mod) && !sel.items.iter().any(|i| i.name == TRIPLETAP);
+    sel.offer_tripletap = loads && !tripletap_there && !sel.items.iter().any(|i| i.name == TRIPLETAP);
+    sel.tripletap_ticked = sel.offer_tripletap && !asked;
     sel
 }
 

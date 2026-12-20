@@ -16,7 +16,7 @@ import TabletFiles from "../../ui/TabletFiles";
 import { tabletWork } from "../../ui/tabletBusy";
 import { Action } from "../../ui/action";
 import { ANYWAY_TEXT, pieceMark, triedText } from "../../ui/PieceRow";
-import { Button, Check, Folds, Group, Notice, Row, Status } from "../../ui/kit";
+import { Button, Check, Folds, Group, LinkButton, Notice, Row, Status } from "../../ui/kit";
 import { CONFIG, interfaceRows, misfit, rustTool, tabletView } from "./shared";
 import "./tools.css";
 
@@ -264,7 +264,7 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
         })}
         {!modsSetUp(link) && (
           <Row icon="box" title="Mods" meta={<Mark tone="unknown">Not set up</Mark>}>
-            <a className="btn small" href="https://github.com/vellum-dev/vellum#installation-and-usage" target="_blank" rel="noopener noreferrer">How to set up</a>
+            <LinkButton small to="/connections/add/mods">Set up</LinkButton>
           </Row>
         )}
         {current && updatable.length > 0 && link.tested !== false && (

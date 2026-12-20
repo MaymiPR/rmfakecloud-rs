@@ -20,6 +20,7 @@
 .mods-row.open { box-shadow: inset 3px 0 0 var(--c-accent); }
 .mods-row .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mods-nobox { display: inline-block; width: 18px; }
+.mods-logo { display: inline-flex; width: 18px; height: 18px; border-radius: var(--r-sm); overflow: hidden; }
 .mods-name { border: 0; background: none; padding: 0; font: inherit; font-weight: var(--fw-strong); color: inherit; cursor: pointer; text-align: left; }
 .mods-name:hover { color: var(--c-accent); }
 @media (max-width: 480px) {
@@ -65,3 +66,6 @@
   .mods-page .k-pane { top: 0; max-height: none; height: 100dvh; border-radius: 0; padding: var(--s-4) max(var(--s-4), calc((100% - 760px) / 2)); }
   .mods-page .k-pane-close { position: sticky; top: 0; z-index: 1; background: var(--c-surface); }
 }
+/* removing the Mods connection: what stays on the tablet, one choice a line */
+.mods-leave { border: 0; margin: var(--s-3) 0 0; padding: 0; display: grid; gap: var(--s-2); }
+.mods-leave label { display: flex; gap: var(--s-2); align-items: center; }

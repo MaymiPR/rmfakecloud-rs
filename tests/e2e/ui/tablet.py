@@ -522,9 +522,7 @@ tab = folder("Tools")
 tools_text("By rmfakecloud-proxy-rs.")
 check(TOOLS_ROW("Cloud proxy").get_by_role("button").count() == 0 and "Version 1.0.0." in TOOLS_ROW("Cloud proxy").text_content() and TOOLS_ROW("Reconnect").get_by_role("button").count() == 0,
       "the Rust proxy shows its own version and no button that would replace it")
-tools_text("run xovi-tripletap repair on the tablet")
-check(TOOLS_ROW("Triple-tap").get_by_role("button").count() == 0 and tmarks("Triple-tap") == ["Installed"],
-      "the Rust triple-tap has its own row in Extras, with no button that would replace it, and says when it wants its repair")
+check(TOOLS_ROW("Triple-tap").count() == 0 and TOOLS_ROW("Convert").count() == 0, "Triple-tap and Convert install from Mods only, so Tools has no row for them")
 mine["pieces"] = original
 # each extra's settings on the tablet, checked against the token the server keeps: Repair is on that extra's own row,
 # offered only when its token is refused
@@ -550,32 +548,33 @@ page.unroute("**/actions/repair-config*")
 mine.pop("configs")
 # Install, Remove and Update all, each on the Tools tab: Update all only for installed extras with an update, one
 # confirmation naming them and their versions, one restart, and never an extra that is not installed
-mine["pieces"].update({"obsidian": {"state": "update", "installed": "1a2b3c4d", "pinned": "5e6f7a8b"}, "paprika": {"state": "none", "installed": "", "pinned": "0.4.0"},
-                       "converter": {"state": "update", "installed": "07b208e5", "pinned": "99aa88bb"}})
+mine["pieces"].update({"obsidian": {"state": "update", "installed": "1a2b3c4d", "pinned": "5e6f7a8b"}, "paprika": {"state": "none", "installed": "", "pinned": "0.4.0"}})
 mine["system"] = {"os": "3.29.1.0", "webui": "false", "converter": "active"}
 tab = folder("Tools")
-tools_text("Needs the USB web interface on")
+tools_text("1 update for extras")
 check(tmarks("rmPaprika app") == ["Not installed"] and TOOLS_ROW("rmPaprika app").locator(".k-dot.bad").count() == 0 and tbuttons("rmPaprika app") == ["Install"],
       "an extra not installed says so without a fault, with Install on its row")
-check(tbuttons("Convert") == ["Remove", "Update"], "Convert has its Remove and its Update on its row: %s" % tbuttons("Convert"))
-# a tablet with neither xovi nor Vellum: Extras offers setting mods up, as one row whose button opens Vellum's page
-howto = TOOLS_ROW("Mods").get_by_role("link", name="How to set up")
-check(tmarks("Mods") == ["Not set up"] and howto.get_attribute("href") == "https://github.com/vellum-dev/vellum#installation-and-usage"
-      and howto.get_attribute("target") == "_blank" and "noopener" in howto.get_attribute("rel"), "with no mods on the tablet, Extras has Mods, Not set up, with How to set up")
+# a tablet with neither xovi nor Vellum: Extras offers setting mods up, as one row whose button opens the Mods connection
+setup = TOOLS_ROW("Mods").get_by_role("link", name="Set up")
+check(tmarks("Mods") == ["Not set up"] and setup.get_attribute("href").endswith("/connections/add/mods"), "with no mods on the tablet, Extras has Mods, Not set up, with Set up")
 # the extras show their projects' own icons
-check(all(tab.locator(".k-row .ri.brand svg[data-brand=%s]" % b).count() == 1 for b in ["rmobsidian", "rmpaprika", "tripletap", "rmfakecloud"]),
-      "Triple-tap, Send to vault, the rmPaprika app and Convert show their repositories' own icons")
+check(all(tab.locator(".k-row .ri.brand svg[data-brand=%s]" % b).count() == 1 for b in ["rmobsidian", "rmpaprika"]),
+      "Send to vault and the rmPaprika app show their repositories' own icons")
+# Update all: one confirmation naming each installed extra with an update and its versions, one restart
+mine["pieces"]["paprika"] = {"state": "update", "installed": "0.3.0", "pinned": "0.4.0"}
+tab = folder("Tools")
+tools_text("2 updates for extras")
 pieces_ran = []
 page.route("**/actions/install-*", lambda r: (pieces_ran.append(r.request.url.rsplit("/", 1)[1]), r.fulfill(status=200, content_type="application/json", body="{}")))
 TOOLS_ROW("2 updates for extras").get_by_role("button", name="Update all").click()
 asked = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Update all").click()
-page.locator(".k-result", has_text="Updated Send to vault, Convert").wait_for(timeout=15000)
-check("Send to vault 1a2b3c4d to 5e6f7a8b" in asked and "Convert 07b208e5 to 99aa88bb" in asked and "restarts its app once, after the last" in asked and "rmPaprika" not in asked,
-      "Update all names each installed extra with an update and its versions, and none that is not installed: %s" % asked)
-check(pieces_ran == ["install-obsidian?later=true", "install-converter"], "one run: each extra but the last written without a restart, the last one restarts once: %s" % pieces_ran)
+page.locator(".k-result", has_text="Updated Send to vault, rmPaprika app").wait_for(timeout=15000)
+check("Send to vault 1a2b3c4d to 5e6f7a8b" in asked and "rmPaprika app 0.3.0 to 0.4.0" in asked and "restarts its app once, after the last" in asked,
+      "Update all names each installed extra with an update and its versions: %s" % asked)
+check(pieces_ran == ["install-obsidian?later=true", "install-paprika"], "one run: each extra but the last written without a restart, the last one restarts once: %s" % pieces_ran)
 page.unroute("**/actions/install-*")
-for k in ("obsidian", "paprika", "converter"):
+for k in ("obsidian", "paprika"):
     del mine["pieces"][k]
 # Mods is optional: a tablet with neither xovi nor Vellum has no Mods tab, and the tab's address goes to its Overview
 check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Backups", "reMarkable OS", "Tools"],
@@ -585,8 +584,13 @@ page.locator(".ov-cards").wait_for(timeout=15000)
 check(page.url.rstrip("/").endswith("/tablet/" + device) and page.locator(".mods-row").count() == 0, "the Mods tab's address goes to Overview while mods are not set up: %s" % page.url)
 mine["system"]["xovi"] = "yes"
 page.reload()
+page.locator(".tablet-tabs a").nth(3).wait_for(timeout=15000)
+check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Backups", "reMarkable OS", "Tools"], "xovi on the tablet is not enough: the Mods tab waits for the Mods connection")
+page.route(re.compile(r"/ui/api/mods$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"added": True, "tablets": []})))
+page.reload()
 page.locator(".tablet-tabs a").nth(4).wait_for(timeout=15000)
-check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Mods", "Backups", "reMarkable OS", "Tools"], "once xovi is on the tablet, its Mods tab is there")
+check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Mods", "Backups", "reMarkable OS", "Tools"], "once the Mods connection is added and xovi is on the tablet, its Mods tab is there")
+page.unroute(re.compile(r"/ui/api/mods$"))
 del mine["system"]
 # a row of the reMarkable OS tab by its title, as the kit draws it
 krow = lambda title: page.locator(".tablet-section .k-row", has=page.locator(".t").filter(has_text=re.compile("^%s$" % re.escape(title))))
@@ -1057,10 +1061,13 @@ def answer_replaced(r):
         body = {"complete": True, "mods": "yes", "replaced": "20261217T190000Z.43"}
     r.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 page.route("**/ui/api/tablets/*/replaced**", answer_replaced)
+# with the Mods connection added
+page.route(re.compile(r"/ui/api/mods$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"added": True, "tablets": []})))
 front()
 # the tabs once drawn, not the page's first paint
 page.locator(".tablet-tabs a").nth(4).wait_for(timeout=15000)
 check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Mods", "Backups", "reMarkable OS", "Tools"], "a linked tablet has five tabs: %s" % page.locator(".tablet-tabs a").all_inner_texts())
+page.unroute(re.compile(r"/ui/api/mods$"))
 bk = folder("Backups")
 check(page.locator(".tablet-tabs a.on").inner_text() == "Backups", "backups have a tab of their own")
 bk.get_by_text("No backup yet").wait_for(timeout=15000)
@@ -1796,7 +1803,6 @@ def mods_row(name, state, installed=""):
 mods_tab = {"device": device, "model": "Paper Pro Move", "os": "3.29.1.0", "osver": "3.29.1.0", "vellum": True, "reenable": "unneeded", "readAt": "", "error": "", "busy": False,
             "rows": [mods_row("appload", "none"), mods_row("xovi", "installed", "2.0-r0"), mods_row("tailscale", "update", "1.0-r0"), mods_row("tripletap", "changed", "2.0-r0"),
                      {**mods_row("homecloud-converter", "none"), "source": "homecloud", "title": "Convert"},
-                     {**mods_row("homecloud-keepawake", "none"), "source": "homecloud", "title": "Keep awake"},
                      {**mods_row("homecloud-tripletap", "installed", "1.0.0"), "source": "homecloud", "title": "Triple-tap", "repair": True},
                      {**mods_row("old-mod", "none"), "fits": False, "why": "needs software before 3.29", "status": "unmaintained"}], "starred": []}
 mods_plan = {"steps": [{"verb": "add", "name": "xovi-extensions", "to": "19.0.1-r1", "why": "appload needs it"}, {"verb": "add", "name": "appload", "to": "2.0-r0"}], "problems": [], "notes": [], "restart": True}
@@ -1815,11 +1821,8 @@ def answer_mods(r):
     if u.startswith("/stars/"):
         mods_stars.append((u, json.loads(r.request.post_data)["starred"]))
         body = {"starred": ["appload"] if json.loads(r.request.post_data)["starred"] else []}
-    elif u.endswith("/selection") and "homecloud-keepawake" in r.request.post_data:
-        body = {"steps": [], "problems": [], "notes": [], "restart": False, "vellum": [], "offerTripletap": False,
-                "items": [{"name": "homecloud-keepawake", "title": "Keep awake", "install": "install-keepawake", "restarts": False, "note": "The tablet stays unlocked and uses battery while this is on."}]}
     elif u.endswith("/selection"):
-        body = {**mods_plan, "vellum": ["appload"], "offerTripletap": True, "items": []}
+        body = {**mods_plan, "vellum": ["appload"], "offerTripletap": True, "tripletapTicked": True, "items": []}
     elif u.endswith("/offer"):
         mods_offers.append(json.loads(r.request.post_data)["tripletap"])
         body = {"answered": True}
@@ -1886,12 +1889,12 @@ check("Does not fit" in page.locator(".mods-row", has_text="old-mod").inner_text
 page.get_by_label("Compatible only").check()
 page.get_by_label("Hide unmaintained").check()
 # reManager's manner: the views are underlined tabs, Installed with its count; under them the categories, each a
-# button with its count: All, Starred, Home cloud, then Vellum's
+# button with its count: All, Starred, Server packages, then Vellum's
 views = page.locator(".mods-views").get_by_role("tab").all_inner_texts()
 check([" ".join(v.split()) for v in views] == ["Discover", "Installed 3", "Upgrades"] and page.locator(".mods-views [aria-selected=true]").inner_text() == "Discover",
       "the views are Discover, Installed with its count and Upgrades: %s" % views)
 cats = [" ".join(c.split()) for c in page.get_by_role("group", name="Category").get_by_role("button").all_inner_texts()]
-check(cats == ["All 4", "Starred 0", "Home cloud 3", "Utilities 3", "Launchers 1"], "the categories each say how many: %s" % cats)
+check(cats == ["All 4", "Starred 0", "Server packages 2", "Utilities 3", "Launchers 1"], "the categories each say how many: %s" % cats)
 page.get_by_role("button", name=re.compile("^Launchers")).click()
 check(mod_names() == ["AppLoad"], "a category narrows the list to one of Vellum's categories: %s" % mod_names())
 page.get_by_role("button", name=re.compile("^All")).click()
@@ -1901,37 +1904,41 @@ page.get_by_role("option", name="dev-b (2)").click()
 check(mod_names() == ["tripletap", "xovi"], "Developer narrows the list to one developer's mods: %s" % mod_names())
 page.get_by_role("button", name="Developer").click()
 page.get_by_role("option", name="Any developer").click()
-# this server's own extras are a view of their own, chosen and installed in the same plan, with no preview
-page.get_by_role("button", name=re.compile("^Home cloud")).click()
+# this server's packages that install from Mods, Convert and Triple-tap, are a category of their own: each marked
+# Server package, with its project's own icon, chosen and installed in the same plan, with no preview
+page.get_by_role("button", name=re.compile("^Server packages")).click()
 tap_row = page.locator(".mods-row", has_text="Triple-tap")
-check("Needs repair" in tap_row.inner_text() and tap_row.get_by_role("button").count() == 0,
-      "an extra a software update broke says Needs repair, with no button of its own: %s" % tap_row.inner_text())
-check(page.locator(".mods-row").count() == 3 and page.get_by_label("Choose Convert").count() == 1 and page.get_by_label("Choose Keep awake").count() == 1
-      and page.get_by_role("button", name="Preview Convert").count() == 0,
-      "Extras lists this server's own pieces, choosable, with no preview: %s" % page.locator(".mods-row").all_inner_texts())
+check("Needs repair" in tap_row.inner_text() and tap_row.get_by_role("button").count() == 0 and page.get_by_label("Choose Triple-tap").count() == 1,
+      "a Server package a software update broke says Needs repair, and is chosen again to repair it: %s" % tap_row.inner_text())
+check(page.locator(".mods-row").count() == 2 and page.get_by_label("Choose Convert").count() == 1 and page.get_by_role("button", name="Preview Convert").count() == 0
+      and page.locator(".mods-row", has_text="Server package").count() == 2
+      and all(page.locator(".mods-row .mods-logo svg[data-brand=%s]" % b).count() == 1 for b in ["rmfakecloud", "tripletap"]),
+      "Server packages lists Convert and Triple-tap, each marked and with its icon, choosable, with no preview: %s" % page.locator(".mods-row").all_inner_texts())
+check(page.locator(".mods-row", has_text="Keep awake").count() == 0, "Keep awake is not in Mods: it installs from the tablet's Tools tab")
 page.get_by_label("Choose Convert").check()
-check(page.locator(".k-selbar").get_by_role("button", name="Install").count() == 1, "a chosen extra is installed from the selection bar")
+check(page.locator(".k-selbar").get_by_role("button", name="Install").count() == 1, "a chosen Server package is installed from the selection bar")
 page.locator(".k-selbar").get_by_role("button", name="Clear").click()
-# Keep awake: offered, never chosen by default; it needs nothing of Vellum's, says what it costs, and restarts nothing
-check(not page.get_by_label("Choose Keep awake").is_checked(), "Keep awake is not chosen by default")
-page.get_by_label("Choose Keep awake").check()
-page.locator(".k-selbar").get_by_role("button", name="Install").click()
-page.wait_for_selector("dialog .k-plan", timeout=15000)
-dialog = " ".join(page.locator("dialog").inner_text().split())
-check("No restart" in dialog and "The tablet stays unlocked and uses battery while this is on." in dialog and "Vellum works" not in dialog and link_ran == [],
-      "installing Keep awake says No restart and what it costs, and nothing runs yet: %s" % dialog)
-page.locator("dialog").get_by_role("button", name="Install", exact=True).click()
-page.wait_for_selector("text=Installed Keep awake. reMarkable UI kept running.", timeout=15000)
-check(link_ran == ["install-keepawake"] and mods_ran == [], "confirmed, only its own action runs: %s %s" % (link_ran, mods_ran))
-link_ran.clear()
 page.get_by_role("button", name=re.compile("^All")).click()
 # the settings are not under the list: Settings, at its top, opens them as a page of their own
 check(page.get_by_text("Look for upgrades every day").count() == 0, "nothing of the settings is under the list")
 page.locator(".mods-tools").get_by_role("link", name="Settings").click()
 page.wait_for_url("**/mods/settings", timeout=15000)
 page.get_by_text("Look for upgrades every day").wait_for(timeout=15000)
-check(page.get_by_role("button", name="Read again").count() == 1 and page.get_by_role("button", name="Turn off").count() == 1 and page.locator(".mods-row").count() == 0,
-      "Settings for mods is its own page: the daily check, the mod list, Turn off, and no list")
+check(page.get_by_role("button", name="Read again").count() == 1 and page.get_by_role("button", name="Remove", exact=True).count() == 1 and page.locator(".mods-row").count() == 0,
+      "Settings for mods is its own page: the daily check, the mod list, Remove, and no list")
+# removing the Mods connection asks what stays on the tablet: Vellum and the mods by default, or Vellum alone goes,
+# or Vellum and its mods; each choice says what it does, and nothing runs before the press
+ran_before = (len(link_ran), len(mods_ran))
+page.get_by_role("button", name="Remove", exact=True).click()
+leave = page.locator("dialog[open]")
+check([l.inner_text().strip() for l in leave.locator(".mods-leave label").all()] == ["Keep Vellum and the mods on the tablet", "Remove Vellum, keep the mods", "Remove Vellum and its mods"]
+      and leave.get_by_label("Keep Vellum and the mods on the tablet").is_checked() and "Nothing changes on the tablet" in leave.inner_text(),
+      "removing the Mods connection offers three choices, keeping Vellum and the mods by default")
+leave.get_by_label("Remove Vellum and its mods").check()
+check("with their settings and data" in leave.inner_text() and "restarts once" in leave.inner_text() and leave.get_by_role("button", name="Remove Vellum and the connection").count() == 1,
+      "removing Vellum and its mods says what goes with them and that the app restarts: %s" % leave.inner_text())
+leave.get_by_role("button", name="Cancel").click()
+check((len(link_ran), len(mods_ran)) == ran_before, "cancelled, nothing ran")
 page.get_by_role("link", name="Mods").first.click()
 page.wait_for_selector(".mods-row", timeout=15000)
 page.get_by_role("button", name="Order").click()
@@ -1986,12 +1993,12 @@ check("1 chosen" in page.locator(".k-selbar").inner_text(), "a chosen mod shows 
 page.locator(".k-selbar").get_by_role("button", name="Install").click()
 page.wait_for_selector("dialog .k-plan", timeout=15000)
 dialog = " ".join(page.locator("dialog").inner_text().split())
-check("Install xovi-extensions 19.0.1-r1 · appload needs it" in plan_text() and page.get_by_label("Also install triple-tap").is_checked() and "restarts once at the end" in dialog and mods_ran == [] and link_ran == [],
-      "the plan names what it brings, offers triple-tap, ticked, says the app restarts once, and nothing runs yet")
-page.get_by_label("Also install triple-tap").uncheck()
+check("Install xovi-extensions 19.0.1-r1 · appload needs it" in plan_text() and page.get_by_label("Also install Triple-tap").is_checked() and "restarts once at the end" in dialog and mods_ran == [] and link_ran == [],
+      "the plan names what it brings, recommends Triple-tap, ticked, says the app restarts once, and nothing runs yet")
+page.get_by_label("Also install Triple-tap").uncheck()
 check("reMarkable UI may stop and start again while Vellum works: then restart it from Tools to load the change" in " ".join(page.locator("dialog").inner_text().split()),
       "without an extra, the dialog says Vellum may stop and start the app and to restart it to load the change")
-page.get_by_label("Also install triple-tap").check()
+page.get_by_label("Also install Triple-tap").check()
 page.locator("dialog").get_by_role("button", name="Install", exact=True).click()
 page.wait_for_selector("text=Installed appload, Triple-tap", timeout=15000)
 check(mods_ran == ["add/appload?confirmed=add"] and link_ran == ["install-tripletap"] and mods_offers == [True],
