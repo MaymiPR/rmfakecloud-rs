@@ -44,7 +44,7 @@ export default function ServerHealth() {
       <Label>Server</Label>
       <Group>
         {list.length === 0 ? (
-          <Row icon="gear" title="Server" sub={health.disk ? `${gb(health.disk.free)} free` : ""} meta={<Status mood="ok">Online</Status>} />
+          <Row icon="gear" title="No problems" sub={health.disk ? `${gb(health.disk.free)} free` : ""} meta={<Status mood="ok">Online</Status>} />
         ) : list.map((p) => (
           <Row key={p.key} icon="alert" title={p.title} meta={<Status mood="warn">Needs you</Status>}
             sub={<>{p.sub}{p.details && <Details text={p.details} />}</>} />

@@ -383,7 +383,7 @@ check(failed_line.locator("pre").is_visible() and "No such file or directory" in
 # the Overview's Server block, for an administrator: one line while all is well, a row with Details per problem
 health = page.locator(".server-health")
 health.get_by_text("Online").wait_for(timeout=15000)
-check(health.locator(".k-row").count() == 1 and "free" in health.inner_text(), "an administrator's Overview has one Server line while all is well: %r" % health.inner_text())
+check(health.locator(".k-row").count() == 1 and "No problems" in health.inner_text() and "free" in health.inner_text(), "an administrator's Overview has one Server line while all is well: %r" % health.inner_text())
 sick = {"loops": [{"name": "sync", "lastPass": "2026-01-01T00:00:00Z", "panics": 2, "lastPanic": {"place": "src/sync.rs:10", "at": "2026-01-01T00:00:00Z"}}],
         "kept": [], "disk": {"free": 200 * 1024 ** 2}, "obsidian": [{"account": "test", "secondsAgo": 5, "error": "the vault answered 401"}]}
 page.route("**/ui/api/admin/health", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(sick)))
