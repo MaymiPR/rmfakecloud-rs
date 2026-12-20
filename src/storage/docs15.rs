@@ -18,6 +18,11 @@ pub const RMDOC_MAX_UNPACKED: u64 = if cfg!(test) { 8 << 20 } else { rmapi::uplo
 /// the files of a folder beside it (`<id>.thumbnails/`), which the library takes only that way.
 const RMDOC_MAX_IN_MEMORY: u64 = 64 << 20;
 
+/// Most bytes of a page picture the web ui is sent: the tablet's own are a few tens of kilobytes.
+pub const THUMBNAIL_MAX: u64 = 512 << 10;
+/// Most bytes of a `.content` read to find a document's first page.
+const CONTENT_MAX: u64 = 4 << 20;
+
 /// A document id as the tablet makes them (a UUID) or this server's tests do: 1 to 64 letters, digits and dashes.
 pub fn is_document_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -485,6 +490,28 @@ impl Storage {
             zw.finish()?;
         }
         Ok(buf.into_inner())
+    }
+
+    /// The tablet's picture of a document's first page, as it stored it, with the hash of its file: no rendering
+    /// here. None when the tablet made no picture of that page (a file it has not opened yet), or the picture is not
+    /// a PNG of at most [`THUMBNAIL_MAX`] bytes. Only the user's own documents are looked in.
+    pub fn first_page_thumbnail(&self, uid: &str, doc_id: &str) -> Result<Option<(String, Vec<u8>)>> {
+        let tree = self.cached_tree(uid)?;
+        let doc = tree.find_doc(doc_id)?;
+        let thumbs: std::collections::HashMap<&str, &super::tree::HashEntry> = doc.thumbnails().collect();
+        if thumbs.is_empty() {
+            return Ok(None);
+        }
+        let Some(content) = doc.files.iter().find(|f| f.is_content()) else { return Ok(None) };
+        let blobs = self.blobs(uid);
+        let Some(content) = blobs.read_at_most(&content.hash, CONTENT_MAX)? else { return Ok(None) };
+        let Ok(content) = rmapi::document::Content::parse(&content) else { return Ok(None) };
+        let Some(entry) = content.pages().first().and_then(|p| thumbs.get(p.id.as_str()).copied()) else { return Ok(None) };
+        let Some(png) = blobs.read_at_most(&entry.hash, THUMBNAIL_MAX)? else { return Ok(None) };
+        if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Ok(None);
+        }
+        Ok(Some((entry.hash.clone(), png)))
     }
 
     /// Renders a document to pdf (pdf payload with the annotations drawn on top).

@@ -12,7 +12,7 @@ use crate::user::{IntegrationConfig, User};
 use crate::util::{rfc3339nano, sanitize};
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Multipart, Path, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, head, post};
 use axum::{Json, Router};
@@ -51,6 +51,7 @@ pub fn routes() -> Router<S> {
         .route("/ui/api/documents/upload", big(post(create_document)))
         .route("/ui/api/documents/{docid}", get(get_document).delete(delete_document).patch(rename_document))
         .route("/ui/api/documents/{docid}/parent", axum::routing::patch(move_document))
+        .route("/ui/api/documents/{docid}/thumbnail", get(document_thumbnail))
         .route("/ui/api/trash/empty", post(empty_trash))
         .route("/ui/api/documents/{docid}/metadata", get(|_: Web| async { Json("TODO") }))
         .route("/ui/api/folders", post(create_folder))
@@ -409,6 +410,8 @@ struct InternalDoc {
     name: String,
     parent: String,
     size: i64,
+    /// the tablet stored a picture of a page: the list shows the first one
+    thumb: bool,
 }
 
 fn zero_time() -> String {
@@ -446,7 +449,12 @@ fn document_tree(mut docs: Vec<InternalDoc>) -> Value {
             let kids: Vec<Value> = if depth > 64 { vec![] } else { children.get(d.id.as_str()).map(|c| c.iter().map(|k| build(*k, docs, children, depth + 1)).collect()).unwrap_or_default() };
             json!({"id": d.id, "name": d.name, "children": kids, "lastModified": d.last_modified, "isFolder": true})
         } else {
-            json!({"id": d.id, "name": d.name, "type": d.file_type, "lastModified": d.last_modified, "size": d.size})
+            let mut doc = json!({"id": d.id, "name": d.name, "type": d.file_type, "lastModified": d.last_modified, "size": d.size});
+            // only when there is one, so the answer stays the Go server's for every other document
+            if d.thumb {
+                doc["thumb"] = json!(true);
+            }
+            doc
         }
     }
     let list = |ids: &[usize]| -> Vec<Value> { ids.iter().map(|i| build(*i, &docs, &children, 0)).collect() };
@@ -466,6 +474,7 @@ fn tree_from_hash_tree(t: &HashTree) -> Value {
                 last_modified: millis_to_time(&d.meta.last_modified),
                 file_type: d.shown_type(),
                 size: d.display_size(),
+                thumb: d.thumbnails().next().is_some(),
             })
             .collect(),
     )
@@ -486,6 +495,7 @@ async fn list_documents(State(app): State<S>, web: Web) -> Response {
                         typ: d.typ,
                         file_type: "TODO".into(),
                         size: 0,
+                        thumb: false,
                     })
                     .collect(),
             )
@@ -529,6 +539,34 @@ async fn get_document(State(app): State<S>, web: Web, Path(docid): Path<String>,
         Ok(Err(e)) => err500(e),
         Err(e) => err500(e),
     }
+}
+
+/// The tablet's picture of a document's first page, for its row in the list: the stored PNG, never rendered here.
+/// Found only in the signed-in user's own documents. Its validator is the picture's hash, so a page the tablet drew
+/// again is a new picture; 404 when there is none, and the row keeps its plain tile.
+async fn document_thumbnail(State(app): State<S>, web: Web, Path(docid): Path<String>, headers: HeaderMap) -> Response {
+    if !web.sync15 || !crate::storage::docs15::is_document_id(&docid) {
+        return status(StatusCode::NOT_FOUND);
+    }
+    let st = app.st.clone();
+    let uid = web.uid.clone();
+    let found = tokio::task::spawn_blocking(move || st.first_page_thumbnail(&uid, &docid)).await;
+    let (hash, png) = match found {
+        Ok(Ok(Some(t))) => t,
+        Ok(Ok(None)) => return status(StatusCode::NOT_FOUND),
+        // no such document of this user's, or a file of it missing: the same answer as no picture
+        Ok(Err(_)) => return status(StatusCode::NOT_FOUND),
+        Err(e) => return err500(e),
+    };
+    let etag = format!("\"{hash}\"");
+    let fresh = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(',').any(|t| t.trim() == etag));
+    let mut resp = if fresh { status(StatusCode::NOT_MODIFIED) } else { bytes_response(png, "image/png") };
+    let h = resp.headers_mut();
+    if let Ok(v) = HeaderValue::from_str(&etag) {
+        h.insert(header::ETAG, v);
+    }
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    resp
 }
 
 #[derive(Deserialize)]
@@ -1443,7 +1481,7 @@ mod tests {
     }
 
     fn doc(id: &str, name: &str, typ: &str, parent: &str) -> InternalDoc {
-        InternalDoc { id: id.into(), last_modified: zero_time(), typ: typ.into(), file_type: "pdf".into(), name: name.into(), parent: parent.into(), size: 1 }
+        InternalDoc { thumb: false, id: id.into(), last_modified: zero_time(), typ: typ.into(), file_type: "pdf".into(), name: name.into(), parent: parent.into(), size: 1 }
     }
 
     /// A reMarkable document uploaded again is refused with its id; with `copy=yes` it is imported beside it under a
@@ -1503,6 +1541,71 @@ mod tests {
         let tree: Value = http.get(format!("{base}/ui/api/documents")).bearer_auth(&token).send().await.unwrap().json().await.unwrap();
         let names = |k: &str| tree[k].as_array().map(|a| a.iter().map(|e| e["id"].as_str().unwrap().to_string()).collect::<Vec<_>>()).unwrap_or_default();
         assert_eq!((names("Entries"), names("Trash")), (vec![new_id.clone()], vec![id.to_string()]));
+    }
+
+    /// A row's picture is the tablet's own of the first page, for the owner only: 304 while it is the same picture,
+    /// 404 for another user's document, one without a picture, or a picture that is no PNG or too large.
+    #[tokio::test]
+    async fn a_document_s_first_page_picture_is_its_owner_s_alone() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::for_tests();
+        cfg.data_dir = dir.path().to_path_buf();
+        let app = super::super::App::new(std::sync::Arc::new(cfg)).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = super::super::router(app.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let http = reqwest::Client::new();
+        let login = |who: &'static str, pass: &'static str| http.post(format!("{base}/ui/api/login")).json(&json!({"email": who, "password": pass})).send();
+        let token = login("owner", "a-test-password").await.unwrap().text().await.unwrap();
+        let made = http.post(format!("{base}/ui/api/users")).bearer_auth(&token).json(&json!({"userid": "friend", "email": "friend@example.com", "newPassword": "another-test-password"})).send().await.unwrap();
+        assert!(made.status().is_success(), "{}", made.status());
+        let friend = login("friend", "another-test-password").await.unwrap().text().await.unwrap();
+        let png = |shade: u8| {
+            let mut out = Vec::new();
+            image::DynamicImage::ImageLuma8(image::GrayImage::from_pixel(4, 5, image::Luma([shade]))).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+            out
+        };
+        // pages "b" then "a" in the file, "a" first by its place
+        let upload = |id: &'static str, name: &'static str, first: Vec<u8>, second: Vec<u8>| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file(format!("{id}.metadata"), opts).unwrap();
+            zip.write_all(format!(r#"{{"visibleName": "{name}", "type": "DocumentType", "parent": ""}}"#).as_bytes()).unwrap();
+            zip.start_file(format!("{id}.content"), opts).unwrap();
+            zip.write_all(br#"{"fileType": "notebook", "formatVersion": 2, "cPages": {"pages": [{"id": "b", "idx": {"value": "bb"}}, {"id": "a", "idx": {"value": "ba"}}]}}"#).unwrap();
+            zip.start_file(format!("{id}.thumbnails/a.png"), opts).unwrap();
+            zip.write_all(&first).unwrap();
+            zip.start_file(format!("{id}.thumbnails/b.png"), opts).unwrap();
+            zip.write_all(&second).unwrap();
+            let form = reqwest::multipart::Form::new().text("parent", "root").part("file", reqwest::multipart::Part::bytes(zip.finish().unwrap().into_inner()).file_name(format!("{name}.rmdoc")));
+            http.post(format!("{base}/ui/api/documents/upload")).bearer_auth(&token).multipart(form).send()
+        };
+        let id = "5e5e5e5e-0000-4000-8000-00000000f1a5";
+        assert_eq!(upload(id, "Sketch", png(10), png(200)).await.unwrap().status(), 200);
+        let pic = |id: &str, who: &str| http.get(format!("{base}/ui/api/documents/{id}/thumbnail")).bearer_auth(who.to_string()).send();
+        let got = pic(id, &token).await.unwrap();
+        assert_eq!(got.status(), 200);
+        assert_eq!(got.headers()["content-type"], "image/png");
+        assert_eq!(got.headers()["cache-control"], "private, no-cache");
+        let etag = got.headers()["etag"].to_str().unwrap().to_string();
+        assert_eq!(got.bytes().await.unwrap().to_vec(), png(10), "the first page's picture");
+        let again = http.get(format!("{base}/ui/api/documents/{id}/thumbnail")).bearer_auth(&token).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(again.status(), 304, "the same picture is not sent again");
+        assert_eq!(pic(id, &friend).await.unwrap().status(), 404, "another user's document has no picture for this user");
+        assert_eq!(pic("not an id", &token).await.unwrap().status(), 404);
+        let tree: Value = http.get(format!("{base}/ui/api/documents")).bearer_auth(&token).send().await.unwrap().json().await.unwrap();
+        assert_eq!(tree["Entries"][0]["thumb"], true, "{tree}");
+        // a first page whose picture is no PNG, or larger than the cap, has none
+        let id2 = "5e5e5e5e-0000-4000-8000-00000000f1a6";
+        assert_eq!(upload(id2, "Not a picture", b"<svg/>".to_vec(), png(1)).await.unwrap().status(), 200);
+        assert_eq!(pic(id2, &token).await.unwrap().status(), 404);
+        let id3 = "5e5e5e5e-0000-4000-8000-00000000f1a7";
+        let mut huge = png(1);
+        huge.resize(crate::storage::docs15::THUMBNAIL_MAX as usize + 1, 0);
+        assert_eq!(upload(id3, "Too large", huge, png(1)).await.unwrap().status(), 200);
+        assert_eq!(pic(id3, &token).await.unwrap().status(), 404);
     }
 
     /// The web ui's sign-in answer is the claims, never the token; other clients still get the token.

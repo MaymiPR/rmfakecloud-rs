@@ -523,6 +523,7 @@ export default function Documents() {
           <div className="k-group docs-list" ref={table}>
             {rows.map((r) => (
               <Row key={r.id} keep icon={iconOf(r)} thumb={r.isFolder ? "folder" : "paper"}
+                picture={r.thumb ? apiService.pictureOf(r) : undefined}
                 className={`doc-row${r.isFolder ? " is-folder" : ""}${picked.includes(r.id) ? " picked" : ""}${dropOn === r.id ? " drop-target" : ""}${inTrash ? "" : " movable"}`}
                 lead={<input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} />}
                 title={inTrash
