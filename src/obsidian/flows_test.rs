@@ -2225,13 +2225,14 @@ async fn a_renamed_note_keeps_its_notebook_and_what_is_written_in_it() {
     assert_eq!(st.cached_tree(uid).unwrap().docs.iter().filter(|d| d.meta.parent == "trash").count(), 0, "nothing went to the trash");
 }
 
-/// A note deleted in the vault whose document is a notebook, or is written on: the document goes to Archive with
-/// everything in it, whatever is chosen for removals.
+/// With handwriting kept, a note deleted in the vault whose document is a notebook, or is written on: the document
+/// goes to Archive with everything in it, whatever is chosen for removals.
 #[tokio::test]
 async fn a_deleted_note_s_notebook_goes_to_archive() {
     let uid = "arch";
     let (dir, st, link) = vault_and_account(uid).await;
     let mut e = Engine::open(st.clone(), crate::hub::Hub::new(), None, uid, link, dir.path().join("obsidian-state.json")).await.unwrap();
+    e.request("keepHandwriting", Some("on"), None, None, "the test").await;
     e.vault.write(SETTINGS_FILE, serde_json::json!({"send": {"Notes": true}, "deletions": {"removal": "permanent"}}).to_string().as_bytes(), OLD).await.unwrap();
     e.vault.write("Notes/Trip.md", b"# Trip\nPack the bags, book the train and call the hotel before Friday.\n", OLD).await.unwrap();
     e.run_once().await.unwrap();
@@ -2301,6 +2302,140 @@ async fn the_plugin_asks_for_a_sync_and_for_import_files() {
     // the menu's last use, as the sync loop hands it over
     e.menu = Some((1_700_000_000, "Convert to PDF".into()));
     assert_eq!(e.status_value()["menu"], serde_json::json!({"at": 1_700_000_000, "what": "Convert to PDF"}));
+}
+
+/// One note sent, switched to a notebook and deleted in the vault. The notebook's id.
+async fn deleted_note_s_notebook(e: &mut Engine, name: &str) -> String {
+    let rel = format!("Notes/{name}.md");
+    e.vault.write(&rel, b"# Trip\nPack the bags, book the train and call the hotel before Friday.\n", OLD).await.unwrap();
+    e.run_once().await.unwrap();
+    let switched = e.switch_note(&rel, "notebook").await;
+    assert_eq!(switched.as_ref().map(|s| s.0.as_str()).ok(), Some("notebook"), "{name}: {switched:?} {:?}", e.log);
+    e.run_once().await.unwrap();
+    let id = e.acc.list().unwrap().docs[&format!("Obsidian/Notes/{name}")].id.clone();
+    e.vault.delete(&rel).await.unwrap();
+    for _ in 0..2 {
+        e.run_once().await.unwrap();
+    }
+    id
+}
+
+/// Handwriting is not kept unless asked for: a deleted note's notebook follows the rule for removals, to the
+/// reMarkable's trash or deleted for good. Keeping is asked for by a request and held by the server: a settings
+/// file written without it, or with a field of that name, changes nothing, and the choice outlives a restart.
+#[tokio::test]
+async fn a_deleted_note_s_notebook_follows_the_removal_rule_unless_handwriting_is_kept() {
+    for (uid, permanent) in [("ink-trash", false), ("ink-gone", true)] {
+        let (dir, st, link) = vault_and_account(uid).await;
+        let state = dir.path().join("obsidian-state.json");
+        let mut e = Engine::open(st.clone(), crate::hub::Hub::new(), None, uid, link.clone(), state.clone()).await.unwrap();
+        let removal = if permanent { serde_json::json!({"removal": "permanent", "agreed": true}) } else { serde_json::json!({"removal": "trash"}) };
+        let settings = |extra: serde_json::Value| {
+            let mut v = serde_json::json!({"send": {"Notes": true}, "deletions": removal.clone()});
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            v.to_string().into_bytes()
+        };
+        e.vault.write(SETTINGS_FILE, &settings(serde_json::json!({})), OLD).await.unwrap();
+        // a note that stays, so the folder is never empty and stays chosen
+        e.vault.write("Notes/Stay.md", b"# Stay\nThis note stays where it is, all through the test.\n", OLD).await.unwrap();
+        let parent_of_doc = |id: &str| st.cached_tree(uid).unwrap().docs.iter().find(|d| d.entry.entry_name == id).map(|d| d.meta.parent.clone());
+
+        // the missing field, which is every setup from before: not kept
+        assert!(!e.state.keep_handwriting && e.status_value()["keepHandwriting"] == serde_json::json!(false));
+        let first = deleted_note_s_notebook(&mut e, "First").await;
+        let listed = e.acc.list().unwrap();
+        assert!(!listed.docs.keys().any(|p| p.starts_with("Obsidian/Archive")), "{:?} {:?}", listed.docs.keys().collect::<Vec<_>>(), e.log);
+        if permanent {
+            assert_eq!(parent_of_doc(&first), None, "deleted for good: {:?}", e.log);
+        } else {
+            assert_eq!(parent_of_doc(&first).as_deref(), Some("trash"), "in the reMarkable's trash: {:?}", e.log);
+        }
+
+        // a field of that name in the settings file is not read
+        e.vault.write(SETTINGS_FILE, &settings(serde_json::json!({"keepHandwriting": true, "ink": {"keep": true}})), OLD + 1).await.unwrap();
+        e.run_once().await.unwrap();
+        assert!(!e.state.keep_handwriting, "{:?}", e.log);
+
+        // asked for by a request: kept, and the next notebook goes to Archive
+        e.vault.write(SETTINGS_FILE, &settings(serde_json::json!({"requests": [{"id": "k1", "type": "keepHandwriting", "target": "on"}, {"id": "k0", "type": "keepHandwriting", "target": "yes"}]})), OLD + 2).await.unwrap();
+        e.run_once().await.unwrap();
+        assert!(e.state.keep_handwriting && e.status_value()["keepHandwriting"] == serde_json::json!(true), "{:?}", e.log);
+        let second = deleted_note_s_notebook(&mut e, "Second").await;
+        assert_eq!(e.acc.list().unwrap().docs.get("Obsidian/Archive/Notes/Second").map(|n| n.id.clone()), Some(second.clone()), "{:?}", e.log);
+
+        // the file as an older plugin rewrites it, without the request: still kept, also after a restart
+        e.vault.write(SETTINGS_FILE, &settings(serde_json::json!({"requests": []})), OLD + 3).await.unwrap();
+        e.run_once().await.unwrap();
+        drop(e);
+        let mut e = Engine::open(st.clone(), crate::hub::Hub::new(), None, uid, link, state).await.unwrap();
+        e.run_once().await.unwrap();
+        assert!(e.state.keep_handwriting, "{:?}", e.log);
+        // what is in Archive already stays there when keeping is switched off again
+        e.request("keepHandwriting", Some("off"), None, None, "the test").await;
+        e.run_once().await.unwrap();
+        assert!(!e.state.keep_handwriting && e.acc.list().unwrap().docs.contains_key("Obsidian/Archive/Notes/Second"), "{:?}", e.log);
+    }
+}
+
+/// Notebooks of notes whose folder is no longer sent are removals like any other: more than a few wait for the OK,
+/// kept or not. Allowed, they go to the reMarkable's trash; with handwriting kept, to Archive. A document kept
+/// with a note's record follows in the same way, and is not deleted while removals use the trash.
+#[tokio::test]
+async fn the_notebooks_of_a_folder_no_longer_sent_wait_for_the_ok() {
+    for (uid, keep) in [("guard-off", false), ("guard-keep", true)] {
+        let (dir, st, link) = vault_and_account(uid).await;
+        let mut e = Engine::open(st.clone(), crate::hub::Hub::new(), None, uid, link, dir.path().join("obsidian-state.json")).await.unwrap();
+        if keep {
+            e.request("keepHandwriting", Some("on"), None, None, "the test").await;
+        }
+        e.vault.write(SETTINGS_FILE, serde_json::json!({"send": {"Notes": true}}).to_string().as_bytes(), OLD).await.unwrap();
+        for n in 0..6 {
+            e.vault.write(&format!("Notes/Note {n}.md"), format!("# Note {n}\nNote {n} has a line of its own to send, and one more.\n").as_bytes(), OLD).await.unwrap();
+        }
+        e.run_once().await.unwrap();
+        let mut ids = Vec::new();
+        for n in 0..6 {
+            assert_eq!(e.switch_note(&format!("Notes/Note {n}.md"), "notebook").await.unwrap().0, "notebook");
+            e.run_once().await.unwrap();
+            ids.push(e.acc.list().unwrap().docs[&format!("Obsidian/Notes/Note {n}")].id.clone());
+        }
+        // a PDF kept with the first note's record, as a switch leaves one
+        let key = e.notes.get("Notes/Note 0.md").unwrap().key.clone();
+        let spare = st.create_from_rmdoc(uid, "", &st.export_rmdoc(uid, &ids[1]).unwrap(), Some("11111111-1111-4111-8111-111111111111")).unwrap();
+        st.update_blob_document(uid, &spare.id, "Spare of note 0", "").unwrap();
+        let rmdoc = st.export_rmdoc(uid, &spare.id).unwrap();
+        st.delete_blob_document(uid, &spare.id).unwrap();
+        e.notes.keep(&key, "notebook", &rmdoc).unwrap();
+        let parent = |id: &str| st.cached_tree(uid).unwrap().docs.iter().find(|d| d.entry.entry_name == id).map(|d| d.meta.parent.clone());
+        let folders: Vec<Option<String>> = ids.iter().map(|id| parent(id)).collect();
+
+        e.vault.write(SETTINGS_FILE, serde_json::json!({"send": {}}).to_string().as_bytes(), OLD + 1).await.unwrap();
+        for _ in 0..2 {
+            e.run_once().await.unwrap();
+        }
+        let waiting = e.state.waiting.clone().expect("six removals wait");
+        assert_eq!(waiting.count, 6, "{:?}", e.log);
+        assert_eq!(ids.iter().map(|id| parent(id)).collect::<Vec<_>>(), folders, "nothing moved while it waits: {:?}", e.log);
+        assert!(!e.notes.kept_list(&key).is_empty(), "the kept document waits too");
+
+        e.state.approved.push(waiting.id);
+        for _ in 0..2 {
+            e.run_once().await.unwrap();
+        }
+        assert!(e.state.waiting.is_none() && e.notes.is_empty(), "{:?}", e.log);
+        let listed = e.acc.list().unwrap();
+        let tree = st.cached_tree(uid).unwrap();
+        let spare_at: Vec<&str> = tree.docs.iter().filter(|d| d.meta.document_name == "Spare of note 0").map(|d| d.meta.parent.as_str()).collect();
+        if keep {
+            assert!((0..6).all(|n| listed.docs.get(&format!("Obsidian/Archive/Notes/Note {n}")).map(|d| &d.id) == Some(&ids[n])), "{:?} {:?}", listed.docs.keys().collect::<Vec<_>>(), e.log);
+            assert!(spare_at.is_empty() && e.log.iter().any(|l| l.contains("Archive: \"Spare of note 0\"")), "{spare_at:?} {:?}", e.log);
+        } else {
+            assert!(ids.iter().all(|id| parent(id).as_deref() == Some("trash")), "{:?}", e.log);
+            assert!(!listed.docs.keys().any(|p| p.starts_with("Obsidian/Archive")), "{:?}", listed.docs.keys().collect::<Vec<_>>());
+            assert_eq!(spare_at, ["trash"], "{:?}", e.log);
+        }
+        assert!(e.notes.orphans().is_empty() && (0..6).all(|n| e.exists(&format!("Notes/Note {n}.md"))), "{:?}", e.log);
+    }
 }
 
 const OLD_STATUS: &str = "reMarkable/rMObsidian status.json";

@@ -577,6 +577,15 @@ impl Account {
         self.archive(listing, &doc.id)
     }
 
+    /// A document kept as an .rmdoc goes into the reMarkable's own trash. Returns its name.
+    pub fn trash_kept(&mut self, data: &[u8]) -> Result<String> {
+        let doc = self.st.create_from_rmdoc(&self.uid, "", data, None)?;
+        self.st.update_blob_document(&self.uid, &doc.id, &doc.name, TRASH)?;
+        self.changed = true;
+        self.audit(format_args!("document {}: kept with a note that is gone, moved to the reMarkable's trash (\"{}\")", doc.id, doc.name));
+        Ok(doc.name)
+    }
+
     /// Moves or renames a document. `to` is its new path.
     pub fn move_doc(&mut self, listing: &mut Listing, from: &str, to: &str) -> Result<()> {
         let node = listing.docs.get(from).cloned().ok_or_else(|| anyhow!("{from} is not on the reMarkable"))?;
