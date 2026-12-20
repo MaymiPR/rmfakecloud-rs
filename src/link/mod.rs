@@ -2808,12 +2808,26 @@ impl Links {
     /// nothing happened, leaves none.
     pub async fn run(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
         let result = self.run_once(device, action, input).await;
-        if !matches!(result, Err(LinkError::NotLinked)) {
-            if let Some(e) = timeline::of_action(action.name(), &result) {
-                self.note(device, e);
+        match &result {
+            Err(LinkError::NotLinked) => {}
+            // a press refused because another action holds the tablet did nothing: the log says so, the timeline not
+            Err(LinkError::HeldBy(h)) => tracing::info!(target: "audit", "tablet link: {} of device {device}: refused, {h} holds the tablet", action.name()),
+            _ => {
+                if let Some(e) = timeline::of_action(action.name(), &result) {
+                    self.note(device, e);
+                }
             }
         }
         result
+    }
+
+    /// The action that runs on a tablet now, by its word, and since when: from its mark, which it writes once it holds
+    /// the tablet.
+    pub fn running_action(&self, device: &str) -> Option<(String, chrono::DateTime<chrono::Utc>)> {
+        let path = self.running_mark(device)?;
+        let name = std::fs::read_to_string(&path).ok()?.trim().to_string();
+        let since = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+        (!name.is_empty()).then(|| (name, since.into()))
     }
 
     /// The file that names the action running on a tablet.
@@ -2839,9 +2853,17 @@ impl Links {
     }
 
     async fn run_once(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
-        let _held = self.hold_after_reads(device, &format!("another action ({})", action.name())).await?;
+        // the hold names the action as the page does ("installing Tailscale"), not by its word
+        let doing = plain::action(action.name()).map(|(_, _, doing, _)| doing);
+        let named = doing.map(|d| format!("{}{}", d[..1].to_lowercase(), &d[1..])).unwrap_or_else(|| action.name().to_string());
+        let _held = self.hold_after_reads(device, &format!("another action ({named})")).await?;
         // only the action that holds the tablet marks it, and it lets the mark go before the hold (declared after it)
         let _running = Running::mark(self, device, action);
+        // its start, on the timeline and in the log, for anyone who opens the page while it runs
+        if let (Some(doing), Some((kind, ..))) = (doing, plain::action(action.name())) {
+            tracing::info!(target: "audit", "tablet link: {} of device {device}: started", action.name());
+            self.note(device, timeline::Event::new(kind, format!("{doing} started"), "It runs on the tablet; its end is said here too.", "ok"));
+        }
         let mut info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
         action.plan_for(&input.upstream).check().map_err(LinkError::Refused)?;
         if matches!(action, Action::Pair | Action::Reapply) && (input.upstream.is_empty() || crate::tablet::redirected(&input.upstream)) {
@@ -3258,7 +3280,12 @@ impl Links {
                         let mut conn = Self::reach(&info).await?;
                         conn.key(&key).await?;
                         let (archive, sum) = tailscale::fetch(&info.board).await.map_err(LinkError::Refused)?;
-                        let out = conn.run_for(&format!("tailscale-file {sum}"), &archive, VELLUM_WRITE).await?;
+                        // the step is named in the log and in a failure, so a cut upload is told from a cut setup
+                        tracing::info!(target: "audit", "tablet link: install-tailscale of device {device}: sending {} MB", archive.len() / 1_000_000);
+                        let out = conn.run_for(&format!("tailscale-file {sum}"), &archive, VELLUM_WRITE).await.map_err(|e| match e {
+                            LinkError::Failed(m) => LinkError::Failed(format!("{m} while Tailscale's programs were sent to it; nothing on the tablet changed")),
+                            other => other,
+                        })?;
                         drop(archive);
                         if out.code != Some(0) || !out.stdout.starts_with("homecloud-link written") {
                             return Err(LinkError::Failed(format!("the tablet did not keep Tailscale's programs, and Tailscale runs as it did: {}", said_err(&out))));

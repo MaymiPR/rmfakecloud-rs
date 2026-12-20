@@ -1,0 +1,7 @@
+/* A Server package's row. A press's progress or result takes the row's full width on a line of its own under the
+   name, so a long sentence never squeezes the name to nothing (on Tools the buttons do not wrap at desktop widths). */
+.k-row.pkg-row > .main { min-width: 8rem; }
+.k-row.pkg-row:has(> .x > .k-progress, > .x > .k-result) > .x {
+  grid-column: 1 / -1; grid-row: 2; margin-left: 0; flex-wrap: wrap; justify-content: stretch;
+}
+.k-row.pkg-row > .x > .k-progress, .k-row.pkg-row > .x > .k-result { flex: 1 1 100%; padding-left: 0; padding-right: 0; }

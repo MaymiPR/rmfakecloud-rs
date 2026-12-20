@@ -5676,7 +5676,8 @@ async fn the_timeline_says_the_link_and_each_action_with_its_cause() {
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     let cloud = Input { cloud_url: "https://cloud.example.com/".into(), uid: "admin".into(), ..Input::default() };
     links.run(DEVICE, Action::InstallPatches, &cloud).await.unwrap();
-    // refused before the tablet is reached, out of reach, or held by another action: said too, with why
+    // refused before the tablet is reached, or out of reach: said too, with why; held by another action: the press did
+    // nothing, and only the log says so
     assert!(links.run(DEVICE, Action::InstallPatches, &Input::default()).await.is_err());
     let held = links.hold_as(DEVICE, "another action (restart)").unwrap();
     assert!(matches!(links.run(DEVICE, Action::InstallTailscale, &Input::default()).await, Err(LinkError::HeldBy(_))));
@@ -5691,14 +5692,31 @@ async fn the_timeline_says_the_link_and_each_action_with_its_cause() {
         said,
         [
             ("link", "Linked to this server", "ok"),
+            ("install", "Installing the patches started", "ok"),
             ("install", "Patches installed", "ok"),
+            ("install", "Installing the patches started", "ok"),
             ("error", "Installing the patches did not work", "bad"),
-            ("error", "Installing Tailscale did not work", "bad"),
+            ("install", "Installing Tailscale started", "ok"),
             ("error", "Installing Tailscale did not work", "bad"),
         ],
         "{t:?}"
     );
-    assert!(t[2].cause.contains("This server has no address for the tablet") && t[3].cause.contains("another action (restart) runs on this tablet now"), "{t:?}");
+    assert!(t[4].cause.contains("This server has no address for the tablet") && t[6].cause.contains("not reachable"), "{t:?}");
+    // the action that holds the tablet is said by its word and since when, for its row on any page
+    {
+        let mark = Running::mark(&links, DEVICE, Action::InstallTailscale);
+        let (name, since) = links.running_action(DEVICE).unwrap();
+        assert_eq!(name, "install-tailscale");
+        assert!((chrono::Utc::now() - since).num_seconds() < 60);
+        drop(mark);
+        assert!(links.running_action(DEVICE).is_none());
+    }
+    // the hold names the action as the page does
+    {
+        let _run = links.hold_as(DEVICE, "another action (installing Tailscale)").unwrap();
+        let refused = links.run(DEVICE, Action::Restart, &Input::default()).await;
+        assert!(matches!(&refused, Err(LinkError::HeldBy(h)) if h == "another action (installing Tailscale)"), "{refused:?}");
+    }
     // an action running when this server stopped: nothing ended it, so the next start says it did not finish
     assert!(!links.folder(DEVICE).join("running").exists(), "an action that ended leaves no mark");
     // the action that holds the tablet keeps its mark when a second press is refused as busy

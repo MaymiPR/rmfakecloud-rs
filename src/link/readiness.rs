@@ -180,7 +180,13 @@ async fn readiness(State(app): State<S>, admin: Admin, Path(device): Path<String
     // what runs now is said by the server; the read runs beside it, and says the battery and the starts all the same
     let running = app.links.running(&device);
     let read = app.links.ready_kept(&device).await;
-    Json(answer(&read, running.as_deref(), awake, last_seen.as_deref())).into_response()
+    let mut said = answer(&read, running.as_deref(), awake, last_seen.as_deref());
+    // the action that holds it, by its word and since when, so its row says so on any page that opens meanwhile
+    if let (Some(busy), Some((action, since))) = (said["busy"].as_object_mut(), app.links.running_action(&device)) {
+        busy.insert("action".into(), json!(action));
+        busy.insert("since".into(), json!(since.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+    }
+    Json(said).into_response()
 }
 
 #[cfg(test)]
