@@ -33,7 +33,7 @@ line = page.locator(".rail a.server-update")
 check(line.get_attribute("href").endswith("/settings/server#updates") and "Update available: 1.2.0" in line.get_attribute("aria-label")
       and line.inner_text().replace("\n", " ").strip().startswith("Server Online v") and "Update available" not in page.locator(".rail").inner_text(),
       "an update makes the rail's dot blue, with no sentence: the line opens the Updates tab and names the version: %r" % line.inner_text())
-check(updates.get_by_label("Commands to update").inner_text() == "docker compose pull\ndocker compose up -d", "an update shows the two commands to run on the host")
+check(updates.get_by_label("Update steps").inner_text() == "docker compose pull\ndocker compose up -d", "an update shows the two lines to run on the host")
 page.context.grant_permissions(["clipboard-read", "clipboard-write"])
 updates.get_by_role("button", name="Copy").click()
 copied = page.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n")
