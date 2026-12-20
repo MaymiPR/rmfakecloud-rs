@@ -494,11 +494,11 @@ page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart
 # picture is not asked for
 with open(os.path.join(os.path.dirname(__file__), "..", "fixtures", "rm6", "writing_tools.rm"), "rb") as f:
     ink = f.read()
-for doc_id, name, kind in (("5e5e5e5e-0000-4000-8000-00000000e2f2", "Drawn on the server", "notebook"), ("5e5e5e5e-0000-4000-8000-00000000e2f3", "A PDF with no picture", "pdf")):
+for doc_id, name, file_kind in (("5e5e5e5e-0000-4000-8000-00000000e2f2", "Drawn on the server", "notebook"), ("5e5e5e5e-0000-4000-8000-00000000e2f3", "A PDF with no picture", "pdf")):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr(doc_id + ".metadata", '{"visibleName": "%s", "type": "DocumentType", "parent": ""}' % name)
-        z.writestr(doc_id + ".content", '{"fileType": "%s", "formatVersion": 2, "cPages": {"pages": [{"id": "p1", "idx": {"value": "ba"}}]}}' % kind)
+        z.writestr(doc_id + ".content", '{"fileType": "%s", "formatVersion": 2, "cPages": {"pages": [{"id": "p1", "idx": {"value": "ba"}}]}}' % file_kind)
         z.writestr(doc_id + "/p1.rm", ink)
     page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": name + ".rmdoc", "mimeType": "application/zip", "buffer": buf.getvalue()}})
 asked = []
