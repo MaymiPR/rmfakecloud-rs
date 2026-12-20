@@ -595,7 +595,8 @@ tab = folder("Tools")
 tools_text("By rmfakecloud-proxy-rs.")
 check(TOOLS_ROW("Cloud proxy").get_by_role("button").count() == 0 and "Version 1.0.0." in TOOLS_ROW("Cloud proxy").text_content() and TOOLS_ROW("Reconnect").get_by_role("button").count() == 0,
       "the Rust proxy shows its own version and no button that would replace it")
-check(TOOLS_ROW("Triple-tap").count() == 0 and TOOLS_ROW("Convert").count() == 0, "Triple-tap and Convert install from Mods only, so Tools has no row for them")
+check(TOOLS_ROW("rmTripletap").count() == 1 and TOOLS_ROW("rmTripletap").get_by_role("button").count() == 0 and TOOLS_ROW("rmConvert").count() == 1,
+      "rmTripletap and rmConvert are Server packages on Tools, the Rust rmTripletap with no button that would replace it")
 mine["pieces"] = original
 # each extra's settings on the tablet, checked against the token the server keeps: Repair is on that extra's own row,
 # offered only when its token is refused
@@ -648,21 +649,22 @@ check("rmObsidian patches 1a2b3c4d to 5e6f7a8b" in asked and "rmPaprika app 0.3.
       "Update all names each installed extra with an update and its versions: %s" % asked)
 check(pieces_ran == ["install-obsidian?later=true", "install-paprika"], "one run: each extra but the last written without a restart, the last one restarts once: %s" % pieces_ran)
 page.unroute("**/actions/install-*")
-# Tailscale: Vellum's runs now; Reinstall puts this server's own in its place, asked first, with no restart of the app
+# Tailscale: Vellum's runs now, said as its state; Install puts this server's own over it, asked first, with no
+# restart of the app; Vellum's is not removed from here
 mine["pieces"]["tailscale"] = {"state": "changed", "installed": "Vellum's", "pinned": "1.104.5"}
 page.reload()
 tab = folder("Tools")
-tools_text("Vellum's Tailscale runs now")
-check(tbuttons("Tailscale") == ["Remove", "Reinstall"], "Tailscale has its Remove and its Reinstall: %s" % tbuttons("Tailscale"))
+tools_text("Vellum's")
+check(tmarks("Tailscale") == ["Vellum's"] and tbuttons("Tailscale") == ["Install"], "a Tailscale the tablet has is recognised, with Install over it: %s %s" % (tmarks("Tailscale"), tbuttons("Tailscale")))
 ts_ran = []
 page.route("**/actions/install-tailscale*", lambda r: (ts_ran.append(r.request.url.rsplit("/", 1)[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"tailscale": {"version": "1.104.5", "running": True, "last": "running"}}))))
-TOOLS_ROW("Tailscale").get_by_role("button", name="Reinstall").click()
+TOOLS_ROW("Tailscale").get_by_role("button", name="Install").click()
 sheet = page.locator("dialog[open]")
 check("No restart. The tablet's app keeps running." in sheet.inner_text() and "the sign-in the tablet has" in sheet.inner_text() and ts_ran == [],
       "Tailscale's install asks first, keeps the sign-in and restarts nothing: %s" % sheet.inner_text())
-sheet.get_by_role("button", name="Reinstall").click()
+sheet.get_by_role("button", name="Install").click()
 page.locator(".k-result", has_text="Tailscale installed").wait_for(timeout=10000)
-check(len(ts_ran) == 1 and ts_ran[0].startswith("install-tailscale"), "Reinstall runs install-tailscale once: %s" % ts_ran)
+check(len(ts_ran) == 1 and ts_ran[0].startswith("install-tailscale"), "Install runs install-tailscale once: %s" % ts_ran)
 page.unroute("**/actions/install-tailscale*")
 for k in ("obsidian", "paprika", "tailscale"):
     del mine["pieces"][k]
@@ -2077,20 +2079,30 @@ page.get_by_role("option", name="dev-b (2)").click()
 check(mod_names() == ["tripletap", "xovi"], "Developer narrows the list to one developer's mods: %s" % mod_names())
 page.get_by_role("button", name="Developer").click()
 page.get_by_role("option", name="Any developer").click()
-# this server's packages that install from Mods, Convert and Triple-tap, are a category of their own: each marked
-# Server package, with its project's own icon, chosen and installed in the same plan, with no preview
+# this server's packages are a category of their own, the same rows as on Tools: with the Mods tab, their buttons are
+# here and Tools shows their states only
+had_pieces = dict(mine["pieces"])
+mine["pieces"].update({"tripletap": {"state": "current", "installed": "1.1.1", "pinned": "1.1.1"}, "converter": {"state": "none", "installed": "", "pinned": "1.0"},
+                       "tailscale": {"state": "changed", "installed": "Vellum's", "pinned": "1.104.5"}})
+page.reload()
+page.wait_for_selector(".mods-row", timeout=15000)
 page.get_by_role("button", name=re.compile("^Server packages")).click()
-tap_row = page.locator(".mods-row", has_text="Triple-tap")
-check("Needs repair" in tap_row.inner_text() and tap_row.get_by_role("button").count() == 0 and page.get_by_label("Choose Triple-tap").count() == 1,
-      "a Server package a software update broke says Needs repair, and is chosen again to repair it: %s" % tap_row.inner_text())
-check(page.locator(".mods-row").count() == 2 and page.get_by_label("Choose Convert").count() == 1 and page.get_by_role("button", name="Preview Convert").count() == 0
-      and page.locator(".mods-row", has_text="Server package").count() == 2
-      and all(page.locator(".mods-row .mods-logo svg[data-brand=%s]" % b).count() == 1 for b in ["rmfakecloud", "tripletap"]),
-      "Server packages lists Convert and Triple-tap, each marked and with its icon, choosable, with no preview: %s" % page.locator(".mods-row").all_inner_texts())
-check(page.locator(".mods-row", has_text="Keep awake").count() == 0, "Keep awake is not in Mods: it installs from the tablet's Tools tab")
-page.get_by_label("Choose Convert").check()
-check(page.locator(".k-selbar").get_by_role("button", name="Install").count() == 1, "a chosen Server package is installed from the selection bar")
-page.locator(".k-selbar").get_by_role("button", name="Clear").click()
+srv = lambda t: page.locator(".mods-list .k-row", has=page.locator(".t").filter(has_text=re.compile("^%s$" % re.escape(t))))
+srv("rmConvert").wait_for(timeout=15000)
+sbuttons = lambda t: [b.strip() for b in srv(t).get_by_role("button").all_inner_texts()]
+check(sbuttons("rmConvert") == ["Install"] and sbuttons("rmTripletap") == [] and sbuttons("Tailscale") == ["Install"] and page.locator(".mods-row").count() == 0,
+      "Server packages in Mods are the Tools rows, with their buttons: %s %s %s" % (sbuttons("rmConvert"), sbuttons("rmTripletap"), sbuttons("Tailscale")))
+srv("rmConvert").get_by_role("button", name="Install").click()
+page.locator("dialog[open]").get_by_role("button", name="Install").click()
+page.locator(".k-result", has_text="rmConvert installed").wait_for(timeout=10000)
+check(link_ran[-1:] and link_ran[-1].startswith("install-converter"), "Install in Mods runs the package's own action once: %s" % link_ran)
+tab = folder("Tools")
+tools_text("Install, update and remove")
+check(tbuttons("rmConvert") == [] and tbuttons("Tailscale") == [] and TOOLS_ROW("Install, update and remove").get_by_role("link", name="Open Mods").count() == 1,
+      "with the Mods tab, Tools shows the Server packages without their buttons, and opens Mods for them")
+mine["pieces"] = had_pieces
+page.goto(base + "/tablet/" + device + "/mods")
+page.wait_for_selector(".mods-row", timeout=15000)
 page.get_by_role("button", name=re.compile("^All")).click()
 # the settings are not under the list: Settings, at its top, opens them as a page of their own
 check(page.get_by_text("Look for upgrades every day").count() == 0, "nothing of the settings is under the list")
