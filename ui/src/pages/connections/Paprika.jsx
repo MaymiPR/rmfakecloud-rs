@@ -88,7 +88,7 @@ function ActivityDialog({ log, onClose }) {
 function HeartbeatDialog({ value, onClose, onSave }) {
   const [url, setUrl] = useState(value || "");
   return (
-    <Dialog title="Heartbeat address" onClose={onClose} onSubmit={() => onSave(url.trim())}
+    <Dialog title="Heartbeat" onClose={onClose} onSubmit={() => onSave(url.trim())}
       footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">Save</Button></>}>
       <p className="sheet-text">Called after every good sync, at most once a minute. Empty: none is called.</p>
       <Field label="Address" type="url" name="heartbeat" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://status.example.com/api/push/CHANGE_ME" spellCheck="false" autoComplete="off" autoFocus />
@@ -203,7 +203,7 @@ export default function Paprika() {
           </Row>
         </>) },
         { id: "pk-advanced", icon: "gear", title: "Advanced", word: o.heartbeat ? "Heartbeat" : null, children: (<>
-          <Row title="Heartbeat address" sub={o.heartbeat || undefined} meta={o.heartbeat ? null : <Status>None</Status>}>
+          <Row title="Heartbeat" sub={o.heartbeat || undefined} meta={o.heartbeat ? null : <Status>None</Status>}>
             <Button small variant="quiet" onClick={() => setDialog("heartbeat")}>{o.heartbeat ? "Change" : "Set"}</Button>
           </Row>
           <Row title="Recent activity">

@@ -108,7 +108,7 @@ tablet and **Pause everything**, then **Settings** in three folds, **How often**
 | How often, while the app is closed | The same while nobody looks: every 15 minutes unless set otherwise, or never. The app asks Paprika when it opens |
 | Account, Paprika login | The account. **Change** signs in again; another account replaces the lists of this one |
 | Account, Without a linked tablet | The version of rmPaprika this server is made for. **Steps** opens [Without a linked tablet](#without-a-linked-tablet) here; **Download config.qml** while no key is made |
-| Advanced, Heartbeat address | Called after every good sync, at most once a minute (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example), checked like every integration's address (see `RM_OUTBOUND_ALLOW` in [the settings](../CONFIGURATION.md)) |
+| Advanced, Heartbeat | Called after every good sync, at most once a minute (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example), checked like every integration's address (see `RM_OUTBOUND_ALLOW` in [the settings](../CONFIGURATION.md)) |
 | Advanced, Recent activity | **Show** lists the last runs, newest first, each with its time and one sentence: what was read from Paprika, what was sent, a failure and what happens next, a pause. Nothing of the lists' contents or the account is in it, and it starts empty when the server starts. **Copy all** copies it |
 | Advanced, Paprika | **Disconnect** asks first; when changes are still on their way to Paprika it says they are lost and asks for a tick |
 
