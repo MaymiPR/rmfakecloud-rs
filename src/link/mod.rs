@@ -2781,7 +2781,20 @@ impl Links {
         Ok(names)
     }
 
+    /// One action of the link, and its event on the tablet's timeline whatever ended it: refused before it began, the
+    /// tablet out of reach or held by another action, or what the action itself said. Only a busy tablet, where
+    /// nothing happened, leaves none.
     pub async fn run(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
+        let result = self.run_once(device, action, input).await;
+        if !matches!(result, Err(LinkError::NotLinked)) {
+            if let Some(e) = timeline::of_action(action.name(), &result) {
+                self.note(device, e);
+            }
+        }
+        result
+    }
+
+    async fn run_once(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
         let _held = self.hold_after_reads(device, &format!("another action ({})", action.name())).await?;
         let mut info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
         action.plan_for(&input.upstream).check().map_err(LinkError::Refused)?;
@@ -3356,9 +3369,6 @@ impl Links {
             }
             v
         });
-        if let Some(e) = timeline::of_action(action.name(), &result) {
-            self.note(device, e);
-        }
         result
     }
 

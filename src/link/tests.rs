@@ -5671,11 +5671,29 @@ async fn the_timeline_says_the_link_and_each_action_with_its_cause() {
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     let cloud = Input { cloud_url: "https://cloud.example.com/".into(), uid: "admin".into(), ..Input::default() };
     links.run(DEVICE, Action::InstallPatches, &cloud).await.unwrap();
-    // refused before the tablet is reached: nothing happened to it, so no event
+    // refused before the tablet is reached, out of reach, or held by another action: said too, with why
     assert!(links.run(DEVICE, Action::InstallPatches, &Input::default()).await.is_err());
+    let held = links.hold_as(DEVICE, "another action (restart)").unwrap();
+    assert!(matches!(links.run(DEVICE, Action::InstallTailscale, &Input::default()).await, Err(LinkError::HeldBy(_))));
+    drop(held);
+    let mut gone = links.info(DEVICE).unwrap();
+    gone.address = "127.0.0.1:1".into();
+    links.save(DEVICE, &gone).unwrap();
+    assert!(links.run(DEVICE, Action::InstallTailscale, &Input::default()).await.is_err());
     let t = links.timeline(DEVICE);
     let said: Vec<(&str, &str, &str)> = t.iter().map(|e| (e.kind.as_str(), e.title.as_str(), e.mood.as_str())).collect();
-    assert_eq!(said, [("link", "Linked to this server", "ok"), ("install", "Patches installed", "ok")], "{t:?}");
+    assert_eq!(
+        said,
+        [
+            ("link", "Linked to this server", "ok"),
+            ("install", "Patches installed", "ok"),
+            ("error", "Installing the patches did not work", "bad"),
+            ("error", "Installing Tailscale did not work", "bad"),
+            ("error", "Installing Tailscale did not work", "bad"),
+        ],
+        "{t:?}"
+    );
+    assert!(t[2].cause.contains("Home cloud page") && t[3].cause.contains("another action (restart) runs on this tablet now"), "{t:?}");
     // the tablet's key and tokens never go into it
     let text = std::fs::read_to_string(links.timeline_file(DEVICE)).unwrap();
     assert!(!text.contains("token:") && !text.contains("PRIVATE KEY"));
