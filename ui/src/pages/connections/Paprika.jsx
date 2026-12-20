@@ -1,6 +1,6 @@
-// Paprika (docs/design/spec.html; the prototype's #paprika): how the sync with Paprika is doing, the app on each
-// linked tablet, the app without a linked tablet, how often Paprika is asked, and the account. One page; the old
-// addresses of its sub-pages open it too.
+// Paprika (docs/design/spec.html; the prototype's #paprika): how the sync with Paprika is doing and the rmPaprika app
+// on each linked tablet, with its one button; how often Paprika is asked; the account, its key and the app without a
+// linked tablet. One page; the old addresses of its sub-pages open it too.
 import { useCallback, useRef, useState } from "react";
 import { useHistory } from "react-router-dom";
 import apiService from "../../services/api.service";
@@ -12,9 +12,8 @@ import { useLiveReload } from "../../ui/live";
 import useWhileVisible from "../../ui/useWhileVisible";
 import { RMPAPRIKA, download, useTablet } from "../../ui/clientFiles";
 import { Button, Empty, ErrorBox, Field, Fold, Group, LinkButton, Loading, Notice, PageHead, Row, Select, SetupSteps, Status } from "../../ui/kit";
-import { tabletPath } from "../../routes";
 import { paprikaState } from "./integrationStates";
-import { Back, Copy, Section, TabletPiece } from "./parts";
+import { Back, Copy, NoTablet, Section, TabletPiece } from "./parts";
 
 const CONFIG_DIR = "/home/root/.config/rmpaprika";
 const APP_DIR = "/home/root/xovi/exthome/appload";
@@ -184,28 +183,8 @@ export default function Paprika() {
             run: async () => { await apiService.paprikaCheck(); load(); return { done: "Read just now" }; },
           }} />
         </Row>
-        {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="paprika" client="rmpaprika" what="The app" onDone={() => { load(); loadLinks(); }} />)}
-      </Group>
-
-      <Section>The app on the tablet</Section>
-      <Group>
-        {tools ? (
-          <Row title="Installed as an extra" sub="Install, update and repair it from the tablet's Tools.">
-            <LinkButton small to={tabletPath(tools.device, "tools")}>Open Tools</LinkButton>
-          </Row>
-        ) : (
-          <Row title="No linked tablet" sub="Link a tablet in Devices to install the app from here, or put it on by hand below.">
-            <LinkButton small to="/settings/devices">Devices</LinkButton>
-          </Row>
-        )}
-        <Fold title="Without a linked tablet" sub="Download the app and its settings file" open={!tools && byHand.current}>
-          <ByHand o={o} onMade={load} />
-        </Fold>
-        {o.token && (
-          <Row title="Make a new key" sub="The old one stops working at once.">
-            <KeyAction has label="New key" onMade={load} />
-          </Row>
-        )}
+        {links && linked.length === 0 && <NoTablet title="rmPaprika app" />}
+        {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="paprika" client="rmpaprika" title="rmPaprika app" onDone={() => { load(); loadLinks(); }} />)}
       </Group>
 
       <Section>How often</Section>
@@ -226,6 +205,14 @@ export default function Paprika() {
         <Row title="Change the login" sub="Another account replaces these lists on the tablet.">
           <Button small variant="quiet" onClick={() => setDialog("login")}>Change</Button>
         </Row>
+        {o.token && (
+          <Row title="Make a new key" sub="The old one stops working at once.">
+            <KeyAction has label="New key" onMade={load} />
+          </Row>
+        )}
+        <Fold title="Without a linked tablet" sub="Download the app and its settings file" open={!tools && byHand.current}>
+          <ByHand o={o} onMade={load} />
+        </Fold>
         <Row title="Disconnect Paprika" sub="The server forgets the login and the app's key. Nothing changes in Paprika.">
           <Action label="Disconnect" variant="danger" small spec={{
             title: "Disconnect Paprika?", go: "Disconnect", danger: true, steps: ["Disconnecting"], failed: (e) => reason(e),
