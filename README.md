@@ -96,7 +96,7 @@ in **Mods** and on **Tools**:
   its code by itself.
 - **rmTripletap** ([rmTripletap](https://github.com/MaymiPR/rmTripletap)): three presses of the power button start the
   mods again after an update or a crash.
-- **rmConvert:** makes a notebook of a PDF or a PDF of a notebook on the tablet itself, with no server and no Wi-Fi
+- **rmConverter:** makes a notebook of a PDF or a PDF of a notebook on the tablet itself, with no server and no Wi-Fi
   ([usage/convert.md](docs/usage/convert.md)).
 - **rmObsidian** (**Send to vault**) and the **rmPaprika** app, for the two connections below.
 - **Tailscale:** reaches the tablet at its Tailscale address, at home or away.
@@ -252,7 +252,7 @@ each account's profile, documents and archive in S3-compatible storage are in
 | [rmfakecloud-proxy-rs](https://github.com/MaymiPR/rmfakecloud-proxy-rs) | The cloud proxy on the tablet, in Rust: points it at this server and repairs itself after an OS update. The server installs it, and puts it in place of ddvk's Go proxy on a tablet that has that |
 | [rmTripletap](https://github.com/MaymiPR/rmTripletap) | In Rust: three presses of the power button start xovi again. The server installs it, in place of the shell triple-tap where there is one |
 | [rmKeepAwake](https://github.com/MaymiPR/rmKeepAwake) | Keep awake, the optional piece above, which the server installs |
-| [rmapi-rs](https://github.com/MaymiPR/rmapi-rs) | The reMarkable file formats and a command line for a reMarkable cloud; this server uses its library for the sync 1.5 formats and rmConvert |
+| [rmapi-rs](https://github.com/MaymiPR/rmapi-rs) | The reMarkable file formats and a command line for a reMarkable cloud; this server uses its library for the sync 1.5 formats and rmConverter |
 | [rmObsidian](https://github.com/MaymiPR/rmObsidian) | The Obsidian plug-in for the vault connection |
 | [rmPaprika](https://github.com/MaymiPR/rmPaprika) | The reMarkable app for the Paprika connection |
 
@@ -269,7 +269,7 @@ tablet gets it; the tablet checks it again.
 | [remarkable/setup.md](docs/remarkable/setup.md), [desktop-client.md](docs/remarkable/desktop-client.md) | Pointing a reMarkable or the desktop app at the server by hand |
 | [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | A reMarkable that does not sync, one link at a time |
 | [install/](docs/install) | nginx, Apache, fail2ban, access from outside your network |
-| [usage/](docs/usage) | Connections, Obsidian, Paprika, rmConvert, waiting actions, sync 1.5, passcode reset, the browser extension |
+| [usage/](docs/usage) | Connections, Obsidian, Paprika, rmConverter, waiting actions, sync 1.5, passcode reset, the browser extension |
 | [RENDERING.md](docs/RENDERING.md), [RUST-SERVER.md](docs/RUST-SERVER.md) | How notebooks are drawn; the Rust server and its differences from the original |
 | [design/](docs/design) | The web app's design: its words, its components and a clickable prototype |
 
