@@ -1004,7 +1004,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (81, "ab08fb8c35c8c2f7895f447a21643c512296028b701a627c1edef41a044e2d9e");
+const DISPATCHER_PIN: (u32, &str) = (81, "e2a788faa48a2f2b684d75ccaa5267f65903b13ee27d4a43162ecca3df94333e");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -5070,6 +5070,7 @@ impl VellumTablet {
             "bin/systemd-run",
             &format!(
                 "echo \"systemd-run $*\" >> \"{r}/log\"\nunit=\nout=/dev/null\n\
+                 [ -f \"{r}/refusesprops\" ] && case \"$*\" in *RuntimeMaxSec=*) echo \"Unknown assignment: RuntimeMaxSec=300\" >&2; exit 1 ;; esac\n\
                  while [ $# -gt 0 ]; do case \"$1\" in --unit=*) unit=${{1#--unit=}}; shift ;; -p) case \"$2\" in StandardOutput=append:*) out=${{2#StandardOutput=append:}} ;; esac; shift 2 ;; --setenv=*) export \"${{1#--setenv=}}\"; shift ;; -*) shift ;; *) break ;; esac; done\n\
                  if [ \"$unit\" = homecloud-vellum-run ]; then\n\
                    [ -f \"{r}/hangs\" ] && [ \"$5\" = add ] && {{ echo \"ended at the limit\" >> \"{r}/log\"; exit 1; }}\n\
@@ -6368,6 +6369,15 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
         assert!(r.success());
         t.read("home/root/.homecloud/tailscale/result").trim().to_string()
     };
+    // a systemd that refuses the unit's limit: the setup never ran, nothing changed, and the tablet's words say so
+    std::fs::write(t.at("refusesprops"), "").unwrap();
+    let out = t.command("tailscale-setup repair").output().unwrap();
+    std::fs::remove_file(t.at("refusesprops")).unwrap();
+    let said = String::from_utf8_lossy(&out.stderr).to_string();
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(said.contains("did not start Tailscale's setup (Unknown assignment: RuntimeMaxSec=300); nothing changed"), "{said}");
+    // the result the repair before wrote, as the checks below expect it
+    std::fs::write(t.at("home/root/.homecloud/tailscale/result"), "running\n").unwrap();
     // a run that wrote its own result keeps it, whatever ended its unit
     assert_eq!((put_back("timeout"), t.at("started").exists()), ("running".to_string(), false));
     // a run cut off before its result: said, and what is in place started again

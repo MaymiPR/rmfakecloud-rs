@@ -1479,7 +1479,7 @@ PUTBACK
                     echo down >"$TS/result"
                 fi
                 sync
-            ' >/dev/null 2>&1
+            ' >/dev/null 2>"$ts/run.err"
         said_state
         if [ -s "$ts/left" ]; then
             echo "homecloud-link: the system partition or /etc was not put back as it was ($(cat "$ts/left")); a restart of the tablet puts it back" >&2
@@ -1490,6 +1490,13 @@ PUTBACK
             unbooted) echo "homecloud-link: Tailscale runs, but its boot unit could not be written" >&2; exit 1 ;;
             restored) echo "homecloud-link: Tailscale's new daemon did not hold; what ran before runs again" >&2; exit 1 ;;
             cut) echo "homecloud-link: Tailscale's setup ran past its time limit and was stopped; the system partition and /etc were put back, and what was in place was started again, but Tailscale may be down: Repair starts it" >&2; exit 1 ;;
+            # no result at all: the unit never ran (systemd refused it), so nothing was changed
+            '') if [ -s "$ts/run.err" ]; then
+                    echo "homecloud-link: this tablet's systemd did not start Tailscale's setup ($(head -n 1 "$ts/run.err")); nothing changed" >&2
+                else
+                    echo "homecloud-link: Tailscale's daemon did not start" >&2
+                fi
+                exit 1 ;;
             *) echo "homecloud-link: Tailscale's daemon did not start" >&2; exit 1 ;;
         esac
         ;;
