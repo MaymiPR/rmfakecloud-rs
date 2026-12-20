@@ -7,7 +7,6 @@ export const Container = ({ children }) => (
     <div className="page-head">
       <div>
         <h1>Screen share</h1>
-        <p>Start screen sharing on the tablet and its screen shows up here.</p>
       </div>
     </div>
     {children}
