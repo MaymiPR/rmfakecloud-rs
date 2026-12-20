@@ -1427,32 +1427,47 @@ dialog.sheet .sheet-text {
 
 /* ------------------------------------------------------------ small screens */
 
-/* the top bar's steps when it does not fit (Shell, useBarFit): the same as on a phone, one part at a time */
-.shell:not([data-fit="0"]) .who-name,
-.shell:not([data-fit="0"]) .server-update .update-text {
+/* the top bar's steps when it does not fit (Shell, useBarFit): one part folds at a time, the four places keep their
+   words in the top bar */
+.shell[data-fold~="who"] .who-name,
+.shell[data-fold~="who"] .server-update .update-text {
   display: none;
 }
 
-.shell:not([data-fit="0"]) .server-update {
+.shell[data-fold~="who"] .server-update {
   padding-left: 0;
 }
 
-.shell[data-fit="3"] .server-line {
+.shell[data-fold~="find"] .find-open {
+  min-width: 0;
+}
+
+.shell[data-fold~="find"] .find-open span,
+.shell[data-fold~="find"] .find-open kbd,
+.shell[data-fold~="server"] .server-version,
+.shell[data-fold~="server"] .server-channel,
+.shell[data-fold~="brand"] .brand-name {
   display: none;
 }
 
-.shell[data-fit="2"] .places,
-.shell[data-fit="3"] .places {
+.shell[data-fold~="brand"] .top {
+  gap: var(--s-2);
+}
+
+.shell[data-fold~="brand"] .places a {
+  padding: 0 var(--s-2);
+}
+
+/* the last step, when nothing else folds: the places go to the bar at the bottom, as on a phone */
+.shell[data-fold~="bottom"] .places {
   display: none;
 }
 
-.shell[data-fit="2"] main.main,
-.shell[data-fit="3"] main.main {
+.shell[data-fold~="bottom"] main.main {
   padding-bottom: 72px;
 }
 
-.shell[data-fit="2"] .bottom-places,
-.shell[data-fit="3"] .bottom-places {
+.shell[data-fold~="bottom"] .bottom-places {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   position: fixed;
@@ -1465,8 +1480,7 @@ dialog.sheet .sheet-text {
   padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
 }
 
-.shell[data-fit="2"] .bottom-places a,
-.shell[data-fit="3"] .bottom-places a {
+.shell[data-fold~="bottom"] .bottom-places a {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1477,20 +1491,21 @@ dialog.sheet .sheet-text {
   text-decoration: none;
 }
 
-.shell[data-fit="2"] .bottom-places a.on,
-.shell[data-fit="3"] .bottom-places a.on {
+.shell[data-fold~="bottom"] .bottom-places a.on {
   color: var(--c-accent);
 }
 
-body:has(.shell[data-fit="2"]) .toasts,
-body:has(.shell[data-fit="3"]) .toasts {
+body:has(.shell[data-fold~="bottom"]) .toasts {
   bottom: 80px;
 }
 
-@media (max-width: 760px) {
+/* a phone: the four places in the bar at the bottom, the server's line as its dot */
+@media (max-width: 480px) {
   .places,
-  .server-line,
-  .who-name {
+  .who-name,
+  .server-version,
+  .server-channel,
+  .server-update .update-text {
     display: none;
   }
 
@@ -1529,7 +1544,9 @@ body:has(.shell[data-fit="3"]) .toasts {
   .toasts {
     bottom: 80px;
   }
+}
 
+@media (max-width: 760px) {
   .doc-tabs,
   .tablet-frame {
     padding: var(--s-4) 1rem 0;
@@ -2740,6 +2757,7 @@ button.ob-nav.nav-state .state-st {
 /* Find anything: the box in the top bar, and the dialog it opens */
 .find-open {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--s-2);
   height: 32px;
