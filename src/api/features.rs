@@ -26,6 +26,7 @@ pub fn routes() -> Router<S> {
         .route("/ui/api/devices/{id}/sync", post(sync_device))
         .route("/ui/api/archive", get(archive_list))
         .route("/ui/api/archive/{id}/restore", post(archive_restore))
+        .route("/ui/api/archive/{id}/trash", post(archive_trash))
         .route("/ui/api/archive/{id}", delete(archive_delete))
         .route("/ui/api/documents/{id}/archive", post(archive_document))
         .route("/ui/api/documents/{id}/share", post(share_document))
@@ -251,6 +252,24 @@ async fn archive_restore(State(app): State<S>, web: Web, Path(id): Path<String>)
             let _ = app.db.archive_remove(&web.uid, &id);
             app.hub.notify_sync(&web.uid, &web.browser_id);
             app.events.publish(&web.uid, "doc.restored", json!({"id": doc.id, "name": doc.name}));
+            Json(doc).into_response()
+        }
+        Ok(Err(e)) => bad_req(e),
+        Err(e) => err500(e),
+    }
+}
+
+/// Moves an archived document into the trash in one commit; the tablets see it in their trash at their next sync.
+async fn archive_trash(State(app): State<S>, web: Web, Path(id): Path<String>) -> Response {
+    if let Err(r) = needs_sync15(&web) {
+        return r;
+    }
+    let (st, uid, doc) = (app.st.clone(), web.uid.clone(), id.clone());
+    match tokio::task::spawn_blocking(move || st.trash_archived(&uid, &doc)).await {
+        Ok(Ok(doc)) => {
+            let _ = app.db.archive_remove(&web.uid, &id);
+            app.hub.notify_sync(&web.uid, &web.browser_id);
+            app.events.publish(&web.uid, "doc.archive_trashed", json!({"id": doc.id, "name": doc.name}));
             Json(doc).into_response()
         }
         Ok(Err(e)) => bad_req(e),

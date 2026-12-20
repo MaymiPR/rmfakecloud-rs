@@ -8,7 +8,7 @@ import { ago } from "../../ui/time";
 // manager's. `client`: the piece's config.qml, which Repair writes again; `remove`: the action that takes it off.
 export const OPTIONAL = [
   { field: "tripletap", name: "Triple-tap", action: "install-tripletap", desc: "Brings the mods back after a restart: press the power button three times.", rust: "xovi-tripletap repair" },
-  { field: "obsidian", name: "Send to vault", action: "install-obsidian", client: "rmobsidian", desc: "The Obsidian entry in a document's menu. Needs the Obsidian connection.", tried: true },
+  { field: "obsidian", name: "rmObsidian patches", action: "install-obsidian", client: "rmobsidian", desc: "The Obsidian entry in a document's menu. Needs the Obsidian connection.", tried: true },
   { field: "paprika", name: "rmPaprika app", action: "install-paprika", client: "rmpaprika", desc: "Recipes, pantry and groceries from Paprika. Needs the Paprika connection.", tried: true },
   { field: "converter", name: "Convert", action: "install-converter", remove: "remove-converter", desc: "Turns a PDF into a notebook, and back, from a document's More menu.", tried: true },
 ];
