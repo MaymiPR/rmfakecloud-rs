@@ -178,6 +178,24 @@ const VELLUM_READ: Duration = Duration::from_secs(60);
 const TAILSCALE_REREAD: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const TAILSCALE_REREAD: Duration = Duration::from_millis(50);
+/// The mark in a tablet's folder of the action that runs on it now, written once the action holds the tablet and
+/// removed when it ends; a server that stops meanwhile leaves it, and its next start says the action did not finish.
+struct Running(Option<PathBuf>);
+
+impl Running {
+    fn mark(links: &Links, device: &str, action: Action) -> Self {
+        Running(links.running_mark(device).filter(|p| std::fs::write(p, action.name()).is_ok()))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// The file in a tablet's folder that names the action running on it.
 const RUNNING: &str = "running";
 /// The dispatcher that reads the clients' config.qml files.
@@ -2787,19 +2805,18 @@ impl Links {
     /// tablet out of reach or held by another action, or what the action itself said. Only a busy tablet, where
     /// nothing happened, leaves none.
     pub async fn run(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
-        // kept while it runs: a server that stops meanwhile says at its next start that it did not finish
-        let running = self.folder(device).join(RUNNING);
-        let marked = valid_device(device) && self.info(device).is_some() && std::fs::write(&running, action.name()).is_ok();
         let result = self.run_once(device, action, input).await;
-        if marked {
-            let _ = std::fs::remove_file(&running);
-        }
         if !matches!(result, Err(LinkError::NotLinked)) {
             if let Some(e) = timeline::of_action(action.name(), &result) {
                 self.note(device, e);
             }
         }
         result
+    }
+
+    /// The file that names the action running on a tablet.
+    fn running_mark(&self, device: &str) -> Option<PathBuf> {
+        (valid_device(device) && self.info(device).is_some()).then(|| self.folder(device).join(RUNNING))
     }
 
     /// What was running when this server last stopped, on each tablet's timeline as not finished; called once as the
@@ -2821,6 +2838,8 @@ impl Links {
 
     async fn run_once(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
         let _held = self.hold_after_reads(device, &format!("another action ({})", action.name())).await?;
+        // only the action that holds the tablet marks it, and it lets the mark go before the hold (declared after it)
+        let _running = Running::mark(self, device, action);
         let mut info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
         action.plan_for(&input.upstream).check().map_err(LinkError::Refused)?;
         if matches!(action, Action::Pair | Action::Reapply) && (input.upstream.is_empty() || crate::tablet::redirected(&input.upstream)) {
