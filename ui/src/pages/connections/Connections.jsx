@@ -251,8 +251,9 @@ function List() {
   const head = <PageHead title="Connections">{add}</PageHead>;
   if (failed) return <div className="page narrow">{head}<ErrorBox what="your connections" why={`${failed}. Your connections are safe.`} onRetry={load} /></div>;
   if (!list) return <div className="page narrow">{head}<Loading rows={3} label="Loading your connections" /></div>;
-  // Obsidian and Paprika have rows of their own above; an older record of either kind is not listed twice (N9)
-  const own = list.filter((i) => !["obsidianfiles", "obsidian", "rmobsidian", "paprika", "rmpaprika"].includes(i.Provider));
+  // the Obsidian folder connection has its own row above; every other stored record is listed, with Remove on its page,
+  // even of a kind this server no longer makes, so nothing a tablet can still reach is hidden from its owner
+  const own = list.filter((i) => i.Provider !== "obsidianfiles");
   const none = own.length === 0 && !obsidian?.connected && !paprika?.connected && !mods?.added;
   const updates = (n) => (n > 0 ? <Tag kind="accent">{n === 1 ? "Update" : `${n} updates`}</Tag> : null);
   return (

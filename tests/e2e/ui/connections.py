@@ -526,6 +526,18 @@ check("cook@example.com" in pk.inner_text() and pk.locator(".k-dot.ok").count() 
       "Connections lists Paprika with its account and how it is doing, a dot and a word: " + pk.inner_text())
 check(pk.count() == 1 and page.locator(".k-pagehead p").count() == 0 and page.locator(".cn-list").get_by_text("On", exact=True).count() == 0,
       "Connections has a name only, lists Paprika once and says Connected, never On")
+# a stored record of a kind this server no longer makes is listed, not hidden: its own row opens its page with Remove
+def with_leftover(route):
+    resp = route.fetch()
+    items = resp.json() + [{"ID": "leftover-1", "Name": "Old Paprika", "Provider": "paprika"}]
+    route.fulfill(response=resp, body=json.dumps(items))
+page.route("**/ui/api/integrations", with_leftover)
+page.reload()
+left = page.locator(".cn-list a[href='/connections/item/leftover-1']")
+left.wait_for(timeout=15000)
+check(left.count() == 1 and "Old Paprika" in left.inner_text() and page.locator(".cn-list [data-kind=paprika]").count() == 2,
+      "a leftover record of an old kind is listed as its own row, beside the Paprika connection")
+page.unroute("**/ui/api/integrations", with_leftover)
 pk.click()
 page.wait_for_url("**/connections/paprika", timeout=15000)
 page.locator("#pk-advanced .k-foldg-head").click()
