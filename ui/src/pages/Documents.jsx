@@ -3,17 +3,17 @@ import { Link, useHistory, useLocation, useParams } from "react-router-dom";
 import apiService from "../services/api.service";
 import Tip from "../ui/Tip";
 import Icon from "../ui/Icon";
-import Menu from "../ui/Menu";
 import { Action } from "../ui/action";
 import { toast, reason } from "../ui/toast";
 import { useLiveReload } from "../ui/live";
 import { ago, fullDate, size } from "../ui/time";
 // the reader brings pdf.js, the largest part of the web ui: it loads when a document is first opened
 const Reader = lazy(() => import("./documents/Reader"));
+import ActionBar from "./documents/ActionBar";
 import HeldLibrary from "./documents/HeldLibrary";
 import { DownloadDialog, MoveDialog, NameDialog, ShareDialog } from "./documents/dialogs";
 import { guardTouch, pressRow } from "./documents/drag";
-import { Button, Empty, ErrorBox, Group, Label, LinkButton, Loading, Progress, Row, Select, SelectionBar } from "../ui/kit";
+import { Button, Empty, ErrorBox, Group, Label, LinkButton, Loading, Progress, Row, Select } from "../ui/kit";
 import "./documents/documents.css";
 
 const ACCEPT = ".pdf,.epub,.zip,.rmdoc";
@@ -448,44 +448,38 @@ export default function Documents() {
     </>
   );
 
-  const rowMenu = (r) => inTrash
+  // the one bar's actions, in the owner's order; each is live only when it applies to what is chosen
+  const one = pickedItems.length === 1;
+  const some = pickedItems.length > 0;
+  const barActions = inTrash
     ? [
-      { label: "Put back", onClick: () => act.putBack([r]) },
-      "-",
-      { label: "Delete forever", danger: true, onClick: () => act.erase([r]) },
+      { label: "Put back", icon: "ccw", disabled: !some, onClick: () => act.putBack(pickedItems) },
+      { label: "Delete forever", icon: "x", danger: true, disabled: !some, onClick: () => act.erase(pickedItems) },
+      { label: "Empty trash", icon: "trash", danger: true, disabled: !(tree.Trash || []).length, onClick: act.emptyTrash },
     ]
     : [
-      !r.isFolder && { label: "Download", onClick: () => act.download([r]) },
-      { label: "Rename", onClick: () => act.rename(r) },
-      { label: "Move", onClick: () => act.move([r]) },
-      !r.isFolder && { label: "Share a copy", onClick: () => act.share([r]) },
-      !r.isFolder && { label: "Archive", onClick: () => act.archive([r]) },
-      "-",
-      { label: "Move to trash", danger: true, onClick: () => act.trash([r]) },
+      { label: "New folder", icon: "folder", onClick: () => setDialog({ kind: "folder" }) },
+      { label: "Upload", icon: "upload", disabled: !!busy, onClick: () => fileInput.current.click() },
+      { label: "Download", icon: "download", disabled: !some || onlyFolders, onClick: () => act.download(pickedItems) },
+      { label: "Rename", icon: "note", disabled: !one, onClick: () => act.rename(pickedItems[0]) },
+      { label: "Move", icon: "right", disabled: !some, onClick: () => act.move(pickedItems) },
+      { label: "Share", icon: "link", disabled: !some || !onlyDocs, onClick: () => act.share(pickedItems) },
+      { label: "Archive", icon: "archive", disabled: !some || !onlyDocs, onClick: () => act.archive(pickedItems) },
+      { label: "Trash", icon: "trash", danger: true, disabled: !some, onClick: () => act.trash(pickedItems) },
     ];
 
-  const uploadButton = <Button variant="primary" icon="upload" onClick={() => fileInput.current.click()} disabled={!!busy}>Upload</Button>;
   return (
     <div className="page docs">
-      <div className="docs-head">
-        {inTrash ? (
-          <>
-            <p className="docs-lead muted">Deleted here or on the tablet. Put one back, or delete it forever.</p>
-            <Button variant="danger" icon="trash" disabled={!(tree.Trash || []).length} onClick={act.emptyTrash}>Empty trash</Button>
-          </>
-        ) : (
-          <>
-            <label className="search docs-search">
-              <Icon name="search" />
-              <input type="search" placeholder="Search names and text" aria-label="Search all documents" value={query} onChange={(e) => setQuery(e.target.value)} />
-            </label>
-            <Button variant="quiet" icon="plus" onClick={() => setDialog({ kind: "folder" })}>New folder</Button>
-            {uploadButton}
-          </>
-        )}
-        <input ref={fileInput} type="file" multiple hidden accept={ACCEPT}
-          onChange={(e) => { upload(Array.from(e.target.files)); e.target.value = ""; }} />
-      </div>
+      {!inTrash && (
+        <div className="docs-head">
+          <label className="search docs-search">
+            <Icon name="search" />
+            <input type="search" placeholder="Search names and text" aria-label="Search all documents" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+        </div>
+      )}
+      <input ref={fileInput} type="file" multiple hidden accept={ACCEPT}
+        onChange={(e) => { upload(Array.from(e.target.files)); e.target.value = ""; }} />
       {/* at the top the tab above already says My files: the path shows only inside a folder */}
       {!inTrash && crumbs.length === 0 && <h1 className="sr-only">My files</h1>}
       {!inTrash && crumbs.length > 0 && (
@@ -502,24 +496,22 @@ export default function Documents() {
       <HeldLibrary onChanged={load} />
       {busy && <div className="docs-busy"><Progress step={busy} detail="They reach the tablet at its next sync." /></div>}
 
+      <ActionBar actions={barActions} count={pickedItems.length} total={rows.length} onClear={() => setPicked([])}
+        onAll={() => setPicked(allPicked ? [] : rows.map((r) => r.id))}>
+        <Select label="Sort by" value={sort.by} options={ORDERS} onChange={(by) => setSort({ by, down: by !== "name" })} />
+        {/* the other way round, as a second press on a column header did; a new Sort by starts its own way again */}
+        <Button variant="quiet" icon={sort.down ? "down" : "up"} label="Reverse the order"
+          aria-pressed={sort.down !== (sort.by !== "name")} onClick={() => setSort({ ...sort, down: !sort.down })} />
+      </ActionBar>
+
       {rows.length === 0 && textDocs.length > 0 ? null : rows.length === 0 ? (
         <Group>
           {inTrash ? <Empty icon="trash" title="The trash is empty">Deleted documents wait here.</Empty>
             : searching ? <Empty icon="search" title={`Nothing is called "${query.trim()}"`}>Search looks at the names of all your documents and folders, and at the text in them.</Empty>
-              : <Empty icon="files" title={folder ? "This folder is empty" : "No documents yet"} action={uploadButton}>Drop PDF or EPUB files here, or upload them. They reach your tablet at its next sync.</Empty>}
+              : <Empty icon="files" title={folder ? "This folder is empty" : "No documents yet"}>Drop PDF or EPUB files here, or upload them. They reach your tablet at its next sync.</Empty>}
         </Group>
       ) : (
         <>
-          <div className="docs-tools">
-            <label className="docs-all">
-              <input type="checkbox" aria-label="Select all" checked={allPicked} onChange={() => setPicked(allPicked ? [] : rows.map((r) => r.id))} />
-              <span>{pickedItems.length ? `${pickedItems.length} of ${rows.length}` : `${rows.length} ${rows.length === 1 ? "item" : "items"}`}</span>
-            </label>
-            <Select label="Sort by" value={sort.by} options={ORDERS} onChange={(by) => setSort({ by, down: by !== "name" })} />
-            {/* the other way round, as a second press on a column header did; a new Sort by starts its own way again */}
-            <Button variant="quiet" icon={sort.down ? "down" : "up"} label="Reverse the order"
-              aria-pressed={sort.down !== (sort.by !== "name")} onClick={() => setSort({ ...sort, down: !sort.down })} />
-          </div>
           <div className="k-group docs-list" ref={table}>
             {rows.map((r) => (
               <Row key={r.id} keep icon={iconOf(r)} thumb={r.isFolder ? "folder" : "paper"}
@@ -530,9 +522,7 @@ export default function Documents() {
                   ? <span className="name-cell"><span>{r.name}</span></span>
                   : <Link className="name-cell" draggable={false} to={`/documents/${r.id}`}><span>{r.name}</span></Link>}
                 sub={lineOf(r)}
-                {...pressProps(r)} {...(r.isFolder && !inTrash ? dropInto(r.id, r.name) : {})}>
-                <Menu label={`Actions for ${r.name}`} button={<Icon name="more" />} items={rowMenu(r)} />
-              </Row>
+                {...pressProps(r)} {...(r.isFolder && !inTrash ? dropInto(r.id, r.name) : {})} />
             ))}
           </div>
         </>
@@ -559,24 +549,6 @@ export default function Documents() {
       {searching && hits && !hits.handwriting && (
         <p className="muted">Typed text is searched. Handwriting is searched too when the server has MyScript keys for handwriting conversion.</p>
       )}
-
-      <SelectionBar count={pickedItems.length} onClear={() => setPicked([])}>
-        {inTrash ? (
-          <>
-            <Button small onClick={() => act.putBack(pickedItems)}>Put back</Button>
-            <Button small variant="danger" onClick={() => act.erase(pickedItems)}>Delete forever</Button>
-          </>
-        ) : (
-          <>
-            {!onlyFolders && <Button small icon="download" onClick={() => act.download(pickedItems)}>Download</Button>}
-            <Button small onClick={() => act.move(pickedItems)}>Move</Button>
-            {onlyDocs && <Button small className="hide-small" onClick={() => act.share(pickedItems)}>Share a copy</Button>}
-            {onlyDocs && <Button small onClick={() => act.archive(pickedItems)}>Archive</Button>}
-            <Button small variant="danger" onClick={() => act.trash(pickedItems)}>Move to trash</Button>
-          </>
-        )}
-      </SelectionBar>
-      <p className="docs-foot faint">{inTrash ? "" : "Drop files anywhere on this page to upload them here."}</p>
 
       {moving && (
         <div className="drop-hint" role="status">
