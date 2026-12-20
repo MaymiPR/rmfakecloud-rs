@@ -13,6 +13,7 @@ import { LinkDialog } from "./AddTablet";
 import NeedsYou from "./NeedsYou";
 import Cards from "./Cards";
 import WhatHappened from "./WhatHappened";
+import ServerHealth from "./ServerHealth";
 import { Backups } from "./Backups";
 import { Manage } from "./Manage";
 import { Software } from "./Software";
@@ -102,6 +103,7 @@ export default function TabletPage({ device, admin, link, section, onLinks, onCh
           <Cards device={device} link={link} admin={admin} sync={state} name={name} />
           {/* an unlinked tablet's backups stay listed here */}
           {admin && !link && <div className="tablet-more"><Group><TabletBackups device={device.id} name={name} busy={busy} unlinked /></Group></div>}
+          {admin && <ServerHealth />}
           <WhatHappened device={device} />
         </>
       )}
