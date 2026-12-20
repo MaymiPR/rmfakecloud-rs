@@ -64,7 +64,8 @@ impl Engine {
         let name = safe_name(name);
         let mut path = join(&base, &name);
         let mut i = 2;
-        while taken.contains(&path) || rm.contains(&path) {
+        // the requests folder is the plugin's: a reMarkable folder of that name never shares it
+        while taken.contains(&path) || rm.contains(&path) || path == REQUESTS_DIR {
             path = join(&base, &format!("{name} ({i})"));
             i += 1;
         }
