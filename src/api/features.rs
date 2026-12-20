@@ -65,24 +65,28 @@ async fn events(State(app): State<S>, web: Web) -> Response {
 
 /// Server-sent events: one message per thing that happens to the signed-in account.
 async fn event_stream(State(app): State<S>, web: Web) -> Sse<impl futures::Stream<Item = Result<SseEvent, Infallible>>> {
-    let uid = web.uid;
-    let stream = futures::stream::unfold(app.events.subscribe(), move |mut rx| {
+    use futures::StreamExt;
+    let stream = for_account(app.events.subscribe(), web.uid).map(|data| Ok(SseEvent::default().data(data)));
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(20)))
+}
+
+/// The messages of the stream for account `uid`: each of its events as JSON. When the page read too slowly and
+/// events were dropped for it, one `{"kind": "reload", "missed": n}` tells it to read everything again rather than
+/// show a state that skipped them.
+fn for_account(rx: tokio::sync::broadcast::Receiver<Arc<Event>>, uid: String) -> impl futures::Stream<Item = String> {
+    futures::stream::unfold(rx, move |mut rx| {
         let uid = uid.clone();
         async move {
             loop {
                 match rx.recv().await {
-                    Ok(ev) if ev.uid == uid => return Some((Ok(sse(&ev)), rx)),
-                    Ok(_) | Err(RecvError::Lagged(_)) => continue,
+                    Ok(ev) if ev.uid == uid => return Some((serde_json::to_string(&*ev).unwrap_or_default(), rx)),
+                    Err(RecvError::Lagged(missed)) => return Some((json!({"kind": "reload", "missed": missed}).to_string(), rx)),
+                    Ok(_) => continue,
                     Err(RecvError::Closed) => return None,
                 }
             }
         }
-    });
-    Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(20)))
-}
-
-fn sse(ev: &Arc<Event>) -> SseEvent {
-    SseEvent::default().data(serde_json::to_string(&**ev).unwrap_or_default())
+    })
 }
 
 async fn emails(State(app): State<S>, web: Web) -> Response {
@@ -786,5 +790,30 @@ mod device_tests {
         assert_eq!(sync("alice", "tablet1").await.status(), StatusCode::OK);
         assert!(one.try_recv().unwrap().contains("SyncComplete"), "the device is told to sync");
         assert!(two.try_recv().is_err(), "the other device is not");
+    }
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+    use futures::StreamExt;
+
+    /// A page's events, and a reload once the page fell behind and events were dropped for it.
+    #[tokio::test]
+    async fn a_page_that_fell_behind_is_told_to_reload() {
+        let (tx, rx) = tokio::sync::broadcast::channel(2);
+        let ev = |uid: &str, id: i64| Arc::new(Event { id, at: String::new(), uid: uid.into(), kind: "doc.changed".into(), data: json!({}) });
+        let mut s = Box::pin(for_account(rx, "alice".into()));
+        tx.send(ev("bob", 1)).unwrap();
+        tx.send(ev("alice", 2)).unwrap();
+        let first: serde_json::Value = serde_json::from_str(&s.next().await.unwrap()).unwrap();
+        assert_eq!((first["id"].as_i64(), first["kind"].as_str()), (Some(2), Some("doc.changed")), "another account's event is not sent");
+        for id in 3..8 {
+            tx.send(ev("alice", id)).unwrap();
+        }
+        let reload: serde_json::Value = serde_json::from_str(&s.next().await.unwrap()).unwrap();
+        assert_eq!(reload, json!({"kind": "reload", "missed": 3}));
+        let next: serde_json::Value = serde_json::from_str(&s.next().await.unwrap()).unwrap();
+        assert_eq!(next["id"], 6, "then the events kept");
     }
 }
