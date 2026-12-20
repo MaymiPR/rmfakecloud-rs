@@ -91,7 +91,8 @@ fn left_out(parts: &[&str]) -> bool {
     if [".transfer-", ".download-", ".installing-", ".write-check.", ".jwt.key.", ".obsidian-"].iter().any(|s| name.starts_with(s)) {
         return true;
     }
-    if [".tree", ".crc32c", "update-check.json", "os-ready.json", SENT_FILE, "rmfakecloud.db-wal", "rmfakecloud.db-shm", "rmfakecloud.db-journal"].contains(&name) {
+    // `rmfakecloud.lock` is the running server's own: a restored folder must not start out claimed
+    if [".tree", ".crc32c", "update-check.json", "os-ready.json", "rmfakecloud.lock", SENT_FILE, "rmfakecloud.db-wal", "rmfakecloud.db-shm", "rmfakecloud.db-journal"].contains(&name) {
         return true;
     }
     match parts {
@@ -516,6 +517,9 @@ pub struct Backup {
     sealed: std::sync::atomic::AtomicU8,
     /// One pass at a time.
     pass_lock: tokio::sync::Mutex<()>,
+    /// Held (shared) by each mirrored copy from the start of its upload until its entry is recorded; a manifest is
+    /// built only when none is between the two, so it never lists an older sum for an object sent before it.
+    sending: tokio::sync::RwLock<()>,
     status: RwLock<Status>,
     /// scrypt's work factor for a new key (tests make it small); None: age's own.
     pub work_factor: Option<u8>,
@@ -553,6 +557,7 @@ impl Backup {
             sent_key: Mutex::new(record.key),
             sealed: Default::default(),
             pass_lock: Default::default(),
+            sending: Default::default(),
             status: RwLock::new(Status { scope: scope.into(), ..Default::default() }),
             work_factor: None,
             plain_profiles_gone: Default::default(),
@@ -683,12 +688,12 @@ impl Backup {
     pub async fn mirror(&self, relative: &str) {
         let mut delay = Duration::from_secs(1);
         for attempt in 1..=4 {
-            match self.send(relative).await {
-                Ok(Some(entry)) => {
-                    self.sent.lock().insert(relative.to_string(), entry);
-                    return;
-                }
-                Ok(None) => return,
+            let sent = {
+                let _sending = self.sending.read().await;
+                self.send(relative).await.map(|entry| entry.map(|e| self.sent.lock().insert(relative.to_string(), e)))
+            };
+            match sent {
+                Ok(_) => return,
                 Err(e) if attempt == 4 => tracing::error!("s3 mirror: giving up on {relative}: {e} (the next pass sends it)"),
                 Err(e) => {
                     tracing::warn!("s3 mirror: {relative}: {e}, retrying");
@@ -793,8 +798,10 @@ impl Backup {
         }
         // a file removed here leaves the manifest (its copy stays in the bucket, but a restore does not bring it back)
         let manifest = {
+            let _settled = self.sending.write().await;
             let mut sent = self.sent.lock();
-            sent.retain(|k, _| present.contains(k));
+            // a file removed here leaves; one the mirror sent while the pass walked stays
+            sent.retain(|k, _| present.contains(k) || self.data_dir.join(k).is_file());
             Manifest { time: chrono::Utc::now().to_rfc3339(), key: self.sent_key.lock().clone(), files: sent.clone() }
         };
         if let Err(e) = self.send_manifest(&manifest, recipient.as_ref()).await {
@@ -841,7 +848,10 @@ impl Backup {
     /// apart, not a pass apart. It waits for a pass, so an older manifest from that pass never lands after it.
     pub async fn publish_manifest(&self) {
         let _one = self.pass_lock.lock().await;
-        let manifest = Manifest { time: chrono::Utc::now().to_rfc3339(), key: self.sent_key.lock().clone(), files: self.sent.lock().clone() };
+        let manifest = {
+            let _settled = self.sending.write().await;
+            Manifest { time: chrono::Utc::now().to_rfc3339(), key: self.sent_key.lock().clone(), files: self.sent.lock().clone() }
+        };
         if let Err(e) = self.send_manifest(&manifest, self.recipient().as_ref()).await {
             tracing::warn!("S3 backup: the manifest: {e}");
         }
@@ -1020,6 +1030,10 @@ pub async fn restore(s3: &S3, data_dir: &Path, passphrase: Option<&SecretString>
             continue;
         }
         let expected = manifest.as_ref().and_then(|m| m.files.get(relative));
+        // a root the manifest holds is written from it, below, whatever the bucket's object says by now
+        if expected.is_some_and(|e| e.inline.is_some() && e.kind == kind) {
+            continue;
+        }
         if strict {
             match expected {
                 // blobs and roots a sync sent after the manifest: what the manifest's root names does not need them
@@ -1040,8 +1054,6 @@ pub async fn restore(s3: &S3, data_dir: &Path, passphrase: Option<&SecretString>
                     report.unlisted.push(name.to_string());
                     continue;
                 }
-                // written from the manifest itself, below
-                Some(e) if e.inline.is_some() => continue,
                 Some(_) => {}
             }
         } else {
@@ -1288,6 +1300,7 @@ mod tests {
             ".s3-sent.json",
             "update-check.json",
             ".write-check.1.2",
+            "rmfakecloud.lock",
             "users/../jwt.key",
         ];
         for p in out {
@@ -1707,6 +1720,61 @@ mod tests {
         let report = restore(&s3, fresh.path(), Some(&pass(PASS))).await.unwrap();
         assert!(report.ok() && report.newer == 0, "{}", report.line());
         assert_eq!(std::fs::read_to_string(fresh.path().join("users/u/sync/root")).unwrap(), newer);
+    }
+
+    /// The running server's lock file never goes up, and one planted in the bucket is never written by a restore.
+    #[tokio::test]
+    async fn the_server_s_lock_stays_out() {
+        let (s3, store) = bucket().await;
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "rmfakecloud.lock", b"1234");
+        put(dir.path(), "queue.json", b"[]");
+        let b = backup_of(&s3, dir.path(), Some(PASS));
+        assert_eq!(b.pass(true).await.sent, 1);
+        b.mirror("rmfakecloud.lock").await;
+        assert!(store.objects.lock().keys().all(|k| !k.contains("rmfakecloud.lock")));
+        store.objects.lock().insert("backup/rmfakecloud.lock".into(), b"1".to_vec());
+        store.objects.lock().insert("backup/rmfakecloud.lock.age".into(), b"1".to_vec());
+        let fresh = tempfile::tempdir().unwrap();
+        let report = restore(&s3, fresh.path(), Some(&pass(PASS))).await.unwrap();
+        assert!(report.ok(), "{}", report.line());
+        assert!(!fresh.path().join("rmfakecloud.lock").exists());
+    }
+
+    /// Without a passphrase, a root sent after the plain manifest: the manifest's root is written and the run is ok.
+    #[tokio::test]
+    async fn a_newer_root_without_a_passphrase_restores_cleanly() {
+        let (s3, _store) = bucket().await;
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "users/u/sync/root", b"first");
+        let b = backup_of(&s3, dir.path(), None);
+        b.pass(true).await;
+        put(dir.path(), "users/u/sync/root", b"second");
+        b.mirror("users/u/sync/root").await;
+        let fresh = tempfile::tempdir().unwrap();
+        let report = restore(&s3, fresh.path(), None).await.unwrap();
+        assert!(report.ok(), "{}", report.line());
+        assert_eq!(std::fs::read(fresh.path().join("users/u/sync/root")).unwrap(), b"first");
+    }
+
+    /// A manifest waits for a mirrored copy between its upload and its record, so it never lists the older sum of
+    /// an object sent before it.
+    #[tokio::test]
+    async fn a_manifest_waits_for_a_copy_in_flight() {
+        let (s3, _store) = bucket().await;
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "queue.json", b"[1]");
+        let b = Arc::new(backup_of(&s3, dir.path(), Some(PASS)));
+        b.pass(true).await;
+        let held = b.sending.read().await;
+        let publishing = tokio::spawn({
+            let b = b.clone();
+            async move { b.publish_manifest().await }
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!publishing.is_finished(), "the manifest waits while a copy is between upload and record");
+        drop(held);
+        publishing.await.unwrap();
     }
 
     #[test]
