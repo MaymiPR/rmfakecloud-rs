@@ -26,6 +26,7 @@ mod queue;
 #[cfg(test)]
 mod real_services;
 mod s3;
+mod s3_backup;
 mod smb;
 mod search;
 mod state;

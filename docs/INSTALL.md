@@ -211,8 +211,13 @@ and never downloads or installs anything itself.
 ## Backups
 
 Everything the server keeps is in `~/rmfakecloud/data`. Copy that folder and `.env` while the server is stopped
-(`docker compose stop`), or let the server copy every change to an S3-compatible bucket as it happens:
-[CONFIGURATION.md](CONFIGURATION.md#backup-to-s3-compatible-storage).
+(`docker compose stop`), or let the server keep a copy in an S3-compatible bucket as it runs:
+[CONFIGURATION.md](CONFIGURATION.md#backup-to-s3-compatible-storage). The bucket holds the whole folder, encrypted,
+only with `RM_S3_PASSPHRASE` set; without it, it holds the documents and the accounts but not the tablets' links and
+backups or the integrations, and the accounts' profiles keep the passwords of their connected storage in clear. Keep the
+passphrase somewhere other than the server: without it the bucket gives back only the documents. Whoever can write to
+the bucket can put an older backup back, and a versioned bucket keeps the old plain profiles: what to look for is in
+[CONFIGURATION.md](CONFIGURATION.md#what-the-buckets-owner-can-see-and-do).
 
 ## Moving from the original Go server
 

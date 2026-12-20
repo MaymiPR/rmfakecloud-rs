@@ -1,19 +1,16 @@
 //! Optional S3-compatible mirror of the sync data (MinIO, AWS S3, …).
 //!
 //! The local data directory stays the working store, so syncing never waits on, or fails because of,
-//! the object store. Every blob, root pointer and profile that is written locally is queued and copied
-//! to the bucket; a blob a device asks for that is missing locally is fetched from the bucket.
-//! `rmfakecloud s3push` uploads whatever is not in the bucket yet, `rmfakecloud s3pull` restores a data
-//! directory from it.
+//! the object store. This is the client; what goes to the bucket, and the restore, are in `s3_backup`.
+//! A blob a device asks for that is missing locally is fetched from the bucket.
 //!
 //! Keys are the paths below DATADIR (`users/<uid>/sync/<hash>`), with `RM_S3_PREFIX` in front.
 
 use anyhow::{anyhow, bail, Result};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
-use tokio::sync::mpsc;
 
 /// The largest object fetched from the bucket: the largest upload the server takes.
 const MAX_OBJECT: u64 = crate::api::MAX_REQUEST_SIZE as u64;
@@ -98,12 +95,17 @@ pub struct S3 {
     cfg: S3Config,
     client: reqwest::Client,
     host: String,
+    /// The size of each part of a multipart upload (S3 wants at least 5 MiB but for the last).
+    pub part_size: usize,
 }
+
+/// Parts of 16 MiB: at most 10,000 parts make 160 GB, past the largest tablet backup.
+pub const PART_SIZE: usize = 16 << 20;
 
 impl S3 {
     pub fn new(cfg: S3Config) -> Result<S3> {
         let host = cfg.endpoint.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("").to_string();
-        Ok(S3 { cfg, host, client: reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).build()? })
+        Ok(S3 { cfg, host, client: reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).build()?, part_size: PART_SIZE })
     }
 
     pub fn key(&self, relative: &str) -> String {
@@ -179,6 +181,125 @@ impl S3 {
         written.map(|()| true)
     }
 
+    /// The configured prefix with its slash ("" when there is none): what `list` keys start with.
+    pub fn key_prefix(&self) -> String {
+        if self.cfg.prefix.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", self.cfg.prefix)
+        }
+    }
+
+    /// Uploads `body` whole (small objects and the last of a stream that fits one part).
+    pub async fn put_bytes(&self, key: &str, body: Vec<u8>) -> Result<()> {
+        let resp = self.request(reqwest::Method::PUT, key, &[]).header("content-length", body.len()).body(body).timeout(Duration::from_secs(600)).send().await?;
+        if !resp.status().is_success() {
+            bail!("s3 PUT {key}: {}", resp.status());
+        }
+        Ok(())
+    }
+
+    /// Uploads `body` as `key` only when the bucket has no `key` yet (`If-None-Match: *`): Ok(false) when it has one.
+    /// A store that does not know the condition writes it anyway; the caller only asks after a definite "not found".
+    pub async fn put_bytes_if_absent(&self, key: &str, body: Vec<u8>) -> Result<bool> {
+        let resp = self.request(reqwest::Method::PUT, key, &[]).header("if-none-match", "*").header("content-length", body.len()).body(body).timeout(Duration::from_secs(120)).send().await?;
+        match resp.status().as_u16() {
+            412 | 409 => Ok(false),
+            _ if resp.status().is_success() => Ok(true),
+            code => bail!("s3 PUT {key}: {code}"),
+        }
+    }
+
+    /// The object `key`, at most `cap` bytes; None when the bucket does not have it.
+    pub async fn get_bytes(&self, key: &str, cap: usize) -> Result<Option<Vec<u8>>> {
+        let resp = self.request(reqwest::Method::GET, key, &[]).timeout(Duration::from_secs(120)).send().await?;
+        if resp.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            bail!("s3 GET {key}: {}", resp.status());
+        }
+        use futures::StreamExt;
+        let mut body = resp.bytes_stream();
+        let mut out = Vec::new();
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk?;
+            if out.len() + chunk.len() > cap {
+                bail!("s3 GET {key}: larger than {cap} bytes");
+            }
+            out.extend_from_slice(&chunk);
+        }
+        Ok(Some(out))
+    }
+
+    /// The answer to a GET of `key`, to be read as a stream; None when the bucket does not have it.
+    pub async fn get_response(&self, key: &str) -> Result<Option<reqwest::Response>> {
+        let resp = self.request(reqwest::Method::GET, key, &[]).send().await?;
+        if resp.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            bail!("s3 GET {key}: {}", resp.status());
+        }
+        Ok(Some(resp))
+    }
+
+    /// Removes `key`; one the bucket does not have is no error.
+    pub async fn delete(&self, key: &str) -> Result<()> {
+        let resp = self.request(reqwest::Method::DELETE, key, &[]).timeout(Duration::from_secs(120)).send().await?;
+        if !resp.status().is_success() && resp.status().as_u16() != 404 {
+            bail!("s3 DELETE {key}: {}", resp.status());
+        }
+        Ok(())
+    }
+
+    /// Starts a multipart upload of `key`: its upload id.
+    pub async fn multipart_start(&self, key: &str) -> Result<String> {
+        let resp = self.request(reqwest::Method::POST, key, &[("uploads", "")]).timeout(Duration::from_secs(120)).send().await?;
+        if !resp.status().is_success() {
+            bail!("s3 start upload {key}: {}", resp.status());
+        }
+        let xml = crate::integrations::net::text_capped(resp, crate::integrations::net::SMALL_REPLY).await?;
+        xml_value(&xml, "UploadId").ok_or_else(|| anyhow!("s3 start upload {key}: no upload id"))
+    }
+
+    /// Sends part `n` (from 1) of an upload: its ETag.
+    pub async fn multipart_part(&self, key: &str, upload: &str, n: usize, body: Vec<u8>) -> Result<String> {
+        let number = n.to_string();
+        let resp = self
+            .request(reqwest::Method::PUT, key, &[("partNumber", number.as_str()), ("uploadId", upload)])
+            .header("content-length", body.len())
+            .body(body)
+            .timeout(Duration::from_secs(600))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            bail!("s3 PUT {key} part {n}: {}", resp.status());
+        }
+        resp.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_string).ok_or_else(|| anyhow!("s3 PUT {key} part {n}: no ETag"))
+    }
+
+    /// Joins the sent parts (their ETags, in order) into the object.
+    pub async fn multipart_finish(&self, key: &str, upload: &str, etags: &[String]) -> Result<()> {
+        let parts: String = etags.iter().enumerate().map(|(i, e)| format!("<Part><PartNumber>{}</PartNumber><ETag>{}</ETag></Part>", i + 1, xml_escape(e))).collect();
+        let body = format!("<CompleteMultipartUpload>{parts}</CompleteMultipartUpload>");
+        let resp = self.request(reqwest::Method::POST, key, &[("uploadId", upload)]).header("content-length", body.len()).body(body).timeout(Duration::from_secs(600)).send().await?;
+        let status = resp.status();
+        // S3 can answer 200 with an error in the body
+        let text = crate::integrations::net::text_capped(resp, crate::integrations::net::SMALL_REPLY).await.unwrap_or_default();
+        if !status.is_success() || text.contains("<Error>") {
+            bail!("s3 finish upload {key}: {status}");
+        }
+        Ok(())
+    }
+
+    /// Gives up an upload, so the bucket keeps none of its parts.
+    pub async fn multipart_abort(&self, key: &str, upload: &str) {
+        if let Err(e) = self.request(reqwest::Method::DELETE, key, &[("uploadId", upload)]).timeout(Duration::from_secs(120)).send().await {
+            tracing::warn!("s3: cannot give up the upload of {key}: {e}");
+        }
+    }
+
     /// Makes the bucket (tests against a real server start from none).
     #[cfg(test)]
     pub async fn create_bucket(&self) -> Result<()> {
@@ -210,6 +331,32 @@ impl S3 {
             }
         }
     }
+}
+
+/// The text of the first `tag` element of an XML answer.
+fn xml_value(xml: &str, tag: &str) -> Option<String> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_str(xml);
+    let (mut inside, mut text) = (false, String::new());
+    loop {
+        let event = reader.read_event().ok()?;
+        if inside {
+            if let Some(t) = crate::integrations::xml_text(&event) {
+                text.push_str(&t);
+                continue;
+            }
+        }
+        match event {
+            Event::Start(e) if e.local_name().as_ref() == tag => inside = true,
+            Event::End(_) if inside => return Some(text),
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 /// (keys, continuation token) of a ListObjectsV2 response.
@@ -244,94 +391,8 @@ pub fn parse_list(xml: &str) -> Result<(Vec<String>, Option<String>)> {
     Ok((keys, token))
 }
 
-/// Files of the data directory that belong in the mirror, relative to it.
-pub fn mirrored_files(data_dir: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let Ok(users) = std::fs::read_dir(data_dir.join(crate::storage::USER_DIR)) else { return out };
-    for user in users.flatten() {
-        let uid = user.file_name().to_string_lossy().into_owned();
-        let base = format!("{}/{uid}", crate::storage::USER_DIR);
-        if user.path().join(crate::storage::PROFILE_NAME).is_file() {
-            out.push(format!("{base}/{}", crate::storage::PROFILE_NAME));
-        }
-        for sub in [crate::storage::SYNC_FOLDER, "archive"] {
-            for f in std::fs::read_dir(user.path().join(sub)).into_iter().flatten().flatten() {
-                let name = f.file_name().to_string_lossy().into_owned();
-                if f.path().is_file() && !name.starts_with(".tmp-") {
-                    out.push(format!("{base}/{sub}/{name}"));
-                }
-            }
-        }
-    }
-    out.sort();
-    out
-}
-
-/// Background copy of freshly written files to the bucket.
-pub fn start_mirror(s3: std::sync::Arc<S3>, data_dir: PathBuf) -> mpsc::UnboundedSender<String> {
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-    tokio::spawn(async move {
-        while let Some(relative) = rx.recv().await {
-            let path = data_dir.join(&relative);
-            let mut delay = Duration::from_secs(1);
-            for attempt in 1..=4 {
-                match s3.put_file(&s3.key(&relative), &path).await {
-                    Ok(()) => break,
-                    Err(e) if attempt == 4 => tracing::error!("s3 mirror: giving up on {relative}: {e} (run `s3push` to catch up)"),
-                    Err(e) => {
-                        tracing::warn!("s3 mirror: {relative}: {e}, retrying");
-                        tokio::time::sleep(delay).await;
-                        delay *= 4;
-                    }
-                }
-            }
-        }
-    });
-    tx
-}
-
-/// `s3push`: uploads every mirrored file the bucket does not have (root pointers and profiles always).
-pub async fn push_all(s3: &S3, data_dir: &Path) -> Result<(usize, usize)> {
-    let remote: std::collections::HashSet<String> = s3.list().await?.into_iter().collect();
-    let (mut uploaded, mut skipped) = (0, 0);
-    for relative in mirrored_files(data_dir) {
-        let key = s3.key(&relative);
-        // content addressed blobs never change; everything else is small and may have
-        let name = relative.rsplit('/').next().unwrap_or("");
-        let immutable = relative.contains("/sync/") && name.len() == 64;
-        if immutable && remote.contains(&key) {
-            skipped += 1;
-            continue;
-        }
-        s3.put_file(&key, &data_dir.join(&relative)).await?;
-        uploaded += 1;
-    }
-    Ok((uploaded, skipped))
-}
-
-/// `s3pull`: downloads everything from the bucket that is missing locally. Existing files are kept.
-pub async fn pull_all(s3: &S3, data_dir: &Path) -> Result<(usize, usize)> {
-    let (mut downloaded, mut skipped) = (0, 0);
-    let strip = if s3.cfg.prefix.is_empty() { String::new() } else { format!("{}/", s3.cfg.prefix) };
-    for key in s3.list().await? {
-        let relative = key.strip_prefix(&strip).ok_or_else(|| anyhow!("unexpected key {key}"))?;
-        // keys come from the bucket: never let one point outside the data directory
-        if !relative.starts_with("users/") || relative.split('/').any(|c| c.is_empty() || c == "." || c == "..") || relative.contains('\\') {
-            tracing::warn!("s3pull: skipping unexpected key {key}");
-            continue;
-        }
-        let path = data_dir.join(relative);
-        if path.exists() {
-            skipped += 1;
-        } else if s3.get_to_file(&key, &path).await? {
-            downloaded += 1;
-        }
-    }
-    Ok((downloaded, skipped))
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The "GET Object" example from the AWS Signature Version 4 documentation.
@@ -366,31 +427,68 @@ mod tests {
         assert_eq!(parse_list("<ListBucketResult></ListBucketResult>").unwrap(), (vec![], None));
     }
 
-    /// A minimal in-memory S3 (path style) to run the mirror against.
-    async fn fake_s3() -> (String, std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>) {
-        use axum::extract::{Path as P, State};
+    /// A minimal in-memory S3 (path style, with multipart uploads) to run the backup against.
+    pub(crate) async fn fake_s3() -> (String, Store) {
+        use axum::extract::{Path as P, Query, State};
         use axum::http::{HeaderMap, StatusCode};
-        type Store = std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>;
+        use axum::response::IntoResponse;
+        type Q = Query<std::collections::HashMap<String, String>>;
         let store: Store = Default::default();
         let signed = |h: &HeaderMap| h.get("authorization").and_then(|v| v.to_str().ok()).map(|v| v.starts_with("AWS4-HMAC-SHA256 Credential=ak/")).unwrap_or(false);
         let app = axum::Router::new()
             .route(
                 "/bucket",
-                axum::routing::get(|State(s): State<Store>| async move {
-                    let keys: String = s.lock().unwrap().keys().map(|k| format!("<Contents><Key>{k}</Key></Contents>")).collect();
+                axum::routing::get(|State(s): State<Store>, q: Q| async move {
+                    let prefix = q.get("prefix").cloned().unwrap_or_default();
+                    let keys: String = s.objects.lock().unwrap().keys().filter(|k| k.starts_with(&prefix)).map(|k| format!("<Contents><Key>{k}</Key></Contents>")).collect();
                     format!("<ListBucketResult>{keys}</ListBucketResult>")
                 }),
             )
             .route(
                 "/bucket/{*key}",
-                axum::routing::put(move |State(s): State<Store>, P(key): P<String>, h: HeaderMap, body: axum::body::Bytes| async move {
+                axum::routing::put(move |State(s): State<Store>, P(key): P<String>, q: Q, h: HeaderMap, body: axum::body::Bytes| async move {
                     if !signed(&h) {
-                        return StatusCode::FORBIDDEN;
+                        return StatusCode::FORBIDDEN.into_response();
                     }
-                    s.lock().unwrap().insert(key, body.to_vec());
-                    StatusCode::OK
+                    if let (Some(n), Some(id)) = (q.get("partNumber"), q.get("uploadId")) {
+                        s.parts.lock().unwrap().entry(id.clone()).or_default().insert(n.parse().unwrap(), body.to_vec());
+                        return ([("etag", format!("\"{id}-{n}\""))], "").into_response();
+                    }
+                    let mut objects = s.objects.lock().unwrap();
+                    if h.get("if-none-match").is_some() && objects.contains_key(&key) {
+                        return StatusCode::PRECONDITION_FAILED.into_response();
+                    }
+                    objects.insert(key, body.to_vec());
+                    StatusCode::OK.into_response()
                 })
-                .get(|State(s): State<Store>, P(key): P<String>| async move { s.lock().unwrap().get(&key).cloned().ok_or(StatusCode::NOT_FOUND) }),
+                .get(|State(s): State<Store>, P(key): P<String>| async move {
+                    if s.failing.lock().unwrap().contains(&key) {
+                        return Err(StatusCode::SERVICE_UNAVAILABLE);
+                    }
+                    s.objects.lock().unwrap().get(&key).cloned().ok_or(StatusCode::NOT_FOUND)
+                })
+                .delete(|State(s): State<Store>, P(key): P<String>, q: Q| async move {
+                    match q.get("uploadId") {
+                        Some(id) => {
+                            s.parts.lock().unwrap().remove(id);
+                        }
+                        None => {
+                            s.objects.lock().unwrap().remove(&key);
+                            s.deleted.lock().unwrap().push(key);
+                        }
+                    }
+                    StatusCode::NO_CONTENT
+                })
+                .post(|State(s): State<Store>, P(key): P<String>, q: Q| async move {
+                    if q.contains_key("uploads") {
+                        let id = format!("up{}", s.parts.lock().unwrap().len() + s.multiparts.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+                        return format!("<InitiateMultipartUploadResult><UploadId>{id}</UploadId></InitiateMultipartUploadResult>").into_response();
+                    }
+                    let id = q.get("uploadId").cloned().unwrap_or_default();
+                    let parts = s.parts.lock().unwrap().remove(&id).unwrap_or_default();
+                    s.objects.lock().unwrap().insert(key, parts.into_values().flatten().collect());
+                    "<CompleteMultipartUploadResult/>".into_response()
+                }),
             )
             .with_state(store.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -399,43 +497,42 @@ mod tests {
         (url, store)
     }
 
-    #[tokio::test]
-    async fn push_then_restore_an_empty_data_directory() {
-        let (endpoint, store) = fake_s3().await;
-        let cfg = S3Config { endpoint, bucket: "bucket".into(), region: "us-east-1".into(), access_key: "ak".into(), secret_key: "sk".into(), prefix: "backup".into() };
-        let s3 = S3::new(cfg).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let u = dir.path().join("users/me@example.com");
-        std::fs::create_dir_all(u.join("sync")).unwrap();
-        let blob = "ab".repeat(32);
-        std::fs::write(u.join(".userprofile"), "profile").unwrap();
-        std::fs::write(u.join("sync").join(&blob), "blob data").unwrap();
-        std::fs::write(u.join("sync/root"), &blob).unwrap();
+    /// An upload's parts by number.
+    pub(crate) type Parts = std::collections::BTreeMap<usize, Vec<u8>>;
 
-        assert_eq!(push_all(&s3, dir.path()).await.unwrap(), (3, 0));
-        // a second run re-sends only what can change (root, profile)
-        assert_eq!(push_all(&s3, dir.path()).await.unwrap(), (2, 1));
-        assert_eq!(store.lock().unwrap().get(&format!("backup/users/me@example.com/sync/{blob}")).unwrap(), b"blob data");
-
-        // an object with a hostile key must not be written outside the data directory
-        store.lock().unwrap().insert("backup/users/../../evil".into(), b"x".to_vec());
-        let fresh = tempfile::tempdir().unwrap();
-        assert_eq!(pull_all(&s3, fresh.path()).await.unwrap(), (3, 0));
-        assert_eq!(std::fs::read_to_string(fresh.path().join("users/me@example.com/sync").join(&blob)).unwrap(), "blob data");
-        assert!(!fresh.path().parent().unwrap().join("evil").exists());
-        assert_eq!(pull_all(&s3, fresh.path()).await.unwrap(), (0, 3));
-        assert!(!s3.get_to_file("backup/nope", &fresh.path().join("nope")).await.unwrap());
+    #[derive(Clone, Default)]
+    pub(crate) struct Store {
+        pub objects: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,
+        pub parts: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Parts>>>,
+        pub deleted: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        pub multiparts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        /// Keys whose GET fails (503), as a store that does not answer.
+        pub failing: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     }
 
-    #[test]
-    fn mirrored_file_list() {
-        let dir = tempfile::tempdir().unwrap();
-        let u = dir.path().join("users/bob");
-        std::fs::create_dir_all(u.join("sync")).unwrap();
-        std::fs::write(u.join(".userprofile"), "x").unwrap();
-        std::fs::write(u.join("sync/root"), "x").unwrap();
-        std::fs::write(u.join("sync/.tmp-123"), "x").unwrap();
-        std::fs::write(u.join(".tree"), "cache").unwrap();
-        assert_eq!(mirrored_files(dir.path()), ["users/bob/.userprofile", "users/bob/sync/root"]);
+    pub(crate) fn fake_config(endpoint: String) -> S3Config {
+        S3Config { endpoint, bucket: "bucket".into(), region: "us-east-1".into(), access_key: "ak".into(), secret_key: "sk".into(), prefix: "backup".into() }
+    }
+
+    #[tokio::test]
+    async fn objects_whole_and_in_parts() {
+        let (endpoint, store) = fake_s3().await;
+        let s3 = S3::new(fake_config(endpoint)).unwrap();
+        s3.put_bytes("backup/a", b"one".to_vec()).await.unwrap();
+        assert_eq!(s3.get_bytes("backup/a", 10).await.unwrap().unwrap(), b"one");
+        assert!(s3.get_bytes("backup/a", 2).await.is_err(), "over the cap");
+        assert!(s3.get_bytes("backup/none", 10).await.unwrap().is_none());
+        let up = s3.multipart_start("backup/big").await.unwrap();
+        let tags = vec![s3.multipart_part("backup/big", &up, 1, b"ab".to_vec()).await.unwrap(), s3.multipart_part("backup/big", &up, 2, b"c".to_vec()).await.unwrap()];
+        s3.multipart_finish("backup/big", &up, &tags).await.unwrap();
+        assert_eq!(store.objects.lock().unwrap()["backup/big"], b"abc");
+        assert!(!s3.put_bytes_if_absent("backup/a", b"two".to_vec()).await.unwrap(), "kept");
+        assert_eq!(s3.get_bytes("backup/a", 10).await.unwrap().unwrap(), b"one");
+        s3.delete("backup/a").await.unwrap();
+        s3.delete("backup/a").await.unwrap();
+        assert!(s3.put_bytes_if_absent("backup/a", b"two".to_vec()).await.unwrap());
+        s3.delete("backup/a").await.unwrap();
+        assert_eq!(s3.list().await.unwrap(), ["backup/big"]);
+        assert_eq!(xml_value("<R><UploadId>x&amp;y</UploadId></R>", "UploadId").as_deref(), Some("x&y"));
     }
 }

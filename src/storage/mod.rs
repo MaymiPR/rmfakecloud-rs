@@ -350,7 +350,7 @@ impl Storage {
         self.renamed.read().unwrap().keys().any(|k| k.eq_ignore_ascii_case(uid)) || self.deleted.read().unwrap().iter().any(|k| k.eq_ignore_ascii_case(uid))
     }
 
-    /// Tells the S3 mirror (when there is one) that a file was written.
+    /// Tells the S3 backup (when there is one) that a file was written.
     pub(crate) fn mirrored(&self, path: &Path) {
         if let (Some(tx), Ok(rel)) = (self.mirror.get(), path.strip_prefix(&self.cfg.data_dir)) {
             let _ = tx.send(rel.to_string_lossy().replace('\\', "/"));
