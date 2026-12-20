@@ -117,7 +117,7 @@ server: change the image name and keep your data folder and `JWT_SECRET_KEY`.
 
 ## Usage
 
-Everything is in the web app. Its top bar has four places: **Tablet** (each tablet's Overview, Mods, Backups,
+Everything is in the web app. Its rail on the left has four places: **Tablet** (each tablet's Overview, Mods, Backups,
 Software and Tools), **Documents** (your files, the archive, the trash and the history), **Connections** and
 **Settings** (your account, your devices and, for administrators, the accounts and the server).
 

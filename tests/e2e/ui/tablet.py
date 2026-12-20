@@ -327,6 +327,41 @@ page.locator(".ov-cards .k-tile[aria-label=Upgrades]").wait_for(timeout=15000)
 page.locator(".what-happened").wait_for(timeout=15000)
 labels = [t.strip().lower() for t in page.locator(".k-label").all_inner_texts()]
 check("log" in labels and "what happened" not in labels and "updates" not in labels, "What happened is the Log, and Updates is a card: %s" % labels)
+# six cards, or five when Mods is not set up (the connection not added, or the tablet without xovi and Vellum): the
+# five fill their rows, three and then two sharing a row, and two to a row when narrow, the last across both
+def boxes():
+    page.wait_for_timeout(400)
+    return [(t.get_attribute("aria-label"), *(round(v) for v in (lambda b: (b["x"], b["y"], b["x"] + b["width"]))(t.bounding_box()))) for t in page.locator(".ov-cards .k-tile").all()]
+def overview_with(added, system):
+    page.route("**/ui/api/mods", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"added": added, "tablets": [{"device": device, "upgrades": 0, "readAt": None}]})))
+    if system is None:
+        mine.pop("system", None)
+    else:
+        mine["system"] = system
+    front()
+    page.locator(".ov-cards .k-tile[aria-label=Upgrades]").wait_for(timeout=15000)
+    if added and system is None:
+        page.locator(".ov-cards .k-tile[aria-label=Mods]").wait_for(timeout=15000)
+    page.wait_for_timeout(600)
+    b = boxes()
+    page.unroute("**/ui/api/mods")
+    return b
+six = overview_with(True, None)
+check([n for n, *_ in six][3] == "Mods" and len(six) == 6 and len({y for _, _, y, _ in six[:3]}) == 1 and len({y for _, _, y, _ in six[3:]}) == 1
+      and [x for _, x, _, _ in six[:3]] == [x for _, x, _, _ in six[3:]], "six cards: two rows of three, in one grid: %s" % six)
+for why, added, system in [("the Mods connection not added", False, None), ("a tablet without xovi or Vellum", True, {"xovi": "no", "vellum": "no"})]:
+    five = overview_with(added, system)
+    row1, row2 = five[:3], five[3:]
+    check(len(five) == 5 and "Mods" not in [n for n, *_ in five] and len({y for _, _, y, _ in row1}) == 1 and len({y for _, _, y, _ in row2}) == 1
+          and row2[0][1] == row1[0][1] and abs(row2[1][3] - row1[2][3]) <= 1 and abs((row2[0][3] - row2[0][1]) - (row2[1][3] - row2[1][1])) <= 1,
+          "with %s, no Mods card, and the five fill their rows: three, then two sharing the row: %s" % (why, five))
+page.set_viewport_size({"width": 800, "height": 800})
+five = overview_with(False, None)
+check(len({y for _, _, y, _ in five}) == 3 and five[4][1] == five[0][1] and abs(five[4][3] - five[1][3]) <= 1, "at 800 px five cards are two, two, and the last across the row: %s" % five)
+six = overview_with(True, None)
+check(len({y for _, _, y, _ in six}) == 3 and abs(six[5][3] - six[1][3]) <= 1 and six[5][1] > six[0][1], "at 800 px six cards are three rows of two: %s" % six)
+page.set_viewport_size({"width": 1280, "height": 800})
+mine.pop("system", None)
 shot("tablet-closed")
 page.goto(base + "/tablet/" + device + "/cloud")
 page.locator(".tools-tab .k-status").first.wait_for(timeout=15000)
@@ -912,9 +947,19 @@ check(all(TOOLS_ROW(n).count() == 1 for n in ["System partition mods", "xovi-ext
 check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "When something is off", "This tablet"], "the Tools tab's five folders, in order: %s" % FOLDERS())
 removed = []
 page.route("**/actions/vellum-uninstall*", lambda r: (removed.append(r.request.url.split("/actions/")[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 0, "output": "removed"}))))
+# what removing Vellum takes with it, named from the packages it installed: their programs live in its folder
+vellum_tab = re.compile(r"/ui/api/mods/tablets/[^/?]+(\?.*)?$")
+mods_added = re.compile(r"/ui/api/mods$")
+page.route(mods_added, lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"added": True, "tablets": []})))
+page.route(vellum_tab, lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"rows": [
+    {"name": "tailscale", "installed": "1.104.5-r1"}, {"name": "xovi", "installed": "0.3.3-r3"}, {"name": "appload", "installed": ""},
+    {"name": "homecloud-converter", "title": "Convert", "installed": "1.0", "source": "homecloud"}]})))
 TOOLS_ROW("Vellum").get_by_role("button", name="Uninstall").click()
 sheet = page.locator("dialog[open]")
+sheet.get_by_text("tailscale, xovi").wait_for(timeout=15000)
 check(sheet.get_by_role("button", name="Remove Vellum", exact=True).count() == 1 and "No restart." in sheet.inner_text(), "the mods stay unless chosen, and then nothing restarts")
+check("the program of every package it installed there: tailscale, xovi. Those stop working" in sheet.inner_text() and "Only Vellum goes" not in sheet.inner_text(),
+      "removing Vellum says its packages' programs go with it, and names them: %s" % sheet.inner_text())
 sheet.get_by_role("checkbox", name="Remove the mods too").click()
 check(sheet.get_by_role("button", name="Remove Vellum and its mods").count() == 1 and "restarts its app once" in sheet.inner_text(), "with the mods, the button says they go too, and the line says the app restarts")
 sheet.get_by_role("button", name="Cancel").click()
@@ -927,6 +972,8 @@ page.locator("dialog[open]").get_by_label("Output").wait_for(timeout=10000)
 check(removed == ["vellum-uninstall-all?confirmed=vellum-uninstall-all"], "confirmed, the request names the action again: %s" % removed)
 page.locator("dialog[open]").get_by_role("button", name="Close").click()
 page.unroute("**/actions/vellum-uninstall*")
+page.unroute(vellum_tab)
+page.unroute(mods_added)
 # a tablet without Vellum: Install, asked first with what it brings back, then vellum-install once, confirmed
 mine["system"]["vellum"] = "no"
 tab = folder("Tools")

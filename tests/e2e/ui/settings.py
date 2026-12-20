@@ -21,11 +21,11 @@ page.wait_for_url("**/settings/server", timeout=15000)
 check(page.get_by_role("link", name="Settings").count() >= 1 and page.get_by_role("tab").count() == 0, "Server is a page of its own, with the way back to Settings")
 page.get_by_text("Version 1.1.0").wait_for(timeout=15000)
 updates = page.locator(".ob-group", has_text="Updates")
-check(page.locator(".server-update").count() == 0 and updates.locator("pre").count() == 0, "no update: no sidebar line and no commands")
+check(page.locator(".rail .server-update").count() == 0 and updates.locator("pre").count() == 0, "no update: no sidebar line and no commands")
 updates.get_by_role("button", name="Check for updates").click()
 updates.get_by_text("Update available: 1.2.0").wait_for(timeout=15000)
-page.locator(".server-update", has_text="Update available: 1.2.0").wait_for(timeout=15000)
-check(page.locator(".server-update").get_attribute("href").endswith("/settings/server#updates"), "the top bar's line opens the Updates tab")
+page.locator(".rail .server-update", has_text="Update available: 1.2.0").wait_for(timeout=15000)
+check(page.locator(".rail .server-update").get_attribute("href").endswith("/settings/server#updates"), "the rail's line opens the Updates tab")
 check(updates.get_by_label("Commands to update").inner_text() == "docker compose pull\ndocker compose up -d", "an update shows the two commands to run on the host")
 page.context.grant_permissions(["clipboard-read", "clipboard-write"])
 updates.get_by_role("button", name="Copy").click()
@@ -49,13 +49,26 @@ page.locator("dialog input[name=email]").fill("guest@example.com")
 page.locator("dialog input[name=newPassword]").fill("guestpass")
 page.locator("dialog").get_by_role("button", name="Add user").click()
 page.wait_for_selector("tr:has-text('guest')", timeout=15000)
-# a window pinned to half a screen: the email stays on one line, cut if it must be, never a letter a line
-page.set_viewport_size({"width": 800, "height": 800})
-page.evaluate("() => { const c = [...document.querySelectorAll('td.cell-email')].find((e) => e.textContent.includes('guest')); c.textContent = 'a.rather.long.address.for.a.narrow.window@example.com'; }")
-cell = page.locator("tr:has-text('guest') td.cell-email")
-name_cell = page.locator("tr:has-text('guest') td").first
-check(cell.is_visible() and cell.bounding_box()["height"] <= name_cell.bounding_box()["height"] + 1,
-      "at half a screen the email is one line: %s" % cell.bounding_box())
+# the whole email shows, never cut with dots: on one line while it fits, else broken after the @ or before a dot and
+# never inside a word; in a narrow window, where its column is hidden, under the person's name
+row_action("guest", "Edit")
+page.locator("dialog input[name=email]").fill("a.rather.long.address.for.a.narrow.window@example.com")
+page.locator("dialog").get_by_role("button", name="Save changes").click()
+page.wait_for_selector("tr:has-text('a.rather.long.address.for.a.narrow.window@example.com')", timeout=15000)
+whole = """(sel) => { const e = [...document.querySelectorAll(sel)].find((c) => c.textContent.includes('narrow.window')); if (!e || !e.offsetParent) return null;
+  const s = getComputedStyle(e); const lines = new Set([...e.querySelectorAll('span')].map((p) => Math.round(p.getBoundingClientRect().top)));
+  // each piece of the address is on one line: no word is broken inside
+  const whole = [...e.querySelectorAll('span')].every((p) => p.getClientRects().length === 1);
+  return {text: e.textContent, cut: s.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth, lines: lines.size, whole}; }"""
+seen = {}
+for w in (1600, 1280, 900, 800, 375):
+    page.set_viewport_size({"width": w, "height": 800})
+    page.wait_for_timeout(250)
+    seen[w] = page.evaluate(whole, "td.cell-email") or page.evaluate(whole, ".email-under")
+address = "a.rather.long.address.for.a.narrow.window@example.com"
+check(all(v and v["text"] == address and not v["cut"] and v["whole"] for v in seen.values()),
+      "at 1600, 1280, 900, 800 and 375 px the whole email shows, broken only between its parts: %s" % seen)
+check(seen[1600]["lines"] == 1 and seen[1280]["lines"] == 1, "in a wide window the email is one line: %s" % seen[1600])
 page.set_viewport_size({"width": 1280, "height": 800})
 # on a phone a row that opens a page keeps its chevron on its own line, beside its words
 page.set_viewport_size({"width": 375, "height": 812})
@@ -92,7 +105,7 @@ page.locator("dialog input[name=userid]").fill("visitor")
 page.locator("dialog").get_by_role("button", name="Save changes").click()
 page.locator("dialog").get_by_role("button", name="Rename user").click()
 page.wait_for_selector("tr:has-text('visitor')", timeout=15000)
-check("Admin" in row("visitor").inner_text() and "guest@example.com" in row("visitor").inner_text(), "a user is renamed and keeps role and email")
+check("Admin" in row("visitor").inner_text() and "a.rather.long.address.for.a.narrow.window@example.com" in row("visitor").inner_text(), "a user is renamed and keeps role and email")
 other = p.request.new_context()
 r = other.post(base + "/ui/api/login", data={"email": "visitor", "password": "guestpass"})
 old = other.post(base + "/ui/api/login", data={"email": "guest", "password": "guestpass"})
@@ -224,23 +237,24 @@ check(True, "screen share page opens")
 page.goto(base + "/account")
 page.wait_for_url("**/settings/account", timeout=15000)
 page.get_by_role("button", name="Change password").wait_for(timeout=15000)
-# Your account: the two new passwords must match before Change password can be pressed; Look sets light or dark here
-# and in the top bar's button; Sign out asks first
+# Your account: the two new passwords must match before Change password can be pressed; Sign out asks first. The look
+# is set in Settings itself, and the bar over the page has no button for it
 page.get_by_label("Current password").fill("testpass")
 page.get_by_label("New password", exact=True).fill("one-password")
 page.get_by_label("New password again").fill("another")
 check(page.get_by_role("button", name="Change password").is_disabled() and page.get_by_text("The two new passwords are not the same.").count() == 1,
       "two new passwords that differ are said, and Change password waits")
 page.get_by_label("New password again").fill("")
+check(page.get_by_role("button", name="Look").count() == 0 and page.get_by_role("button", name=re.compile("^Theme")).count() == 0, "Your account and the bar have no look button")
+page.goto(base + "/settings")
 page.get_by_role("button", name="Look").click()
 page.get_by_role("option", name="Dark").click()
-check(page.evaluate("document.documentElement.dataset.theme") == "dark" and page.get_by_role("button", name="Theme: dark").count() == 1,
-      "Look sets dark, and the top bar's button follows")
+check(page.evaluate("document.documentElement.dataset.theme") == "dark" and page.evaluate("localStorage.getItem('theme')") == "dark", "Look in Settings sets dark, kept in this browser")
 page.get_by_role("button", name="Look").click()
 page.get_by_role("option", name="Same as this device").click()
 check(page.evaluate("document.documentElement.dataset.theme") is None and page.evaluate("localStorage.getItem('theme')") is None, "Same as this device forgets the choice")
-auto = page.get_by_role("button", name="Theme: same as this device")
-check(auto.inner_text().strip() == "Auto" and auto.locator("svg").count() == 0, "while it follows the device, the top bar's button says Auto, with no icon: %r" % auto.inner_text())
+page.goto(base + "/settings/account")
+page.get_by_role("button", name="Change password").wait_for(timeout=15000)
 page.locator(".k-row", has_text="On this browser.").get_by_role("button", name="Sign out").click()
 page.locator("dialog").get_by_role("button", name="Cancel").click()
 check(page.url.endswith("/settings/account"), "Sign out asks first, and Cancel keeps you signed in")

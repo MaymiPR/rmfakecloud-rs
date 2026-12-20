@@ -1,6 +1,7 @@
 // A tablet's Overview cards (owner, 2026-12-20, item 8): Sync, Backup, reMarkable OS, Mods, Upgrades and This tablet,
-// two rows of three. Each card is one press as a whole: a link to its tab, or Upgrades' dialog. It reads only what the
-// server already holds. Mods shows only once mods are set up: added on this server, and xovi or Vellum on the tablet.
+// two rows of three, or three and two without Mods (cards.css). Each card is one press as a whole: a link to its tab,
+// or Upgrades' dialog. It reads only what the server already holds. Mods shows only once mods are set up: added on
+// this server, and set up on the tablet by the Mods tab's own rule (modsSetUp).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import apiService from "../../services/api.service";
