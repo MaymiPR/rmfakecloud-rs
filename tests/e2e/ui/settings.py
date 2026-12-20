@@ -23,6 +23,13 @@ page.wait_for_url("**/settings/server", timeout=15000)
 check(page.get_by_role("link", name="Settings").count() >= 1 and page.get_by_role("tab").count() == 0, "Server is a page of its own, with the way back to Settings")
 page.get_by_text("Version 1.1.0").wait_for(timeout=15000)
 updates = page.locator(".ob-group", has_text="Updates")
+# the project and the release that runs, each in a tab of its own; the rail's line opens this page for an admin
+outward = [(a.inner_text().strip(), a.get_attribute("href"), a.get_attribute("target"), a.get_attribute("rel")) for a in updates.locator("a[href^='https://github.com/']").all()]
+check(sorted(outward) == [("1.1.0", "https://github.com/MaymiPR/rmfakecloud-rs/releases/tag/1.1.0", "_blank", "noopener noreferrer"), ("Source", "https://github.com/MaymiPR/rmfakecloud-rs", "_blank", "noopener noreferrer")],
+      "Server's version opens its release and Source the project, each in a new tab: %s" % outward)
+rail_line = page.locator(".rail a.server-top")
+check(rail_line.count() == 1 and rail_line.get_attribute("href").endswith("/settings/server") and page.locator(".rail .server-line a[target]").count() == 0,
+      "for an admin the rail's server line opens Settings, Server: %s" % rail_line.get_attribute("href"))
 check(page.locator(".rail .server-dot.up").count() == 1 and page.locator(".server-update").count() == 0 and updates.locator("pre").count() == 0, "no update: a green dot, no link to the updates and no commands")
 updates.get_by_role("button", name="Check for updates").click()
 updates.get_by_text("Update available: 1.2.0").wait_for(timeout=15000)

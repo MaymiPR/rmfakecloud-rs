@@ -17,6 +17,7 @@ import { Action } from "../../ui/action";
 import { pieceMark } from "../../ui/PieceRow";
 import ServerPackages, { Mark, Piece, restarts } from "./ServerPackages";
 import { Button, Check, Folds, Group, Notice, Row } from "../../ui/kit";
+import { Manage } from "./Manage";
 import { interfaceRows, misfit, rustTool, tabletView } from "./shared";
 import { useReadiness } from "../../ui/readiness";
 import "./tools.css";
@@ -304,6 +305,10 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
               </Row>
             )}
         </>) },
+        // the tablet itself: its name, its link, its pairing, as on its own Manage page
+        { id: "tools-manage", icon: "tablet", title: "This tablet", children: (
+          <Manage device={device} admin={admin} link={link} busy={busy} name={name} onLinks={onLinks} onChanged={onChanged} onUnpaired={onUnpaired} onRelink={onRelink} inFolder />
+        ) },
       ].filter(Boolean)} />
 
       {browsing && <TabletFiles device={id} name={name} onClose={() => setBrowsing(false)} />}

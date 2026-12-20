@@ -33,8 +33,10 @@ check(expanded() == ["true", "true", "false"] and folds.get_by_text("Sync now").
       "opening a group leaves the open one open, so a second look costs no press: %s" % expanded())
 folds.locator(".k-foldg-head", has_text="Link to this server").click()
 check(expanded() == ["false", "true", "false"], "a second press closes it, and only it: %s" % expanded())
-st = page.evaluate("() => [...new Set([...document.querySelectorAll('[data-folds] .k-foldg.open .k-row > .m')].map((e) => Math.round(e.getBoundingClientRect().right)))]")
-check(len(st) == 1 and folds.locator("svg[data-brand=rmobsidian]").count() == 1, "a group's head and rows share one state column: %s" % st)
+st = page.evaluate("""() => { const g = document.querySelector('[data-folds] .k-foldg.open');
+  const inner = (el) => Math.round(el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
+  return [inner(g.querySelector(':scope > .k-foldg-head')), ...new Set([...g.querySelectorAll(':scope > .k-foldg-rows > .k-row')].map((r) => Math.round((r.querySelector(':scope > .m') || r.querySelector(':scope > .x')).getBoundingClientRect().right)))]; }""")
+check(len(st) == 2 and st[0] == st[1] and folds.locator("svg[data-brand=rmobsidian]").count() == 1, "a group's rows end flush at the row's right edge, under the head's arrow: %s" % st)
 # a run goes on in a closed group, and its head says so: Working, then Done until the group is opened again
 off_group = folds.locator(".k-foldg", has=page.locator(".k-foldg-head", has_text="When something is off"))
 off_head = folds.locator(".k-foldg-head", has_text="When something is off")
