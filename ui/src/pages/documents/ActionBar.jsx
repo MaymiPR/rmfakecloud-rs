@@ -7,10 +7,10 @@ import "./documents.css";
 // The one bar above the files: Select all first, then what can be done, in a fixed order, each button live only when
 // it applies to what is chosen. `actions`: [{ label, icon, onClick, disabled, danger, items }]; one with `items` opens
 // those as a menu, and in More they are listed under its label. What does not fit the width goes, from the end, into
-// one More at the end, which lists only what applies now. Its second line is the list's head: the count of what is
-// chosen (or of all there is) with Clear, and `children` at the right (the order). Without anything listed (`total`
-// 0) there is no Select all and no second line. `bare`: the buttons alone, for the reader's line.
-export default function ActionBar({ actions, count = 0, total = 0, onAll, onClear, label = "Actions", bare = false, children }) {
+// one More at the end, which lists only what applies now. `children` (the order) sit at the right end and never fold:
+// the bar is one row at any width. Without anything listed (`total` 0) there is no Select all. `bare`: the buttons
+// alone, for the reader's line. The count and Clear are under the list, in `ListFoot`.
+export default function ActionBar({ actions, count = 0, total = 0, onAll, label = "Actions", bare = false, children }) {
   const acts = useRef(null);
   const sizer = useRef(null);
   const [fit, setFit] = useState(actions.length);
@@ -60,23 +60,26 @@ export default function ActionBar({ actions, count = 0, total = 0, onAll, onClea
         <div className="docs-bar-acts" ref={acts}>
           {shown.map((a, i) => button(a, i))}
           {rest.length > 0 && (live.length
-            ? <Menu className="btn quiet docs-bar-btn" label="More" button={<><Icon name="more" /><span>More</span></>} items={live} floating />
-            : <Button variant="quiet" icon="more" className="docs-bar-btn" disabled aria-label="More">More</Button>)}
+            ? <Menu className="btn quiet icon docs-bar-btn docs-bar-more" label="More" button={<Icon name="more" />} items={live} floating />
+            : <Button variant="quiet" icon="more" label="More" className="docs-bar-btn docs-bar-more" disabled />)}
           {/* every button at its own width, unseen, to know what fits */}
           <div className="docs-bar-sizer" ref={sizer} aria-hidden="true">
             {actions.map((a, i) => button(a, i, true))}
-            <Button variant="quiet" icon="more" className="docs-bar-btn" tabIndex={-1}>More</Button>
+            <Button variant="quiet" icon="more" label="More" className="docs-bar-btn docs-bar-more" tabIndex={-1} />
           </div>
         </div>
+        {children && total > 0 && !bare && <div className="docs-bar-end">{children}</div>}
       </div>
-      {total > 0 && !bare && (
-        <div className="docs-bar-tools">
-          <span className="docs-count">{count ? `${count} chosen` : `${total} ${total === 1 ? "item" : "items"}`}</span>
-          {count > 0 && <Button variant="quiet" small onClick={onClear}>Clear</Button>}
-          <span className="docs-bar-space" />
-          {children}
-        </div>
-      )}
     </div>
+  );
+}
+
+// The quiet line under the list: how many there are, or how many are chosen with Clear.
+export function ListFoot({ count, total, onClear }) {
+  if (!total) return null;
+  return (
+    <p className="docs-foot" aria-live="polite">
+      {count ? <>{count} chosen<Button variant="quiet" small onClick={onClear}>Clear</Button></> : `${total} ${total === 1 ? "item" : "items"}`}
+    </p>
   );
 }
