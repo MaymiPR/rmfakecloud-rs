@@ -6,9 +6,8 @@ import { Link } from "react-router-dom";
 import apiService from "../../services/api.service";
 import { Tile, Tiles } from "../../ui/kit";
 import { ago } from "../../ui/time";
-import { SLUG_OF, tabletPath } from "../../routes";
+import { modsSetUp, SLUG_OF, tabletPath } from "../../routes";
 import { UpgradesCard } from "./UpdateEverything";
-import { modsSetUp } from "./shared";
 import "./cards.css";
 
 // a backup's name is its time: 20261217T180000Z.tar

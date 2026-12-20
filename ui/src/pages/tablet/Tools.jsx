@@ -5,7 +5,7 @@
 import { useRef, useState } from "react";
 import apiService from "../../services/api.service";
 import { useHistory } from "react-router-dom";
-import { tabletPath } from "../../routes";
+import { modsSetUp, tabletPath } from "../../routes";
 import Health from "./Health";
 import KeepAwake from "./KeepAwake";
 import { Manage } from "./Manage";
@@ -17,7 +17,7 @@ import { tabletWork } from "../../ui/tabletBusy";
 import { Action } from "../../ui/action";
 import { ANYWAY_TEXT, pieceMark, triedText } from "../../ui/PieceRow";
 import { Button, Check, Folds, Group, Notice, Row, Status } from "../../ui/kit";
-import { CONFIG, interfaceRows, misfit, modsSetUp, rustTool, tabletView } from "./shared";
+import { CONFIG, interfaceRows, misfit, rustTool, tabletView } from "./shared";
 import "./tools.css";
 
 // a row's tone as the kit's mood

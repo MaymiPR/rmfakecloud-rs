@@ -13,10 +13,6 @@ export const OPTIONAL = [
   { field: "converter", name: "Convert", action: "install-converter", remove: "remove-converter", desc: "Turns a PDF into a notebook, and back, from a document's More menu.", tried: true },
 ];
 
-// Whether the tablet has a mod stack (xovi or Vellum): true until its system is read. The Mods tab's own rule; it
-// moves to routes.jsx with that tab's change, and this one goes then.
-export const modsSetUp = (link) => !link?.system || link.system.xovi === "yes" || link.system.vellum === "yes";
-
 // A client's config.qml, checked by the server against the token it accepts.
 export const CONFIG = {
   ok: ["good", "Connected", ""],

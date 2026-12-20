@@ -8,7 +8,7 @@ import { useLiveReload } from "../../ui/live";
 import { BackLink, Empty, Group, Label, PageHead, Row, Status } from "../../ui/kit";
 import useWhileVisible from "../../ui/useWhileVisible";
 import TabletFrame from "../../ui/TabletSwitcher";
-import { SECTION_OF, tabletPath } from "../../routes";
+import { SECTION_OF, tabletPath, tabsFor } from "../../routes";
 import { nameOf, status } from "../tablet/shared";
 import { ADD, AddTabletDialog, AddTabletPage, OTHER_WAYS, OtherWays, PairDialog, UnpairedPage } from "../tablet/AddTablet";
 import TabletPage from "../tablet/Overview";
@@ -103,7 +103,7 @@ export default function Devices() {
       }
       return (
         <>
-          <TabletFrame device={device.id} label={nameOf(device)} section={section} tabs={admin && links[device.id] ? undefined : [""]} hint={admin && !!links[device.id]}
+          <TabletFrame device={device.id} label={nameOf(device)} section={section} tabs={admin && links[device.id] ? tabsFor(links[device.id]) : [""]} hint={admin && !!links[device.id]}
             line={!(admin && links[device.id]) ? status(device) : undefined}
             onRead={admin && links[device.id] && !["relink", "changed"].includes(links[device.id].reach) ? () => apiService.checkTablet(device.id).catch(() => {}).finally(loadLinks) : undefined} />
           <TabletPage device={device} admin={admin} link={links[device.id]} section={section} onLinks={loadLinks} onChanged={load} onUnpaired={dropDevice} />

@@ -161,20 +161,20 @@ export function Backups({ device, link, name }) {
   const top = running && !mine
     ? <JobProgress job={job} name={name} />
     : running && job.kind !== "backup"
-    ? <Row keep icon="archive" title={`Putting back on ${name}`} sub="Back up now waits until it ends." />
+    ? <Row keep icon="archive" title={`Putting back on ${name}`} />
     : stale
     ? <Result failed={stale.failed} title={stale.title} sub={stale.sub}><Button small variant="quiet" onClick={again}>Dismiss</Button></Result>
     : linked
     ? (
       <Action key={`backup-${round}`} spec={backUp} label="Back up now" confirm={false}>
         {(press) => (
-          <Row keep icon="archive" title={newest ? `Last backup ${ago(madeAt(newest.name))}` : "No backup yet"} sub="Documents and settings, kept on this server.">
+          <Row keep icon="archive" title={newest ? `Last backup ${ago(madeAt(newest.name))}` : "No backup yet"}>
             <Button variant="primary" onClick={press}>Back up now</Button>
           </Row>
         )}
       </Action>
     )
-    : <Row keep icon="archive" title={newest ? `Last backup ${ago(madeAt(newest.name))}` : "No backup yet"} sub="Link the tablet to back it up or put one back." />;
+    : <Row keep icon="archive" title={newest ? `Last backup ${ago(madeAt(newest.name))}` : "No backup yet"} sub="Not linked" />;
 
   return (
     <div>
@@ -197,12 +197,12 @@ export function Backups({ device, link, name }) {
 
       <Group>
         {top}
-        {running && job.cancellable && <Row keep sub="You can keep writing. You can leave this page."><Button small variant="quiet" onClick={cancel}>Cancel</Button></Row>}
+        {running && job.cancellable && <Row keep><Button small variant="quiet" onClick={cancel}>Cancel</Button></Row>}
       </Group>
 
-      <Label>Kept on this server</Label>
+      <Label>Tablet backup</Label>
       {backups.length === 0
-        ? <Group><Empty icon="archive" title="No backups yet">The first one copies its documents and settings. You can keep writing.</Empty></Group>
+        ? <Group><Empty icon="archive" title="No backups yet" /></Group>
         : (
           <Group>
             {backups.map((b) => <BackupRow key={`${b.name}-${round}`} id={id} name={name} b={b} canPutBack={canPutBack && !running}
@@ -212,7 +212,7 @@ export function Backups({ device, link, name }) {
 
       {linked && replaced.length > 0 && (
         <>
-          <Label>Replaced by a put back</Label>
+          <Label>Before restore</Label>
           <Group>
             {replaced.map((r) => <ReplacedRow key={r.name} id={id} name={name} r={r} onDone={readReplaced} />)}
           </Group>
@@ -223,7 +223,7 @@ export function Backups({ device, link, name }) {
         <Group>
           <Action key={`load-${round}`} spec={load} label="Choose a file" confirm={false}>
             {(press) => (
-              <Row icon="upload" title="Load a backup file" sub="One you downloaded before. It is checked first.">
+              <Row icon="upload" title="Load a backup file">
                 <Button small onClick={() => picker.current?.click()}>Choose a file</Button>
                 <input ref={picker} type="file" accept=".tar,application/x-tar" hidden aria-label="Backup file"
                   onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) { chosen.current = f; press(); } }} />
@@ -323,7 +323,7 @@ function ReplacedRow({ id, name, r, onDone }) {
       },
     }} label="Take back">
       {(press) => (
-        <Row title={`${docs} from ${when(r.name)}`} sub={`${size(r.size)}${until ? ` · on the tablet until ${until}, in case you want them back` : ""}`}>
+        <Row title={docs} sub={[when(r.name), size(r.size), until ? `kept until ${until}` : ""].filter(Boolean).join(" · ")}>
           <Button small onClick={press}>Take back</Button>
         </Row>
       )}

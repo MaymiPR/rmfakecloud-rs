@@ -2303,7 +2303,7 @@ h1 .ig-dot {
   display: inline-flex;
   flex-shrink: 0;
   border: 1px solid var(--rule);
-  border-radius: 999px;
+  border-radius: var(--r-sm);
   overflow: hidden;
   background: var(--paper);
 }
