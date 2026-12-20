@@ -1397,6 +1397,7 @@ pub async fn run_action(app: &S, device: &str, action: &str, ask: &Ask) -> Resul
                 Action::InstallConverter => format!("done: rm-convert {}", result["converter"].as_str().unwrap_or("")),
                 Action::RemoveConverter => "done: rm-convert removed".to_string(),
                 Action::InstallTripletap => format!("done: triple-tap {}", super::tripletap::VERSION),
+                Action::RemoveTripletap => "done: rmTripletap removed".to_string(),
                 Action::InstallObsidian => format!("done: rmObsidian's menu entry {}", result["obsidian"].as_str().unwrap_or("")),
                 Action::InstallPaprika => format!("done: rmPaprika {}", result["paprika"].as_str().unwrap_or("")),
                 Action::RepairConfig => format!("done: {}'s config.qml written again with a new token, the interface restarted", result["client"].as_str().unwrap_or("")),

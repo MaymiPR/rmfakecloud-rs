@@ -1004,7 +1004,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (79, "b56ff7b0e55c23ca48f1b22d40ee209eb932964beafa540bc4abd3d5c8763436");
+const DISPATCHER_PIN: (u32, &str) = (82, "0991d3fb9d4ee44129976cb1fd12229b88290d932b07487601dd84a0aa692b0e");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -1634,9 +1634,15 @@ fn the_dispatcher_resets_the_start_limit_and_leaves_a_failing_interface_alone() 
     script("bin/df", "echo 'Filesystem           1K-blocks      Used Available Use% Mounted on'\necho /dev/mapper/home-of-the-tablet\necho '                      30000000   1000000   9999999   4% /home'");
     script("home/root/rmfakecloud/install.sh", &format!("{guarded}\necho \"installer $*$(guarded)\" >> \"{log}\""));
     script("home/root/.vellum/bin/mount-restore", &format!("echo mount-restore >> \"{log}\""));
+    // rmTripletap's two uninstalls (stand-ins), pinned in this dispatcher as the real ones are in the tablet's
+    let tt_uninstall = format!("echo uninstall.sh >> \"{log}\"\nrm -rf \"{root}/home/root/xovi-tripletap\"");
+    let tt_rust = format!("echo \"xovi-tripletap $*\" >> \"{log}\"\nrm -rf \"{root}/home/root/xovi-tripletap\"\necho \"xovi-tripletap uninstalled restart=no\"");
+    let pin = |body: &str| super::proxy::sha256(format!("#!/bin/sh\n{body}\n").as_bytes());
     // the stand-ins come first on the dispatcher's PATH
     let dispatcher = DISPATCHER
         .replacen("\n", &format!("\nPATH=\"{root}/bin:$PATH\"\n"), 1)
+        .replace("c8c1d8505306a2a7d9a4efdcc2402c1e4354d6dd45818a7f394ba60ca004c8c5", &pin(&tt_uninstall))
+        .replace("861c8f25b609c7b2403a979d328b394c628c87916c8032e9f32b769c3bcf8308", &pin(&tt_rust))
         .replace("/home/root/", &format!("{root}/home/root/"))
         .replace("/run/homecloud-link", &format!("{root}/run/homecloud-link"))
         .replace("/run/homecloud-vellum", &format!("{root}/run/homecloud-vellum"))
@@ -1955,6 +1961,32 @@ fn the_dispatcher_resets_the_start_limit_and_leaves_a_failing_interface_alone() 
     assert_eq!(log, format!("{reload}enable.sh\nmount-restore\n{stop}{reset}xovi-start guarded\n{unmask}"));
     assert_eq!(std::fs::read_to_string(at("home/root/xovi-tripletap/config")).unwrap(), "made up");
     assert_eq!(std::fs::read_to_string(at("home/root/xovi-tripletap/version.txt")).unwrap(), "v1.1.1\n");
+    // rmTripletap's Remove, the shell version: its own pinned uninstall.sh, mount-restore, then xovi's start
+    script("home/root/xovi-tripletap/uninstall.sh", &tt_uninstall);
+    let (code, said, log) = run("tripletap-remove", "");
+    assert_eq!((code, said.as_str()), (Some(0), "homecloud-link tripletap removed shell yes"), "{log}");
+    assert!(log.contains("uninstall.sh\nmount-restore\n") && log.contains("xovi-start guarded") && !at("home/root/xovi-tripletap").exists(), "{log}");
+    // nothing there: said, and nothing runs
+    let (code, said, log) = run("tripletap-remove", "");
+    assert_eq!((code, said.as_str(), log.as_str()), (Some(0), "homecloud-link tripletap removed none", ""));
+    // an uninstall.sh that is not the pinned one is not run
+    std::fs::create_dir_all(at("home/root/xovi-tripletap")).unwrap();
+    script("home/root/xovi-tripletap/uninstall.sh", "echo changed");
+    let (code, _, log) = run("tripletap-remove", "");
+    assert_eq!((code, log.as_str()), (Some(1), ""));
+    assert!(at("home/root/xovi-tripletap/uninstall.sh").exists());
+    // the Rust tool, beside the shell version's files: its own uninstall takes both, and the interface is left alone
+    script("home/root/xovi-tripletap/xovi-tripletap", &tt_rust);
+    let (code, said, log) = run("tripletap-remove", "");
+    assert_eq!((code, said.as_str()), (Some(0), "homecloud-link tripletap removed rust"), "{log}");
+    assert_eq!(log, "xovi-tripletap uninstall\n");
+    assert!(!at("home/root/xovi-tripletap").exists());
+    // a Rust build this link does not pin is not run
+    std::fs::create_dir_all(at("home/root/xovi-tripletap")).unwrap();
+    script("home/root/xovi-tripletap/xovi-tripletap", "echo other build");
+    let (code, _, log) = run("tripletap-remove", "");
+    assert_eq!((code, log.as_str()), (Some(5), ""));
+    std::fs::remove_dir_all(at("home/root/xovi-tripletap")).unwrap();
     // the integrations' clients: each name into its one place under /home/root, only when it arrived whole
     let entry = b"made up menu entry";
     let (code, said, _) = run_with(&format!("client-file rmobsidian/rmobsidian-3.29.qmd {}", super::proxy::sha256(entry)), "", entry);

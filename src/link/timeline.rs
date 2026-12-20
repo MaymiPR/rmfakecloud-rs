@@ -77,6 +77,7 @@ pub fn of_action(action: &str, result: &Result<serde_json::Value, LinkError>) ->
         "pair" => ("link", "Paired with this server", "Pairing", "You paired the tablet; the cloud proxy's installer restarted the interface."),
         "reapply" => ("install", "Cloud connection set up again", "Re-applying the cloud connection", "You re-applied the cloud proxy; its installer restarted the interface."),
         "install-tripletap" => ("install", "Triple-tap installed", "Installing triple-tap", "You installed it; the interface restarted to load it."),
+        "remove-tripletap" => ("remove", "rmTripletap removed", "Removing rmTripletap", "You removed it; its unit and folder are gone."),
         "install-obsidian" => ("install", "rmObsidian installed", "Installing rmObsidian", "You installed it, with a new token for it."),
         "install-paprika" => ("install", "rmPaprika installed", "Installing rmPaprika", "You installed it, with a new token for it."),
         "updates-off" => ("update", "Automatic updates off", "Turning automatic updates off", "You turned them off; the tablet updates only when you say."),

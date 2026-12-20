@@ -93,7 +93,7 @@ etc_units=/etc/systemd/system
 # the run of the dispatcher that holds them masked, by its process id
 owner=/run/homecloud-link.guard
 # the dispatcher's own version: the server asks a tablet with an older one to be linked again
-dispatcher=79
+dispatcher=82
 # an install tried on software it was not tested on: the files it replaces, kept until it is known to work
 trial=/home/root/.homecloud/trial
 
@@ -534,7 +534,9 @@ pinned_rs() {
     [ -x "$1" ] || return 1
     case "$2 $(sha256sum "$1" | cut -d' ' -f1)" in
         "rmfakecloud-proxy c42b200473986b5c7fe433130522032a6b8cc8d6181d4f9e64e24347e0801845" | \
-            "rmfakecloud-proxy 322befa0212a3c5ac508df4e4c1df49a6ceab051c79749fda52219c907e26618") return 0 ;;
+            "rmfakecloud-proxy 322befa0212a3c5ac508df4e4c1df49a6ceab051c79749fda52219c907e26618" | \
+            "xovi-tripletap 861c8f25b609c7b2403a979d328b394c628c87916c8032e9f32b769c3bcf8308" | \
+            "xovi-tripletap 913642e742f3945ef9659ddb4bd8f3b5029442fcf4f766301e09d272d70089a5") return 0 ;;
     esac
     return 1
 }
@@ -609,7 +611,7 @@ for word in "$@"; do
 done
 # how many words each action takes; anything else, and any other action, is refused here, before the lock
 case $action in
-    status | proof | templates | program | token | installed | tripletap-version | converter-remove | os-state | \
+    status | proof | templates | program | token | installed | tripletap-version | tripletap-remove | converter-remove | os-state | \
         os-done | files-list | files-get | files-mkdir | files-rename | files-delete | backup-size | backup | \
         replaced-list | swap-finish | conf-read | system | pieces | configs | vellum-state | vellum-log | clients | guard | \
         steady | restart | unlink | stock | hashtab-rebuild | xovi-debug | vellum-reenable | unpair | facts | \
@@ -1011,6 +1013,42 @@ case $action in
         if [ -x "$restore" ]; then "$restore" >/dev/null 2>&1; fi
         start_ui
         echo "homecloud-link tripletap installed $(loaded)$crashed"
+        ;;
+    tripletap-remove)
+        # rmTripletap taken off the tablet, whichever is there. The Rust tool, a build this link pins, runs its own
+        # uninstall: its unit and the whole folder go, the shell version's files with it. Otherwise the shell
+        # version's own uninstall.sh (only the pinned one) runs as its install ran enable.sh: on a Paper Pro it makes
+        # the system partition writable and unmounts /etc, and Vellum's mount-restore puts both back; then the
+        # interface starts again through xovi's start. Nothing there is said as such and changes nothing.
+        if rs_tripletap; then
+            pinned_rs "$tripletap_rs" xovi-tripletap ||
+                { echo "homecloud-link: the tablet has an xovi-tripletap this link does not know" >&2; exit 5; }
+            if ! said=$("$tripletap_rs" uninstall </dev/null 2>&1); then
+                printf '%s\n' "$said" | tail -n 5 >&2
+                exit 4
+            fi
+            case $(printf '%s\n' "$said" | tail -n 1) in
+                "xovi-tripletap "*" restart="*) ;;
+                *) echo "homecloud-link: rmTripletap did not say how it went" >&2; exit 4 ;;
+            esac
+            echo "homecloud-link tripletap removed rust"
+        elif [ -d "$tripletap" ]; then
+            [ "$(sha256sum "$tripletap/uninstall.sh" 2>/dev/null | cut -d' ' -f1)" = c8c1d8505306a2a7d9a4efdcc2402c1e4354d6dd45818a7f394ba60ca004c8c5 ] ||
+                { echo "homecloud-link: triple-tap's pinned uninstall.sh is not on the tablet" >&2; exit 1; }
+            steady
+            guard
+            if ! said=$(bash "$tripletap/uninstall.sh" </dev/null 2>&1); then
+                printf '%s\n' "$said" | tail -n 5 >&2
+                if [ -x "$restore" ]; then "$restore" >/dev/null 2>&1; fi
+                start_ui
+                exit 1
+            fi
+            if [ -x "$restore" ]; then "$restore" >/dev/null 2>&1; fi
+            start_ui
+            echo "homecloud-link tripletap removed shell $(loaded)$crashed"
+        else
+            echo "homecloud-link tripletap removed none"
+        fi
         ;;
     tripletap-version)
         # triple-tap's version when its service is enabled, or none
