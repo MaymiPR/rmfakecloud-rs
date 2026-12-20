@@ -518,7 +518,8 @@ pub struct Backup {
     /// One pass at a time.
     pass_lock: tokio::sync::Mutex<()>,
     /// Held (shared) by each mirrored copy from the start of its upload until its entry is recorded; a manifest is
-    /// built only when none is between the two, so it never lists an older sum for an object sent before it.
+    /// built only when none is between the two, so it never lists an older sum for an object sent before it. A
+    /// manifest waits at most one upload, which the request timeout (600 s) bounds; copies after it wait behind it.
     sending: tokio::sync::RwLock<()>,
     status: RwLock<Status>,
     /// scrypt's work factor for a new key (tests make it small); None: age's own.
