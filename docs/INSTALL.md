@@ -15,7 +15,7 @@ original Go server are at the end.
 The machines are named `[server]` (the machine that runs Docker), `[computer]` (where you sit, with a browser) and
 `[reMarkable]` (a shell on the reMarkable, over SSH).
 
-On Kubernetes, the chart in `helm/` installs the server instead of Steps 1 and 2 ([install/helm.md](install/helm.md)).
+Docker Compose is the one supported way to run the server.
 
 ## Step 1 `[server]` The folder and its settings
 
@@ -104,9 +104,9 @@ docker compose logs rmfakecloud | grep "setup code"
 
 [`docker compose logs`](https://docs.docker.com/reference/cli/docker/compose/logs/) prints the service's log. The
 code works once: after the first account, the page signs in.
-That account administers the server. Every other account is added under **Settings**, **Users and server**.
+That account administers the server. Every other account is added under **Settings**, **Users**.
 
-**Check:** **Settings** shows **Users and server**.
+**Check:** **Settings** shows **Users**.
 
 ## Step 5 `[reMarkable]` Send the cloud traffic to your server
 
@@ -152,15 +152,15 @@ scp 'root@10.11.99.1:/usr/share/remarkable/templates/*.template' .
 ```
 
 [`scp`](https://man.openbsd.org/scp) copies the files over SSH; `10.11.99.1` is the reMarkable's address over USB.
-With the [tablet link](remarkable/tablet-link.md), **Settings**, **Users and server**, **Fonts and templates**, **From a tablet** does the same from the web ui.
-Then, in the web ui, open **Settings**, **Users and server**, **Fonts and templates**, choose **Add templates** and pick every file it
+With the [tablet link](remarkable/tablet-link.md), **Settings**, **Drawing pages**, **From a tablet** does the same from the web ui.
+Then, in the web ui, open **Settings**, **Drawing pages**, choose **Add templates** and pick every file it
 copied. The tab shows the templates and the fonts as two folders, each opening to its whole list sorted by name. They
 are kept in the `templates` folder of the data folder, and they are reMarkable's: keep them to yourself.
 
 ## Fonts
 
 Typed text in PDFs is set in free fonts that come with the server. The server's owner may add their own copies of the
-reMarkable's fonts as `.ttf`, `.otf` or `.ttc` files in the web ui, under **Settings**, **Users and server**, **Fonts and templates**: typed text
+reMarkable's fonts as `.ttf`, `.otf` or `.ttc` files in the web ui, under **Settings**, **Drawing pages**: typed text
 is then set in them, and so are the PDFs of notes sent from an Obsidian vault. The tab says which face each file sets,
 refuses a font that is none of the faces typed text uses, and removes a file; the change holds from the next PDF on.
 With the [tablet link](remarkable/tablet-link.md), **From a tablet** in the same tab fetches them from the tablet
@@ -197,12 +197,13 @@ docker compose pull && docker compose up -d
 ```
 
 [`docker compose pull`](https://docs.docker.com/reference/cli/docker/compose/pull/) fetches the newest image; `up -d`
-restarts the server with it. `latest` is the newest build of `main` that passed every test. To stay on a release,
-replace `latest` in `compose.yml` with its version.
+restarts the server with it. Name a release's tag in `compose.yml` (`v1.2.0`) and change it to update. `latest`
+moves only when a release is published; `edge` is the newest build of `main` that passed every test, for trying what
+comes next.
 
-The server says when there is something to update: **Settings**, **Users and server**, **Updates** shows the version that runs, a
+The server says when there is something to update: **Settings**, **Server**, **Updates** shows the version that runs, a
 newer one when there is one with these two commands and **Copy**, and **Check for updates**; the server's dot at
-the foot of the rail is blue until it is installed. A release image looks for a newer release, a `latest` image also for a
+the foot of the rail is blue until it is installed. A release image looks for a newer release, an `edge` image also for a
 newer commit on `main`. With **Check automatically** on (the default) it checks about once a day. It reads two
 public pages of this repository (where its latest release redirects to, and the branch heads git lists), sends
 nothing about the server, its accounts or its devices, keeps the answer in `update-check.json` in the data folder,
@@ -211,16 +212,21 @@ and never downloads or installs anything itself.
 ## Backups
 
 Everything the server keeps is in `~/rmfakecloud/data`. Copy that folder and `.env` while the server is stopped
-(`docker compose stop`), or let the server copy every change to an S3-compatible bucket as it happens:
-[CONFIGURATION.md](CONFIGURATION.md#backup-to-s3-compatible-storage).
+(`docker compose stop`): that copy is the backup. The server can also copy each account's profile, documents and
+archive to an S3-compatible bucket as they change
+([CONFIGURATION.md](CONFIGURATION.md#backup-to-s3-compatible-storage)); the rest of the folder (accounts' keys,
+paired devices, shares, linked tablets and their backups, the waiting actions, mods and connections) is not in the
+bucket, so it does not replace the copy of the folder.
 
 ## Moving from the original Go server
 
-The data folder, the settings and the tokens are the same, so paired reMarkables keep working:
+The server reads the original server's data folder, settings and tokens as they are, so paired reMarkables keep
+working. Going back to the original server with the folder afterwards is not supported: copy the folder first.
 
 1. Stop the old server.
-2. In its compose file, replace the image `ddvk/rmfakecloud` with `ghcr.io/maymipr/rmfakecloud-rs:latest`. Keep the
-   volume and the same `JWT_SECRET_KEY`.
+2. In its compose file, replace the image `ddvk/rmfakecloud` with `ghcr.io/maymipr/rmfakecloud-rs` at a release's
+   tag, for example `ghcr.io/maymipr/rmfakecloud-rs:v1.2.0`. Keep the volume and the same `JWT_SECRET_KEY`, and give
+   the folder to the server's user once: `sudo chown -R 65532:65532 data`.
 3. `docker compose up -d`.
 4. In your own scripts and notes, replace `/rmfakecloud-docker` with `/rmfakecloud-rs`: commands such as
    `docker exec rmfakecloud /rmfakecloud-rs listusers` use the program's new name.

@@ -9,17 +9,17 @@
   <a href="https://github.com/MaymiPR/rmfakecloud-rs/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/MaymiPR/rmfakecloud-rs?color=2447B8&label=release"></a>
   <a href="https://github.com/MaymiPR/rmfakecloud-rs/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/MaymiPR/rmfakecloud-rs/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/MaymiPR/rmfakecloud-rs/pkgs/container/rmfakecloud-rs"><img alt="Image: ghcr.io/maymipr/rmfakecloud-rs" src="https://img.shields.io/badge/image-ghcr.io%2Fmaymipr%2Frmfakecloud--rs-2447B8"></a>
-  <img alt="Tested on: Paper Pro Move, software 3.29.1" src="https://img.shields.io/badge/tested%20on-Paper%20Pro%20Move%2C%203.29.1-1d2333">
+  <img alt="Supported: Paper Pro Move, reMarkable OS 3.29" src="https://img.shields.io/badge/supported-Paper%20Pro%20Move%2C%20OS%203.29-1d2333">
   <a href="LICENSE"><img alt="License: AGPL v3" src="https://img.shields.io/badge/license-AGPL--3.0-2447B8"></a>
   <a href="https://claude.com/claude-code"><img alt="Built with Claude Code" src="https://img.shields.io/badge/built%20with-Claude%20Code-D97757?logo=claude&logoColor=white"></a>
 </p>
 
 # rmfakecloud-rs
 
-A home cloud for reMarkable tablets that you run yourself: one Docker image with a server written in Rust that syncs
-your reMarkables in place of reMarkable's cloud, shows your notebooks in the browser, and sets up and looks after each
-tablet from a web page, with its mods, backups and software. It keeps an Obsidian vault and a Paprika account in step
-with the tablet, for several people on one server.
+A cloud for reMarkable tablets that you run yourself: one Docker image with a server written in Rust that syncs your
+reMarkables in place of reMarkable's cloud, shows your notebooks in the browser, and sets up and looks after each
+tablet from a web page, with its mods, backups and reMarkable OS. It keeps an Obsidian vault and a Paprika account in
+step with the tablet, for several people on one server.
 
 <p align="center">
   <picture>
@@ -30,8 +30,8 @@ with the tablet, for several people on one server.
 
 rmfakecloud-rs began as a fork of [rmfakecloud by ddvk](https://github.com/ddvk/rmfakecloud) and its contributors,
 who worked out how a reMarkable talks to its cloud and built the original server. Here the server is rewritten in
-Rust (hence the `-rs`) and the web app is new; the data folders and paired reMarkables of the original server keep
-working.
+Rust (hence the `-rs`) and the web app is new. It reads the original server's data folder in as it is, so paired
+reMarkables keep working; going back to the original server with that folder is not supported.
 
 > rmfakecloud-rs is an independent project. It is not affiliated with, endorsed by or sponsored by reMarkable AS.
 > reMarkable is their name and only says which tablets the project works with. Pointing a reMarkable at your own
@@ -39,8 +39,8 @@ working.
 
 ## What it does
 
-The web app has four places in its top bar: **Tablet**, **Documents**, **Connections** and **Settings**. On a phone
-they are the bottom bar. **Find anything** (`Ctrl K`) finds a tablet, a document, a connection or a mod by name.
+The web app has four places in its rail on the left: **Tablet**, **Documents**, **Connections** and **Settings**. On a
+phone they are the bottom bar. **Search** (`Ctrl K`) finds a tablet, a document, a setting, a page or a mod by name.
 
 ### Sync and documents
 
@@ -57,46 +57,52 @@ they are the bottom bar. **Find anything** (`Ctrl K`) finds a tablet, a document
 ### Your tablets from the page
 
 **Settings**, **Devices and apps**, **Add a tablet** links a reMarkable over the home network, Tailscale or USB,
-installs the cloud proxy ([rmfakecloud-proxy-rs](https://github.com/MaymiPR/rmfakecloud-proxy-rs)) and writes the
-Home cloud patches, and pairs it: nothing is typed on the tablet. The server gets an
-SSH key of its own that runs only the link's fixed actions, and pins the tablet's host key
-([remarkable/tablet-link.md](docs/remarkable/tablet-link.md)). Each linked tablet then has a page with five tabs:
+installs the cloud proxy ([rmfakecloud-proxy-rs](https://github.com/MaymiPR/rmfakecloud-proxy-rs)) and this server's
+patches, and pairs it: nothing is typed on the tablet. The server gets an SSH key of its own that runs only the link's
+fixed actions, and pins the tablet's host key ([remarkable/tablet-link.md](docs/remarkable/tablet-link.md)). The
+administrator links and looks after every tablet on the server. Each linked tablet then has a page with five tabs:
 
-- **Overview:** what needs you first, with the one fix next to it; **Update everything**, one plan for the mods, the
-  extras and the software, with the mods that stop working named before you start; **What happened**, each event with
-  its cause in plain words; and **This tablet** for its name, its link and **Over Tailscale**.
-- **Mods:** [Vellum](https://github.com/vellum-dev/vellum)'s mods and this server's own pieces in one list, with
-  **Home cloud**, **Installed**, **Updates** and **Starred** views, a preview of each mod's README, versions and what
+- **Overview:** what needs you first, with the one fix next to it; **Upgrades**, one plan for the mods and the server
+  packages, with the mods that stop working named before you start; the **Log**, each event in plain words; and
+  **This tablet** for its name, its link and **Over Tailscale**.
+- **Mods:** there once the **Mods** connection is added, which installs
+  [Vellum](https://github.com/vellum-dev/vellum) on the tablet. Vellum's mods and this server's **Server packages** in
+  one list, with **Discover**, **Installed** and **Upgrades** views, a preview of each mod's README, versions and what
   it needs, and one plan for everything chosen. The list is used only when Vellum's signature checks out.
-- **Backups:** **Back up now** keeps the documents and settings on the server, with its progress; **Put back**,
-  **Take back**, **Download** and **Load a backup**. The Wi-Fi passwords stay on the tablet.
-- **Software:** the version that runs now and **Your way back**, the other system slot, with **Switch back**; a newer
+- **Backups:** **Back up now** keeps the documents and settings on the server, with its progress; **Restore**,
+  **Undo restore**, **Download** and **Load a backup**. The Wi-Fi passwords stay on the tablet.
+- **reMarkable OS:** **Partition A** and **Partition B**, the one running and the standby one to go back to; a newer
   version from reMarkable with one **Install**, and a **Reboot** that is always its own press.
-- **Tools:** a health check at the top, then **Link to this server** (**Sync now**, **Reconnect** after a software
-  update, the Home cloud patches, the cloud proxy), **Extras from this server**, **On the tablet** (its own settings,
-  its files, the sleep screen, screen share, **Keep awake**) and **When something is off** (restart its app, run
-  without mods, the hash table).
+- **Tools:** a health check at the top, then **Link to this server** (**Sync now**, **Reconnect** after an OS update,
+  this server's patches, the cloud proxy), **Server packages**, **On the tablet** (its own settings, its files, the
+  sleep screen, screen share, **Keep awake**) and **When something is off** (restart the reMarkable UI, run without
+  mods, rebuild the Hashtable).
 
-An action the tablet cannot take now (away, low battery, its app restarted too often) can wait on the server and run
-when it can, with **Cancel** on the page. **Glance** is one phone screen to keep on the home screen: how the tablet is
-in one line, what needs you, **Back up now** and the last things that happened.
+An action the tablet cannot take now (away, low battery, the reMarkable UI restarted too often) can wait on the server
+and run when it can, with **Cancel** on the page. **Glance** is one phone screen to keep on the home screen: how the
+tablet is in one line, what needs you, **Back up now** and the last things that happened.
 
 <p align="center">
-  <img src="docs/screenshots/tablet.png" alt="A tablet's Overview tab: what needs you, four tiles, Update everything and What happened" width="100%">
+  <img src="docs/screenshots/tablet.png" alt="A tablet's Overview tab: what needs you, its cards, Upgrades and the Log" width="100%">
 </p>
 
-### Extras on the tablet
+### Server packages
 
-Optional pieces this server installs, updates, repairs and removes, from **Tools** or the **Mods** tab:
+The pieces this server installs on a tablet, updates, repairs and removes. They are listed under **Server packages**
+in **Mods** and on **Tools**:
 
-- **Home cloud page:** the reMarkable's cloud settings become a page with **Sync now**, the server's state and the
-  Obsidian and Paprika syncs; pairing reads its code by itself.
-- **Triple-tap** ([rmTripletap](https://github.com/MaymiPR/rmTripletap)): three presses of the power
-  button start the mods again after an update or a crash.
-- **Send to vault**, the **rmPaprika app**, and **Convert**, which makes a notebook of a PDF or a PDF of a notebook on
-  the tablet itself, with no server and no Wi-Fi ([usage/convert.md](docs/usage/convert.md)).
-- **Keep awake** ([rmKeepAwake](https://github.com/MaymiPR/rmKeepAwake)): keeps the tablet from sleeping while its
-  switch is on or a Paprika timer runs. Never chosen by default; Paper Pro family only.
+- **rmfakecloud-rs on the tablet:** this server's patches make the reMarkable's cloud settings a page with
+  **Sync now**, the server's state and the Obsidian and Paprika syncs, and add **Archive to server**; pairing reads
+  its code by itself.
+- **rmTripletap** ([rmTripletap](https://github.com/MaymiPR/rmTripletap)): three presses of the power button start the
+  mods again after an update or a crash.
+- **rmConvert:** makes a notebook of a PDF or a PDF of a notebook on the tablet itself, with no server and no Wi-Fi
+  ([usage/convert.md](docs/usage/convert.md)).
+- **rmObsidian** (**Send to vault**) and the **rmPaprika** app, for the two connections below.
+- **Tailscale:** reaches the tablet at its Tailscale address, at home or away.
+
+Under **On the tablet**, **Keep awake** ([rmKeepAwake](https://github.com/MaymiPR/rmKeepAwake)) keeps the tablet from
+sleeping while its switch is on or a Paprika timer runs. Never chosen by default; Paper Pro family only.
 
 ### Connections
 
@@ -112,34 +118,35 @@ Added under **Connections**, each on its own page; they show on every reMarkable
 - **Files:** import from a NAS (SMB share, read only), and browse, open and save to WebDAV, FTP, Dropbox, Google Drive,
   OneDrive or a folder on the server; send a page to Slack or a webhook; a calendar feed
   ([usage/integrations.md](docs/usage/integrations.md)).
-- **Mods:** turns the tablets' **Mods** tab on, for administrators.
+- **Mods:** installs Vellum on a tablet and turns its **Mods** tab on, for the administrator.
 
 ### More than one person
 
-Accounts with administrators. Each account has its own library, tablets and connections. Only administrators link
-tablets, share a copy with another account (unless `RM_SHARING=all`) and reach the home network from a connection
-(unless `RM_OUTBOUND_ALLOW` names the host).
+Accounts with administrators. Each account has its own library, paired reMarkables and connections. The
+administrator links and looks after every tablet on the server, whoever's it is: there is no tablet management per
+account. Only administrators share a copy with another account (unless `RM_SHARING=all`) and reach the home network
+from a connection (unless `RM_OUTBOUND_ALLOW` names the host).
 
 <p align="center">
   <img src="docs/screenshots/reader.png" alt="A notebook open in the web app: one line written with each of the reMarkable's pens" width="49%">
   <img src="docs/screenshots/devices.png" alt="Devices and apps: a paired Paper Pro Move, and Add a tablet" width="49%">
 </p>
 
-## Tested on
+## Supported tablets
 
-This version runs on a **reMarkable Paper Pro Move with software 3.29.1**, the maintainer's own, before each release.
-The pieces that change the tablet's interface (the patches, the extras, pairing without typing) wait on any other
-software version.
+Supported: the **reMarkable Paper Pro Move with reMarkable OS 3.29**, run on the maintainer's own (3.29.1) before each
+release. The other models are built for, not tested. The pieces that change the reMarkable UI (this server's patches,
+the server packages, pairing without typing) wait on any other OS version.
 
 | Device | Sync | The tablet page |
 |---|---|---|
-| reMarkable Paper Pro Move | Tested on 3.29.1 | Tested on 3.29.1 |
-| reMarkable Paper Pro | Supported as in the original project; not yet run with this version | Built for it; not yet run |
-| reMarkable 1 and 2 | Supported as in the original project (tested there up to 3.27.1); not yet run with this version | Built for it, without the software slots and Keep awake; not yet run |
-| reMarkable Paper Pure | Not yet run | Not yet run |
+| reMarkable Paper Pro Move | Supported on 3.29 | Supported on 3.29 |
+| reMarkable Paper Pro | Built for, not tested | Built for, not tested |
+| reMarkable 1 and 2 | Built for, not tested (the original project synced them up to 3.27.1) | Built for, not tested; no partitions tab and no Keep awake |
+| reMarkable Paper Pure | Built for, not tested | Built for, not tested |
 
-Not yet run on a real tablet, only against a stand-in: **Put back**, **Over Tailscale** and the **Software** tab's
-install and switch. **Install anyway**, for software not tested, is built and stays off. Dropbox, Google Drive,
+Run only against a stand-in, not yet on a real tablet: **Restore**, **Over Tailscale** and the **reMarkable OS** tab's
+install and switch. **Install anyway**, for an OS version not tested, is built and stays off. Dropbox, Google Drive,
 OneDrive and Slack are tested against stand-ins of their APIs, not yet with a real account; the NAS against an
 in-process SMB server. If one does not work, please open an
 [issue](https://github.com/MaymiPR/rmfakecloud-rs/issues/new/choose) with what you did and the lines of the server
@@ -147,7 +154,7 @@ log around it (**Settings**, **Server**, **Log**, **Copy all**), with tokens and
 
 ## Quick start
 
-You need a machine with Docker that is always on (a Raspberry Pi 4 or 5 is enough), an HTTPS address for it, and SSH
+You need a machine with Docker Compose that is always on (a Raspberry Pi 4 or 5 is enough), an HTTPS address for it, and SSH
 on your reMarkable (developer mode on the Paper Pro family). [docs/INSTALL.md](docs/INSTALL.md) has every step with
 its check; in short:
 
@@ -165,7 +172,8 @@ its check; in short:
    ```
 
    The server runs as its own user (65532) with a read-only system and no privileges, so the `data` folder is given
-   to it. A release is its tag; the releases up to `1.1.0` have no `v`.
+   to it. A release is its tag; the releases up to `1.1.0` have no `v`. `latest` moves only when a release is
+   published; `edge` follows `main` and is for testing.
 
 2. **Put HTTPS in front of it**, for example with Caddy: `reverse_proxy localhost:3000` for your host name.
 3. **Create your account** at your address with the one-time setup code from the log:
@@ -175,26 +183,27 @@ its check; in short:
    one `ssh` shows over USB. **Other ways to connect** has a setup script and a pairing code
    ([remarkable/setup.md](docs/remarkable/setup.md)).
 
-The image `ghcr.io/maymipr/rmfakecloud-rs` runs on amd64 and arm64. Coming from the original server: change the
-image, give the `data` folder to 65532 once, and keep your data folder and `JWT_SECRET_KEY`
-([INSTALL.md](docs/INSTALL.md#moving-from-the-original-go-server)).
+The image `ghcr.io/maymipr/rmfakecloud-rs` runs on amd64 and arm64. Docker Compose is the one supported way to run it.
+Coming from the original server: change the image, give the `data` folder to 65532 once, and keep your data folder
+and `JWT_SECRET_KEY` ([INSTALL.md](docs/INSTALL.md#moving-from-the-original-go-server)). The folder is read in as it
+is; going back to the original server with it is not supported.
 
 ## Usage
 
 | To | Do |
 |---|---|
 | Upload | **Upload**, or drop files on the page (into the open folder) or on a folder |
-| Move | Drag documents onto a folder or onto a part of the path at the top, or **Move** in a document's menu |
-| Download | **Download** in a document's menu, or tick several and **Download**; choose PDF or reMarkable file |
-| Delete | **Move to trash**; **Trash** puts it back or deletes it for good |
+| Move | Drag documents onto a folder or onto a part of the path at the top, or choose them and **Move** |
+| Download | Choose one or several and **Download**; PDF or reMarkable file |
+| Delete | **Move to trash**; in **Trash**, **Restore** or **Delete forever** |
 | Keep a document off the reMarkables | **Archive**; **Archive** under **Documents** restores it |
-| Give someone a copy | **Share a copy** and choose the account |
+| Give someone a copy | Choose it, **Share**, and the account |
 | Pair a reMarkable or an app | **Settings**, **Devices and apps** shows a one-time code; rename or unpair devices there too |
 | Set up a tablet | **Settings**, **Devices and apps**, **Add a tablet** |
-| Look after a tablet | **Tablet**: **Overview**, **Mods**, **Backups**, **Software**, **Tools** |
+| Look after a tablet | **Tablet**: **Overview**, **Mods**, **Backups**, **reMarkable OS**, **Tools** |
 | Connect Obsidian, Paprika or storage | **Connections**, **Add a connection** |
 | Draw pages with the tablet's own templates and fonts | **Settings**, **Drawing pages** |
-| Update the server | **Settings**, **Server** shows a newer release and the two commands for it; it never updates itself |
+| Update the server | **Settings**, **Server** shows a newer release and the two lines that install it; it never updates itself |
 
 Accounts can also be managed from the command line, inside the container:
 
@@ -232,17 +241,18 @@ Settings are environment variables, in `.env` beside `compose.yml`. The ones eve
 | `RM_HTTPS_COOKIE` | `1` behind an HTTPS reverse proxy |
 | `RM_TRUST_PROXY` | `1` behind a reverse proxy, so the log shows real addresses; `RM_TRUSTED_PROXIES` names the proxy when it does not connect from this machine itself (another container's own address, which the log names at the first forwarded request) |
 
-Email, handwriting conversion, screen sharing, sharing between accounts, events for other programs and a live backup
-to S3-compatible storage are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+Email, handwriting conversion, screen sharing, sharing between accounts, events for other programs and a live copy of
+each account's profile, documents and archive in S3-compatible storage are in
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## The family
 
 | Repository | What it is |
 |---|---|
 | [rmfakecloud-proxy-rs](https://github.com/MaymiPR/rmfakecloud-proxy-rs) | The cloud proxy on the tablet, in Rust: points it at this server and repairs itself after an OS update. The server installs it, and puts it in place of ddvk's Go proxy on a tablet that has that |
-| [rmTripletap](https://github.com/MaymiPR/rmTripletap) | Triple-tap in Rust: three presses of the power button start xovi again. The server installs it, in place of the shell triple-tap where there is one |
-| [rmKeepAwake](https://github.com/MaymiPR/rmKeepAwake) | Keep awake, the optional mod above, which the server installs |
-| [rmapi-rs](https://github.com/MaymiPR/rmapi-rs) | The reMarkable file formats and a command line for a reMarkable cloud; this server uses its library for the sync 1.5 formats and the converter |
+| [rmTripletap](https://github.com/MaymiPR/rmTripletap) | In Rust: three presses of the power button start xovi again. The server installs it, in place of the shell triple-tap where there is one |
+| [rmKeepAwake](https://github.com/MaymiPR/rmKeepAwake) | Keep awake, the optional piece above, which the server installs |
+| [rmapi-rs](https://github.com/MaymiPR/rmapi-rs) | The reMarkable file formats and a command line for a reMarkable cloud; this server uses its library for the sync 1.5 formats and rmConvert |
 | [rmObsidian](https://github.com/MaymiPR/rmObsidian) | The Obsidian plug-in for the vault connection |
 | [rmPaprika](https://github.com/MaymiPR/rmPaprika) | The reMarkable app for the Paprika connection |
 
@@ -258,8 +268,8 @@ tablet gets it; the tablet checks it again.
 | [remarkable/tablet-link.md](docs/remarkable/tablet-link.md) | Linking a tablet and everything its page does |
 | [remarkable/setup.md](docs/remarkable/setup.md), [desktop-client.md](docs/remarkable/desktop-client.md) | Pointing a reMarkable or the desktop app at the server by hand |
 | [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | A reMarkable that does not sync, one link at a time |
-| [install/](docs/install) | nginx, Apache, fail2ban, Helm, access from outside your network |
-| [usage/](docs/usage) | Connections, Obsidian, Paprika, Convert, waiting actions, sync 1.5, passcode reset, the browser extension |
+| [install/](docs/install) | nginx, Apache, fail2ban, access from outside your network |
+| [usage/](docs/usage) | Connections, Obsidian, Paprika, rmConvert, waiting actions, sync 1.5, passcode reset, the browser extension |
 | [RENDERING.md](docs/RENDERING.md), [RUST-SERVER.md](docs/RUST-SERVER.md) | How notebooks are drawn; the Rust server and its differences from the original |
 | [design/](docs/design) | The web app's design: its words, its components and a clickable prototype |
 
@@ -317,10 +327,10 @@ rmfakecloud-rs is free software under the [GNU Affero General Public License v3]
   [ddvk/rmfakecloud](https://github.com/ddvk/rmfakecloud/graphs/contributors) (AGPL-3.0): the original server, whose Go
   code stays here as the reference; and [ddvk/rmfakecloud-proxy](https://github.com/ddvk/rmfakecloud-proxy) (MIT), the
   cloud proxy that rmfakecloud-proxy-rs rewrites in Rust.
-- [reManager](https://github.com/rmitchellscott/reManager) by rmitchellscott: the **Software** tab offers reMarkable's
-  images and switches slots the way reManager does. No code of reManager is in this repository.
-  [xovi-tripletap](https://github.com/rmitchellscott/xovi-tripletap) (GPL-3.0), by the same author, is the triple-tap
-  that rmTripletap rewrites in Rust.
+- [reManager](https://github.com/rmitchellscott/reManager) by rmitchellscott: the **reMarkable OS** tab offers
+  reMarkable's images and switches partitions the way reManager does, and the page uses its names. No code of reManager is in this repository.
+  [xovi-tripletap](https://github.com/rmitchellscott/xovi-tripletap) (GPL-3.0), by the same author, is the
+  triple-tap that rmTripletap rewrites in Rust.
 - [xovi](https://github.com/asivery/xovi), [AppLoad](https://github.com/asivery/rm-appload) and
   [Vellum](https://github.com/vellum-dev/vellum): the mod loader, the app launcher and the mod installer the tablet
   page works with, each installed on the tablet from its own project.

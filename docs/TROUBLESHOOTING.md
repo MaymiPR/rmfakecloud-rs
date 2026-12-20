@@ -6,7 +6,7 @@ the reMarkable, the reMarkable's own log. The machines are named as in [INSTALL.
 ## The server
 
 1. `[server]` `docker compose logs --tail 50 rmfakecloud` shows the server's last lines. `level=error` lines name
-   what failed. The same log is in the web ui under **Settings**, **Users and server**, **Server log**.
+   what failed. The same log is in the web ui under **Settings**, **Server**, **Log**.
 2. `[server]` `curl -s http://localhost:3000/health` prints `Working, N clients`. N is the number of reMarkables and
    apps connected right now.
 3. `[computer]` Your HTTPS address opens the sign-in page. If not, the reverse proxy or the certificate is the
