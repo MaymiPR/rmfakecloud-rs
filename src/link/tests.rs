@@ -93,6 +93,10 @@ struct State {
     backup_pad: usize,
     /// the tablet takes a put back's input this many bytes at a time and then stops reading
     restore_stops_after: Option<usize>,
+    /// the dispatcher refuses Tailscale's programs at once, before it reads them, with this message
+    refuse_tailscale: Option<&'static str>,
+    /// the tablet takes this many bytes of Tailscale's programs and then stops reading
+    tailscale_stops_after: Option<usize>,
     /// logins with the link's key
     logins: u32,
     /// rmKeepAwake on the tablet: its version (empty: not installed), its switch, whether it needs its repair, and
@@ -596,7 +600,10 @@ impl server::Handler for Tablet {
         let command = String::from_utf8_lossy(data).into_owned();
         session.channel_success(channel)?;
         // a dispatcher that refuses before it reads its input: it says why, exits and closes, the input unread
-        let refuse = self.state.lock().refuse_restore.filter(|_| self.by_key && command.starts_with("restore "));
+        let refuse = {
+            let st = self.state.lock();
+            st.refuse_restore.filter(|_| self.by_key && command.starts_with("restore ")).or(st.refuse_tailscale.filter(|_| command.starts_with("tailscale-file ")))
+        };
         if let Some(why) = refuse {
             self.state.lock().ran.push((command, String::new()));
             session.extended_data(channel, 1, format!("homecloud-link: {why}\n").into_bytes())?;
@@ -610,11 +617,13 @@ impl server::Handler for Tablet {
     }
 
     async fn data(&mut self, channel: ChannelId, data: &[u8], _session: &mut Session) -> Result<(), Self::Error> {
-        let stops = self.state.lock().restore_stops_after;
+        let (stops, ts_stops) = { let st = self.state.lock(); (st.restore_stops_after, st.tailscale_stops_after) };
         if let Some((command, input)) = self.pending.get_mut(&channel) {
             input.extend_from_slice(data);
             // a tablet that stops reading: the session's loop waits, so no window comes back
-            if stops.is_some_and(|n| command.starts_with("restore ") && input.len() >= n) {
+            if stops.is_some_and(|n| command.starts_with("restore ") && input.len() >= n)
+                || ts_stops.is_some_and(|n| command.starts_with("tailscale-file ") && input.len() >= n)
+            {
                 std::future::pending::<()>().await;
             }
         }
@@ -5690,7 +5699,8 @@ async fn the_timeline_says_the_link_and_each_action_with_its_cause() {
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     let cloud = Input { cloud_url: "https://cloud.example.com/".into(), uid: "admin".into(), ..Input::default() };
     links.run(DEVICE, Action::InstallPatches, &cloud).await.unwrap();
-    // refused before the tablet is reached, out of reach, or held by another action: said too, with why
+    // refused before the tablet is reached, or out of reach: said too, with why; held by another action: the press did
+    // nothing, and only the log says so
     assert!(links.run(DEVICE, Action::InstallPatches, &Input::default()).await.is_err());
     let held = links.hold_as(DEVICE, "another action (restart)").unwrap();
     assert!(matches!(links.run(DEVICE, Action::InstallTailscale, &Input::default()).await, Err(LinkError::HeldBy(_))));
@@ -5705,14 +5715,31 @@ async fn the_timeline_says_the_link_and_each_action_with_its_cause() {
         said,
         [
             ("link", "Linked to this server", "ok"),
+            ("install", "Installing the patches started", "ok"),
             ("install", "Patches installed", "ok"),
+            ("install", "Installing the patches started", "ok"),
             ("error", "Installing the patches did not work", "bad"),
-            ("error", "Installing Tailscale did not work", "bad"),
+            ("install", "Installing Tailscale started", "ok"),
             ("error", "Installing Tailscale did not work", "bad"),
         ],
         "{t:?}"
     );
-    assert!(t[2].cause.contains("This server has no address for the tablet") && t[3].cause.contains("another action (restart) runs on this tablet now"), "{t:?}");
+    assert!(t[4].cause.contains("This server has no address for the tablet") && t[6].cause.contains("not reachable"), "{t:?}");
+    // the action that holds the tablet is said by its word and since when, for its row on any page
+    {
+        let mark = Running::mark(&links, DEVICE, Action::InstallTailscale);
+        let (name, since) = links.running_action(DEVICE).unwrap();
+        assert_eq!(name, "install-tailscale");
+        assert!((chrono::Utc::now() - since).num_seconds() < 60);
+        drop(mark);
+        assert!(links.running_action(DEVICE).is_none());
+    }
+    // the hold names the action as the page does
+    {
+        let _run = links.hold_as(DEVICE, "another action (installing Tailscale)").unwrap();
+        let refused = links.run(DEVICE, Action::Restart, &Input::default()).await;
+        assert!(matches!(&refused, Err(LinkError::HeldBy(h)) if h == "another action (installing Tailscale)"), "{refused:?}");
+    }
     // an action running when this server stopped: nothing ended it, so the next start says it did not finish
     assert!(!links.folder(DEVICE).join("running").exists(), "an action that ended leaves no mark");
     // the action that holds the tablet keeps its mark when a second press is refused as busy
@@ -6382,4 +6409,38 @@ fn tailscale_that_did_not_hold_is_said_as_it_was() {
         Err(LinkError::Failed(m)) => assert!(m.contains("Tailscale 1.104.5 runs, but the tablet was not put back as it was: /etc is without its overlay, and the system partition is still writable. Restart the tablet once"), "{m}"),
         other => panic!("{other:?}"),
     }
+}
+
+/// Tailscale's programs are sent while the tablet's answer is read: a refusal before it reads them is said at once,
+/// not after the send's limit, and a tablet that stops reading ends the send at the stall limit, with the step and
+/// the bytes sent in the failure; the row reads the bytes sent while it runs.
+#[tokio::test]
+async fn tailscale_s_programs_refused_or_stalled_say_so_with_the_bytes_sent() {
+    let data = tempfile::tempdir().unwrap();
+    let links = Links::new(data.path());
+    let (address, state) = tablet(host_key(1), "SSH-2.0-dropbear_2025.89", false).await;
+    links.probe(DEVICE, &address).await.unwrap();
+    confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
+    // larger than an SSH window, so a send nobody reads waits for room
+    super::tailscale::preload(&vec![7u8; 8 << 20]);
+    state.lock().refuse_tailscale = Some("less than 200 MB free in /home/root");
+    let started = std::time::Instant::now();
+    let e = links.run(DEVICE, Action::InstallTailscale, &Input::default()).await.unwrap_err().to_string();
+    assert!(started.elapsed() < Duration::from_secs(20) && e.contains("less than 200 MB free"), "{e} after {:?}", started.elapsed());
+    state.lock().refuse_tailscale = None;
+    state.lock().tailscale_stops_after = Some(1 << 20);
+    let none = Input::default();
+    let run = links.run(DEVICE, Action::InstallTailscale, &none);
+    tokio::pin!(run);
+    // while it sends, the bytes sent and of how many are known
+    let mut seen = None;
+    let e = loop {
+        tokio::select! {
+            r = &mut run => break r.unwrap_err().to_string(),
+            _ = tokio::time::sleep(Duration::from_millis(200)) => seen = links.sent(DEVICE).or(seen),
+        }
+    };
+    assert!(seen.is_some_and(|(n, of)| n > 0 && of == 8 << 20), "{seen:?}");
+    assert!(e.contains("stopped taking") && e.contains("while Tailscale's programs were sent") && e.contains("of 8.4 MB"), "{e}");
+    assert!(links.sent(DEVICE).is_none(), "nothing is said to be sent once it ends");
 }

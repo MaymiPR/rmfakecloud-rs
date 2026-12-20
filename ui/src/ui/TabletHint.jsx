@@ -22,7 +22,7 @@ export function hintOf(r) {
     return ["warn", n ? `Restarted ${n} times in ${r.restarts.windowMin} minutes` : "Not a good time",
       ...more(r.restarts?.nextOkAt && `restarts wait until ${time(r.restarts.nextOkAt)}`, battery)];
   }
-  return ["ok", "A good time for changes", ...more(battery)];
+  return ["ok", "Ready", ...more(battery)];
 }
 
 export default function TabletHint({ device }) {

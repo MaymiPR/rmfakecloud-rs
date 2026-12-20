@@ -28,12 +28,13 @@
   /* type: one family, six sizes, two weights */
   --font: "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --fs-xs: 12px;   /* labels above groups, tags */
-  --fs-sm: 13px;   /* second lines, help */
-  --fs-md: 14px;   /* body, rows, buttons */
-  --fs-lg: 16px;   /* dialog titles, tile values */
-  --fs-xl: 20px;   /* section titles */
-  --fs-2xl: 26px;  /* page titles */
+  /* in rem, so the browser's own text size scales them: 12, 13, 14, 16, 20 and 26 px at its default */
+  --fs-xs: 0.75rem;     /* labels above groups, tags */
+  --fs-sm: 0.8125rem;   /* second lines, help */
+  --fs-md: 0.875rem;    /* body, rows, buttons */
+  --fs-lg: 1rem;        /* dialog titles, tile values */
+  --fs-xl: 1.25rem;     /* section titles */
+  --fs-2xl: 1.625rem;   /* page titles */
   --lh: 1.5;
   --lh-tight: 1.25;
   --fw-regular: 400;

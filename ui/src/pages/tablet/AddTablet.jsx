@@ -77,17 +77,19 @@ function Way({ name, open, onToggle, children }) {
 // software update keeps, so repairing after an update needs nothing downloaded again.
 function SetupCommands({ code }) {
   const [tablet, setTablet, at] = useTablet();
-  const script = "/home/root/homecloud-setup.sh";
+  const script = "/home/root/rmfakecloud-rs-setup.sh";
+  // a tablet set up before the file was renamed keeps it under its old name
+  const before = "/home/root/homecloud-setup.sh";
   // the script runs as root on the reMarkable only when it is the one this server serves: its sha256 is checked there
   const [sum, setSum] = useState("");
   useEffect(() => {
     apiService.setupSum().then((s) => setSum(s.sha256 || "")).catch(() => setSum(""));
   }, []);
   const setup = [
-    `scp homecloud-setup.sh ${at}:${script}`,
+    `scp rmfakecloud-rs-setup.sh ${at}:${script}`,
     `ssh -t ${at} "echo '${sum || "SHA256"}  ${script}' | sha256sum -c && sh ${script} ${code || "CODE"}"`,
   ].join("\n");
-  const repair = `ssh -t ${at} sh ${script} --repair`;
+  const repair = `ssh -t ${at} "if [ -f ${script} ]; then sh ${script} --repair; else sh ${before} --repair; fi"`;
   return (
     <>
       <TabletField value={tablet} onChange={setTablet} />
@@ -95,7 +97,7 @@ function SetupCommands({ code }) {
       <div className="way-head">
         <small>{TERMINAL_WHERE}</small>
         <span className="way-buttons">
-          <a className="btn small" href="/tablet/setup.sh" download="homecloud-setup.sh"><Icon name="download" />homecloud-setup.sh</a>
+          <a className="btn small" href="/tablet/rmfakecloud-rs-setup.sh" download="rmfakecloud-rs-setup.sh"><Icon name="download" />rmfakecloud-rs-setup.sh</a>
           <button type="button" className="btn small" disabled={!code || !sum} onClick={() => copy(setup)}>Copy</button>
         </span>
       </div>

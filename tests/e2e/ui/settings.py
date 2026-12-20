@@ -16,6 +16,8 @@ page.route("**/ui/api/admin/updates**", answer_updates)
 page.goto(base + "/settings")
 hub = [t.split("\n")[0] for t in page.locator(".k-row .t").all_inner_texts()]
 check(hub[:3] == ["Users", "Server", "Drawing pages"] and "Your account" in hub, "Settings lists Users, Server and Drawing pages: %s" % hub)
+check(page.locator(".k-pagehead .k-lead, .k-pagehead p").count() == 0 and page.locator(".k-row .main .s").count() == 0,
+      "Settings is names only: no sentence under the title or under a row")
 page.locator("a.k-row", has_text="Server").first.click()
 page.wait_for_url("**/settings/server", timeout=15000)
 check(page.get_by_role("link", name="Settings").count() >= 1 and page.get_by_role("tab").count() == 0, "Server is a page of its own, with the way back to Settings")
@@ -31,7 +33,7 @@ line = page.locator(".rail a.server-update")
 check(line.get_attribute("href").endswith("/settings/server#updates") and "Update available: 1.2.0" in line.get_attribute("aria-label")
       and line.inner_text().replace("\n", " ").strip().startswith("Server Online v") and "Update available" not in page.locator(".rail").inner_text(),
       "an update makes the rail's dot blue, with no sentence: the line opens the Updates tab and names the version: %r" % line.inner_text())
-check(updates.get_by_label("Commands to update").inner_text() == "docker compose pull\ndocker compose up -d", "an update shows the two commands to run on the host")
+check(updates.get_by_label("Update steps").inner_text() == "docker compose pull\ndocker compose up -d", "an update shows the two lines to run on the host")
 page.context.grant_permissions(["clipboard-read", "clipboard-write"])
 updates.get_by_role("button", name="Copy").click()
 copied = page.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n")

@@ -118,17 +118,24 @@ export function Fold({ icon, title, sub, meta, open, children }) {
   );
 }
 
-// Groups that open one at a time, as a tablet's Tools has them: each closed group is one row that says its state in a
-// few words; the group that needs the person opens by itself, and so does the one the address names (#its-id). Each
-// item: { id, icon, title, sub, mood, word, children }, its children the group's rows. A closed group's rows stay
-// mounted, so a dialog or a run in progress inside it is kept.
+// Groups that open and close each on its own, as a tablet's Tools has them, so a second look costs no press: each
+// closed group is one row that says its state in a few words; the group that needs the person opens by itself, and so
+// does the one the address names (#its-id). Each item: { id, icon, title, sub, mood, word, children }, its children
+// the group's rows. A closed group's rows stay mounted, so a dialog or a run in progress inside it is kept. `open`, when
+// the page holds it, is the list of open ids (or one id, for a page that keeps one open at a time).
 export function Folds({ items, open: shown, onOpen }) {
   const needs = items.find((i) => i.mood === "warn" || i.mood === "bad");
   const named = typeof window !== "undefined" ? items.find((i) => `#${i.id}` === window.location.hash) : null;
-  const [own, setOwn] = useState(() => (named || needs || {}).id || null);
-  const open = shown !== undefined ? shown : own;
-  const pick = (id) => { const next = open === id ? null : id; setOwn(next); onOpen?.(next); };
-  return <div className="k-folds">{items.map((i) => <FoldGroup key={i.id} item={i} open={open === i.id} onPick={() => pick(i.id)} />)}</div>;
+  const [own, setOwn] = useState(() => [...new Set([named?.id, needs?.id].filter(Boolean))]);
+  const one = shown !== undefined && !Array.isArray(shown);
+  const open = shown === undefined ? own : one ? (shown ? [shown] : []) : shown;
+  const pick = (id) => {
+    if (one) return onOpen?.(open.includes(id) ? null : id);
+    const next = open.includes(id) ? open.filter((o) => o !== id) : [...open, id];
+    setOwn(next);
+    onOpen?.(next);
+  };
+  return <div className="k-folds">{items.map((i) => <FoldGroup key={i.id} item={i} open={open.includes(i.id)} onPick={() => pick(i.id)} />)}</div>;
 }
 
 // One group of Folds. While it is closed, a run inside it still shows on its head: Working while a row's progress
