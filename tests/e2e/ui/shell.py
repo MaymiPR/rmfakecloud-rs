@@ -22,31 +22,34 @@ page.wait_for_selector("h1:has-text('Components')", timeout=15000)
 check(page.locator(".k-tile").count() == 4, "the component page shows the four tiles")
 thumbs = page.evaluate("() => [...document.querySelectorAll('[data-thumbs] .ri.thumb')].map((e) => [e.classList.contains('paper') ? 'paper' : 'folder', Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)])")
 check(thumbs == [["folder", 36, 36], ["paper", 36, 44]], "a document's row has its tile: a folder 36 square, a page 36 by 44: %s" % thumbs)
-# groups that open one at a time: the one that needs you is open, a press opens another and closes it, a second press
-# closes that one; a closed group's state stays on its one line; the projects' own icons stand in a row's tile
+# groups that open each on its own: the one that needs you is open, a press opens another and leaves it open, a second
+# press closes that one; a closed group's state stays on its one line; the projects' own icons stand in a row's tile
 folds = page.locator("[data-folds]")
 expanded = lambda: [h.get_attribute("aria-expanded") for h in folds.locator(".k-foldg-head").all()]
 check(expanded() == ["false", "true", "false"] and folds.locator(".k-foldg.open .k-foldg-head .k-status").inner_text() == "Needs you",
       "the group that needs you opens by itself and says so: %s" % expanded())
 folds.locator(".k-foldg-head", has_text="Link to this server").click()
-check(expanded() == ["true", "false", "false"] and folds.get_by_text("Sync now").is_visible() and not folds.get_by_text("Triple-tap").is_visible(),
-      "opening a group closes the other: %s" % expanded())
+check(expanded() == ["true", "true", "false"] and folds.get_by_text("Sync now").is_visible(),
+      "opening a group leaves the open one open, so a second look costs no press: %s" % expanded())
 folds.locator(".k-foldg-head", has_text="Link to this server").click()
-check(expanded() == ["false", "false", "false"], "a second press closes it")
-folds.locator(".k-foldg-head", has_text="Extras").click()
-st = page.evaluate("() => [...new Set([...document.querySelectorAll('[data-folds] .k-foldg.open .k-row > .m')].map((e) => Math.round(e.getBoundingClientRect().right)))]")
-check(len(st) == 1 and folds.locator("svg[data-brand=rmobsidian]").count() == 1, "a group's head and rows share one state column: %s" % st)
+check(expanded() == ["false", "true", "false"], "a second press closes it, and only it: %s" % expanded())
+st = page.evaluate("""() => { const g = document.querySelector('[data-folds] .k-foldg.open');
+  const inner = (el) => Math.round(el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
+  return [inner(g.querySelector(':scope > .k-foldg-head')), ...new Set([...g.querySelectorAll(':scope > .k-foldg-rows > .k-row')].map((r) => Math.round((r.querySelector(':scope > .m') || r.querySelector(':scope > .x')).getBoundingClientRect().right)))]; }""")
+check(len(st) == 2 and st[0] == st[1] and folds.locator("svg[data-brand=rmobsidian]").count() == 1, "a group's rows end flush at the row's right edge, under the head's arrow: %s" % st)
 # a run goes on in a closed group, and its head says so: Working, then Done until the group is opened again
-folds.locator(".k-foldg-head", has_text="When something is off").click()
-folds.locator(".k-foldg.open").get_by_role("button", name="Restart").click()
-page.locator("dialog[open]").get_by_role("button", name="Restart").click()
-folds.locator(".k-foldg.open .k-progress").wait_for(timeout=5000)
-folds.locator(".k-foldg-head", has_text="Link to this server").click()
+off_group = folds.locator(".k-foldg", has=page.locator(".k-foldg-head", has_text="When something is off"))
 off_head = folds.locator(".k-foldg-head", has_text="When something is off")
+if off_head.get_attribute("aria-expanded") != "true":
+    off_head.click()
+off_group.get_by_role("button", name="Restart").click()
+page.locator("dialog[open]").get_by_role("button", name="Restart").click()
+off_group.locator(".k-progress").wait_for(timeout=5000)
+off_head.click()
 check(off_head.locator(".k-status").inner_text() == "Working", "a closed group with a run inside says Working: %s" % off_head.inner_text())
 page.wait_for_function("() => [...document.querySelectorAll('[data-folds] .k-foldg-head')].some((h) => h.innerText.includes('When something is off') && h.innerText.includes('Done'))", timeout=6000)
 off_head.click()
-check(folds.locator(".k-foldg.open .k-result", has_text="Restarted the demo").count() == 1, "opening it shows the run's result")
+check(off_group.locator(".k-result", has_text="Restarted the demo").count() == 1, "opening it shows the run's result")
 off_head.click()
 check(off_head.locator(".k-status").count() == 0, "once seen, the result leaves the closed head")
 # on a phone the shell's own rules stay on the shell: no class of the page around it reaches inside a kit row
@@ -268,8 +271,12 @@ fixed = [
     ("Screen share", "Tablet", r"/screenshare", lambda: page.get_by_role("heading", name="There is nothing at this address").count() == 0),
     ("Mods", "Tablet", r"/tablet/[^/]+/mods(/.*)?", lambda: page.get_by_role("heading", name="There is nothing at this address").count() == 0),
     ("Settings", "Page", r"/settings", heading("Settings")),
-    ("Devices", "Settings", r"/settings/devices", heading("Devices and apps")),
-    ("Add a tablet", "Settings · Devices", r"/settings/devices", heading("Devices and apps")),
+    ("Devices and apps", "Settings", r"/settings/devices", heading("Devices and apps")),
+    ("Add a tablet", "Settings · Devices and apps", r"/settings/devices", heading("Devices and apps")),
+    ("Log", "Tablet · Overview", r"/tablet/[^/]+", in_view("#log")),
+    ("Backups", "Tablet", r"/tablet/[^/]+/backups", lambda: page.locator(".tablet-tabs").is_visible()),
+    ("reMarkable OS", "Tablet", r"/tablet/[^/]+/os", lambda: page.locator(".tablet-tabs").is_visible()),
+    ("Tools", "Tablet", r"/tablet/[^/]+/tools", lambda: page.locator(".tablet-tabs").is_visible()),
     ("Your account", "Settings", r"/settings/account", heading("Your account")),
     ("Change password", "Settings · Your account", r"/settings/account", lambda: page.get_by_role("button", name="Change password").is_visible()),
     ("Look", "Settings", r"/settings", lambda: page.get_by_role("button", name="Look").is_visible()),
@@ -301,7 +308,7 @@ for title, where, path, shows in fixed:
     except Exception as e:
         ok = "%s" % e.__class__.__name__
     landed[title] = ok if ok is True else "%s at %s" % (ok, page.url.replace(base, ""))
-check(all(v is True for v in landed.values()) and len(landed) == 20,
+check(all(v is True for v in landed.values()) and len(landed) == 24,
       "each of Search's fixed entries opens the page that holds it today and shows it: %s" % {k: v for k, v in landed.items() if v is not True})
 page.unroute("**/ui/api/find?*")
 # Glance: one screen without the rail for the tablet picked last: how it is, what needs you with the way to its
@@ -381,8 +388,14 @@ check(all(re.fullmatch(r"Server Online v\d+\.\d+\.\d+", rail[w]["server"]) and r
       "the rail's foot says Server Online and the version, the green dot before all of it: %s" % {w: rail[w]["server"] for w in rail})
 check(all(rail[w]["search"] == "Search" and rail[w]["shortcut"] and rail[w]["centred"] for w in (1600, 1280, 900, 640)),
       "Search, with its shortcut, sits in the middle of the bar over the page: %s" % {w: (rail[w]["search"], rail[w]["shortcut"], rail[w]["centred"]) for w in rail})
-check(all(b["dot"] == 1 and b["update"] == 1 and not b["sentence"] and b["account"] and b["look"] == 0 and b["channel"] == 0 for b in rail.values()) and rail[375]["search"] == "Search",
-      "at every width the server's dot, blue for the update and opening it, Search and the account menu stay in reach; no look button and no image line: %s" % rail)
+check(all(rail[w]["dot"] == 1 and rail[w]["update"] == 1 for w in (1600, 1280, 900, 640))
+      and all(not b["sentence"] and b["account"] and b["look"] == 0 and b["channel"] == 0 for b in rail.values()) and rail[375]["search"] == "Search",
+      "with the rail, the server's dot, blue for the update and opening it, Search and the account menu stay in reach; no look button and no image line: %s" % rail)
+# a phone's bar has no dot without a word: nothing while the server is fine, and the update is a tag on Settings, Server
+check(rail[375]["dot"] == 0 and rail[375]["update"] == 0 and page.locator("header.top .server-line").count() == 0, "a phone's bar shows no unlabelled dot: %s" % rail[375])
+page.goto(base + "/settings")
+page.locator(".k-row", has_text="Server").locator(".k-tag", has_text="Update").first.wait_for(timeout=15000)
+check(True, "Settings, Server has an Update tag when a newer release is out")
 page.set_viewport_size({"width": 1280, "height": 800})
 page.wait_for_timeout(250)
 page.locator(".rail .server-version").hover()
@@ -395,6 +408,12 @@ page.route("**/ui/api/version", lambda r: r.fulfill(status=200, content_type="te
 # a page that comes back into view asks again at once
 page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
 page.locator(".rail .server-dot.down").wait_for(timeout=15000)
+page.set_viewport_size({"width": 375, "height": 800})
+page.wait_for_timeout(250)
+check(page.locator("header.top .server-line").inner_text().strip() == "Offline" and page.locator("header.top .server-dot.down").is_visible(),
+      "on a phone a server that does not answer shows as a red dot with the word Offline")
+page.set_viewport_size({"width": 1280, "height": 800})
+page.wait_for_timeout(250)
 check(page.locator(".rail .server-top").inner_text().replace("\n", " ").strip().startswith("Server not answering") and page.locator(".server-dot.update").count() == 0,
       "when the server does not answer, the dot is red, over the update's blue, and the line says so: %r" % page.locator(".rail .server-top").inner_text())
 page.unroute("**/ui/api/version")

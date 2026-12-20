@@ -210,8 +210,11 @@ textarea.k-input { height: auto; min-height: 80px; padding: 10px 12px; resize: v
   .k-pane { position: fixed; left: 0; right: 0; bottom: 0; top: auto; max-height: 80vh; z-index: 40; border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow-2); }
   .k-pane-close { display: inline-flex; }
 }
-@media (max-width: 760px) {
+/* the selection bar stands above the bottom bar, which shows at 480 px and below (styles.css) */
+@media (max-width: 480px) {
   .k-selbar { bottom: 74px; }
+}
+@media (max-width: 760px) {
   .k-tl li.ev { grid-template-columns: 44px 16px 1fr; padding: 0 var(--s-3); }
   .k-kinds { grid-template-columns: 1fr; }
 }
@@ -234,7 +237,7 @@ textarea.k-input { height: auto; min-height: 80px; padding: 10px 12px; resize: v
 }
 
 /* the count of Needs you on the Tablet place, in the top bar and the bottom bar */
-.needs-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--c-warn-soft); color: var(--c-warn); box-shadow: inset 0 0 0 1px var(--c-warn); font-size: 11.5px; font-weight: var(--fw-strong); line-height: 1; }
+.needs-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--c-warn-soft); color: var(--c-warn); box-shadow: inset 0 0 0 1px var(--c-warn); font-size: var(--fs-xs); font-weight: var(--fw-strong); line-height: 1; }
 .bottom-places .needs-count { position: absolute; margin: 0; transform: translate(14px, -4px); }
 .bottom-places a { position: relative; }
 .tablet-overview { margin-top: var(--s-5); }
@@ -272,3 +275,13 @@ textarea.k-input { height: auto; min-height: 80px; padding: 10px 12px; resize: v
 .k-details summary { cursor: pointer; width: max-content; }
 .k-details summary:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: var(--r-sm); }
 .k-details pre { margin: var(--s-1) 0 0; padding: var(--s-2); max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-xs); background: var(--c-raised); border-radius: var(--r-sm); color: var(--c-text); }
+/* A row's last cell ends at the row's right edge, in line with a fold head's arrow. A row with no state and no chevron
+   of its own gives its buttons the columns its group keeps for those; under a fold's head, whose arrow is the head's
+   alone, no row keeps a chevron column */
+@media (min-width: 701px) { .k-row:not(:has(> .m)):not(:has(> .k-chev)) > .x { grid-column: 4 / -1; } }
+@media (max-width: 700px) { .k-row.keep:not(:has(> .m)):not(:has(> .k-chev)) > .x { grid-column: 4 / -1; } }
+.k-foldg > .k-foldg-rows .k-row:not(:has(> .k-chev)) { --k-cv: 0px; }
+/* A strip of tabs is one line: it scrolls sideways only when its tabs do not fit, and never shows a scrollbar or its
+   arrows. Its rule under the tabs is drawn inside it, so no tab reaches below the strip */
+[role="tablist"], .tablet-tabs, .doc-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+[role="tablist"]::-webkit-scrollbar, .tablet-tabs::-webkit-scrollbar, .doc-tabs::-webkit-scrollbar { display: none; }

@@ -69,9 +69,15 @@ export default function WhatHappened({ device }) {
       .finally(() => setReading(false));
   };
 
+  // Search's Log opens the Overview at #log: there once the list is drawn
+  const shown = !!list;
+  useEffect(() => {
+    if (shown && window.location.hash === "#log") document.getElementById("log")?.scrollIntoView();
+  }, [shown]);
+
   if (!list) return null;
   return (
-    <div className="what-happened">
+    <div className="what-happened" id="log">
       <Label>Log</Label>
       {list.length === 0 ? (
         <div className="k-group">

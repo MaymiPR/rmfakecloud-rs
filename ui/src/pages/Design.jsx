@@ -69,7 +69,7 @@ export default function Design() {
         </Group>
       </div>
 
-      <Label>Groups that open one at a time</Label>
+      <Label>Groups that open each on its own</Label>
       <div data-folds>
         <Folds items={[
           { id: "design-link", icon: "cloud", title: "Link to this server", sub: "Syncing, proxy running", children: (
