@@ -108,18 +108,24 @@ check([t.get_attribute("aria-label") for t in page.locator(".ov-cards .k-tile").
       "an unlinked tablet has its Overview tab and one card, This tablet")
 check(page.get_by_role("button", name="Link", exact=True).count() == 1 and page.get_by_role("button", name="Fetch templates").count() == 0, "an unlinked tablet offers Link only")
 shot("device")
-# a tablet unlinked keeps its backups here: listed to download or delete, put back only once it is linked again
+# a tablet unlinked keeps its backups here: listed to download or delete, restored only once it is linked again
 page.route("**/ui/api/tablets/*/backups", lambda r: r.fulfill(status=200, content_type="application/json",
            body=json.dumps({"backups": [{"name": "20261217T180000Z.tar", "size": 104857600}], "job": None})))
 page.reload()
-kept_row = page.locator(".ob-row", has_text="Link the tablet to put one back.")
+kept_row = page.locator(".ob-row", has_text="Link the tablet to restore one.")
 kept_row.wait_for(timeout=15000)
 check(kept_row.get_by_role("button", name="Back up now").count() == 0 and kept_row.get_by_role("button", name="Load a backup").count() == 0,
       "an unlinked tablet's backups are listed, with nothing that needs the link")
 kept_row.get_by_role("button", name="Open").click()
 sheet = page.locator("dialog[open]")
-check(sheet.get_by_role("link", name="Download").count() == 1 and sheet.get_by_role("button", name="Delete").count() == 1 and sheet.get_by_role("button", name="Put back").count() == 0,
-      "they can be downloaded or deleted, not put back")
+check(sheet.get_by_role("link", name="Download").count() == 1 and sheet.get_by_role("button", name="Delete").count() == 1 and sheet.get_by_role("button", name="Restore", exact=True).count() == 0,
+      "they can be downloaded or deleted, not restored")
+# Delete can not be undone: it waits for its tick, which starts unticked
+sheet.get_by_role("button", name="Delete").click()
+kept_dialog = page.locator("dialog[open]").last
+check(kept_dialog.get_by_role("checkbox", name="Delete this backup for good").count() == 1 and kept_dialog.get_by_role("button", name="Delete").is_disabled(),
+      "deleting a backup waits for the tick")
+kept_dialog.get_by_role("button", name="Cancel").click()
 sheet.get_by_role("button", name="Close").click()
 page.unroute("**/ui/api/tablets/*/backups")
 page.reload()
@@ -1158,7 +1164,7 @@ sheet.get_by_role("button", name="Back", exact=True).click()
 sheet.get_by_label("Find a setting").wait_for(timeout=5000)
 sheet.get_by_role("button", name="Close").click()
 page.unroute("**/ui/api/tablets/*/config**")
-# Backups: made on a press and followed in place; put back only on a press, with its dialog, named again in the request
+# Backups: made on a press and followed in place; restored only on a press, with its dialog, named again in the request
 backups = {"backups": [], "job": None}
 backup_calls = []
 def answer_backups(r):
@@ -1178,7 +1184,7 @@ def answer_backups(r):
         backups["backups"] = []
     r.fulfill(status=200, content_type="application/json", body=json.dumps(backups))
 page.route("**/ui/api/tablets/*/backups**", answer_backups)
-# what a put back replaced, listed from the tablet and taken back only once confirmed
+# what a restore replaced, listed from the tablet and brought back only once confirmed (Undo restore)
 replaced_calls = []
 swap_pending = [True]
 # the first list is refused as the tablet is busy with another read, as when its page opens and reads it
@@ -1209,7 +1215,7 @@ bk = folder("Backups")
 check(page.locator(".tablet-tabs a.on").inner_text() == "Backups", "backups have a tab of their own")
 bk.get_by_text("No backup yet").wait_for(timeout=15000)
 bk.get_by_text("No backups yet").wait_for(timeout=15000)
-check(bk.get_by_role("button", name="Put back").count() == 0, "with no backup kept there is only Back up now and Load")
+check(bk.get_by_role("button", name="Restore", exact=True).count() == 0, "with no backup kept there is only Back up now and Load")
 # Back up now changes nothing on the tablet: no dialog, its progress where the button was
 bk.get_by_role("button", name="Back up now").click()
 bk_progress = bk.locator(".k-progress")
@@ -1234,95 +1240,101 @@ bk_result.wait_for(timeout=15000)
 page.wait_for_timeout(2500)
 check(re.match(r"Backed up .+120 files · 100 MB · checked", " ".join(bk_result.inner_text().split())) is not None,
       "how it ended stays where it ran, read after read: %r" % bk_result.inner_text())
-# the first list of what put backs replaced was refused as busy: it is asked again, and shows with no reload
+# the first list of what restores replaced was refused as busy: it is asked again, and shows with no reload
 bk.get_by_text("Before restore", exact=True).wait_for(timeout=15000)
 check(replaced_busy[0] == 0 and sum(1 for m, u in replaced_calls if m == "GET") >= 2,
       "a list refused while the tablet is busy is asked again and shows without a reload: %s" % replaced_calls)
-# a put back cut off (a battery gone flat) is said at the top, and finished on a press that says it restarts the app
+# a restore cut off (a battery gone flat) is said at the top, and finished on a press that says reMarkable UI restarts
 page.reload()
 bk = page.locator(".tablet-section")
-bk.get_by_text("A put back was cut off before it finished.").wait_for(timeout=15000)
-bk.locator(".k-notice").get_by_role("button", name="Finish it").click()
+bk.locator(".k-notice", has_text="Restore did not finish").wait_for(timeout=15000)
+bk.locator(".k-notice").get_by_role("button", name="Finish restore").click()
 bk_dialog = page.locator("dialog[open]")
-check("Restarts its app once" in bk_dialog.inner_text(), "finishing a put back says what the tablet will do")
-bk_dialog.get_by_role("button", name="Finish it").click()
-page.get_by_text("Put back finished").first.wait_for(timeout=15000)
-check(any(m == "POST" and u.endswith("/replaced/finish") for m, u in replaced_calls), "a put back that was cut off is finished on a press: %s" % replaced_calls)
-# what a put back replaced is listed under Before restore, with its count, and taken back only once confirmed
+check("Restarts reMarkable UI" in bk_dialog.inner_text() and "Finish restore?" in bk_dialog.inner_text(), "finishing a restore says what the tablet will do")
+bk_dialog.get_by_role("button", name="Finish restore").click()
+page.get_by_text("Restore finished").first.wait_for(timeout=15000)
+check(any(m == "POST" and u.endswith("/replaced/finish") for m, u in replaced_calls), "a restore that was cut off is finished on a press: %s" % replaced_calls)
+# what a restore replaced is listed under Before restore, with its count, and brought back only once confirmed
 check(bk.get_by_text("Before restore", exact=True).count() == 1 and bk.get_by_text("Tablet backup", exact=True).count() == 1
       and bk.get_by_text("Replaced by a put back").count() == 0, "Backups names its lists Tablet backup and Before restore")
 bk_taken = bk.locator(".k-row", has_text="3 documents")
 check(re.search(r"kept until \w", bk_taken.inner_text()) is not None and "in case" not in bk_taken.inner_text(),
       "a row before restore is its count with one state: when, size, kept until: %s" % bk_taken.inner_text())
-bk_taken.get_by_role("button", name="Take back").click()
+bk_taken.get_by_role("button", name="Undo restore").click()
 bk_text = page.locator("dialog[open]").inner_text()
-page.locator("dialog[open]").get_by_role("button", name="Take back").click()
-page.get_by_text("Documents taken back").first.wait_for(timeout=15000)
-check("can be taken back too" in bk_text and "restarts its app once" in bk_text and any(m == "POST" and u.endswith("/replaced/20261217T170000Z.42/restore?confirmed=restore") for m, u in replaced_calls),
-      "taken back only once confirmed, saying the app restarts: %s" % replaced_calls)
-# a kept backup: its size, Put back, Download and Delete
+page.locator("dialog[open]").get_by_role("button", name="Undo restore").click()
+page.get_by_text("Restore undone").first.wait_for(timeout=15000)
+check("can be undone too" in bk_text and "Restarts reMarkable UI" in bk_text and any(m == "POST" and u.endswith("/replaced/20261217T170000Z.42/restore?confirmed=restore") for m, u in replaced_calls),
+      "undone only once confirmed, saying reMarkable UI restarts: %s" % replaced_calls)
+# a kept backup: its size, Restore, Download and Delete
 bk_row = bk.locator(".k-row", has_text="100 MB")
-check(bk_row.get_by_role("button", name="Put back").count() == 1 and bk_row.get_by_role("button", name=re.compile("^Download ")).count() == 1
-      and bk_row.get_by_role("button", name=re.compile("^Delete ")).count() == 1, "a kept backup lists its size with Put back, Download and Delete")
+check(bk_row.get_by_role("button", name="Restore", exact=True).count() == 1 and bk_row.get_by_role("button", name=re.compile("^Download ")).count() == 1
+      and bk_row.get_by_role("button", name=re.compile("^Delete ")).count() == 1, "a kept backup lists its size with Restore, Download and Delete")
+# Delete can not be undone: it waits for its tick, and nothing is sent while it is unticked
+bk_row.get_by_role("button", name=re.compile("^Delete ")).click()
+bk_dialog = page.locator("dialog[open]")
+check(bk_dialog.get_by_role("checkbox", name="Delete this backup for good").count() == 1 and bk_dialog.get_by_role("button", name="Delete", exact=True).is_disabled()
+      and not any(m == "DELETE" for m, u in backup_calls), "deleting a backup waits for the tick")
+bk_dialog.get_by_role("button", name="Cancel").click()
 bk_row.get_by_role("button", name=re.compile("^Download ")).click()
 bk_text = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
 check("cloud token" in bk_text and "developer password" in bk_text, "a download asks first, naming the cloud token and the developer password it holds")
-# Put back asks with what the tablet will do, Cancel first; only the dialog's press sends it
-bk_row.get_by_role("button", name="Put back").click()
+# Restore asks with what the tablet will do, Cancel first; only the dialog's press sends it
+bk_row.get_by_role("button", name="Restore", exact=True).click()
 bk_dialog = page.locator("dialog[open]")
 bk_text = bk_dialog.inner_text()
-check(page.evaluate("document.activeElement.textContent") == "Cancel", "a put back's dialog opens with Cancel focused")
+check(page.evaluate("document.activeElement.textContent") == "Cancel", "a restore's dialog opens with Cancel focused")
 bk_dialog.get_by_role("button", name="Cancel").click()
-check("go back to how they were then" in bk_text and "restarts its app once" in bk_text and not any(m == "POST" and "/restore" in u for m, u in backup_calls),
-      "Put back asks first, saying what goes back and that the app restarts")
-bk_row.get_by_role("button", name="Put back").click()
-page.locator("dialog[open]").get_by_role("button", name="Put back").click()
+check("go back to that day" in bk_text and "Restarts reMarkable UI" in bk_text and not any(m == "POST" and "/restore" in u for m, u in backup_calls),
+      "Restore asks first, saying what goes back and that reMarkable UI restarts")
+bk_row.get_by_role("button", name="Restore", exact=True).click()
+page.locator("dialog[open]").get_by_role("button", name="Restore", exact=True).click()
 bk_progress = bk.locator(".k-progress")
 bk_progress.locator(".top", has_text="Sending the backup").wait_for(timeout=15000)
 check(any(m == "POST" and u.endswith("/backups/20261217T180000Z.tar/restore?confirmed=restore") for m, u in backup_calls) and bk_progress.locator(".pct").inner_text() == "63%",
-      "confirmed, the put back names itself again and shows how far it is in place: %s" % backup_calls)
+      "confirmed, the restore names itself again and shows how far it is in place: %s" % backup_calls)
 bk.get_by_role("button", name="Cancel").click()
-bk.get_by_text("The put back did not finish: cancelled").wait_for(timeout=15000)
-check(any(m == "POST" and u.endswith("/backups/cancel") for m, u in backup_calls), "Cancel stops a put back still being sent: %s" % backup_calls)
+bk.get_by_text("Restore did not finish: cancelled").wait_for(timeout=15000)
+check(any(m == "POST" and u.endswith("/backups/cancel") for m, u in backup_calls), "Cancel stops a restore still being sent: %s" % backup_calls)
 bk.get_by_role("button", name="Try again").click()
-page.locator("dialog[open]").get_by_role("button", name="Put back").click()
+page.locator("dialog[open]").get_by_role("button", name="Restore", exact=True).click()
 bk.locator(".k-progress .top", has_text="Sending the backup").wait_for(timeout=15000)
 backups["job"] = dict(backups["job"], done=104857600, step=4, stepName="Swapping the documents in", cancellable=False, files=38)
 bk.locator(".k-progress .top", has_text="Swapping the documents in").wait_for(timeout=15000)
-check(bk.get_by_role("button", name="Cancel").count() == 0, "a put back the tablet has whole is not cancelled")
+check(bk.get_by_role("button", name="Cancel").count() == 0, "a restore the tablet has whole is not cancelled")
 backups["job"] = dict(backups["job"], ended="restored")
-bk.locator(".k-result", has_text="Put back the backup of").wait_for(timeout=15000)
-check("38 files" in bk.locator(".k-result", has_text="Put back the backup of").inner_text(), "a put back ends with its result in place")
+bk.locator(".k-result", has_text="Restored the backup of").wait_for(timeout=15000)
+check("38 files" in bk.locator(".k-result", has_text="Restored the backup of").inner_text(), "a restore ends with its result in place")
 # a backup downloaded before is loaded back, checked, and listed
 page.locator('input[type=file][aria-label="Backup file"]').set_input_files({"name": "tablet-20261201T000000Z.tar", "mimeType": "application/x-tar", "buffer": b"x" * 1024})
 bk_loaded = bk.locator(".k-result", has_text="Backup loaded")
 bk_loaded.wait_for(timeout=15000)
 check(any(m == "POST" and u.endswith("/backups/upload?file=tablet-20261201T000000Z.tar") for m, u in backup_calls) and "1.0 MB · checked" in bk_loaded.inner_text()
       and bk.locator(".k-row", has_text="1.0 MB").count() == 1, "Load sends the file with its name, says it is checked, and lists it: %s" % backup_calls)
-# a backup from before a reset (another host key): listed with a note, put back only with the line about the reset ticked
+# a backup from before a reset (another host key): listed with a note, restored only with the line about the reset ticked
 backups["backups"][1]["otherTablet"] = True
 page.reload()
 bk = page.locator(".tablet-section")
 bk_old = bk.locator(".k-row", has_text="made before this tablet was reset or replaced")
 bk_old.wait_for(timeout=15000)
-bk_old.get_by_role("button", name="Put back").click()
+bk_old.get_by_role("button", name="Restore", exact=True).click()
 bk_dialog = page.locator("dialog[open]")
-check("reset or replaced" in bk_dialog.inner_text(), "putting it back names the reset")
+check("reset or replaced" in bk_dialog.inner_text(), "restoring it names the reset")
 # a tick left in a dialog that was closed does not carry over to the next one
 bk_dialog.get_by_role("checkbox").check()
 bk_dialog.get_by_role("button", name="Cancel").click()
-bk_old.get_by_role("button", name="Put back").click()
+bk_old.get_by_role("button", name="Restore", exact=True).click()
 bk_dialog = page.locator("dialog[open]")
 check(not bk_dialog.get_by_role("checkbox").is_checked(), "the line about the reset starts unticked each time the dialog opens")
-# unticked, Put back waits for it
-check(bk_dialog.get_by_role("button", name="Put back").is_disabled() and not any("tablet=other" in u for m, u in backup_calls),
-      "Put back waits for the line about the reset, and nothing is sent")
+# unticked, Restore waits for it
+check(bk_dialog.get_by_role("button", name="Restore", exact=True).is_disabled() and not any("tablet=other" in u for m, u in backup_calls),
+      "Restore waits for the line about the reset, and nothing is sent")
 page.locator("dialog[open]").get_by_role("checkbox").check()
-page.locator("dialog[open]").get_by_role("button", name="Put back").click()
+page.locator("dialog[open]").get_by_role("button", name="Restore", exact=True).click()
 page.wait_for_timeout(500)
 check(any(m == "POST" and u.endswith("/backups/20261201T000000Z.tar/restore?confirmed=restore&tablet=other") for m, u in backup_calls),
-      "ticked, the put back names the other tablet: %s" % backup_calls)
+      "ticked, the restore names the other tablet: %s" % backup_calls)
 page.unroute("**/ui/api/tablets/*/backups**")
 page.unroute("**/ui/api/tablets/*/replaced**")
 # Files: any folder listed, any file downloaded; changes only under /home/root, deletes asked first
