@@ -69,7 +69,7 @@ original Go server stays in the repository as the reference: every change is che
 - **Mods.** Vellum's mods for a linked tablet, in Discover, Installed and Upgrades, with what an install,
   upgrade or removal brings or takes with it shown first; the package list is used only when Vellum's signature checks
   out ([remarkable/tablet-link.md](docs/remarkable/tablet-link.md#vellum)).
-- **Home cloud on the reMarkable.** The reMarkable's cloud settings become a Home cloud page with **Sync now**, the
+- **rmfakecloud-rs on the reMarkable.** The reMarkable's cloud settings become an rmfakecloud-rs panel with **Sync now**, the
   server's state and the Obsidian and Paprika syncs; **Archive to server** sits in the More menu.
 - **Obsidian.** Notes of an Obsidian vault arrive on the reMarkable as PDFs, notebooks come back as notes with their
   handwriting, and edits go both ways, with the vault synced by Self-hosted LiveSync. On the reMarkable, any PDF or

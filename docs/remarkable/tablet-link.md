@@ -151,7 +151,7 @@ sending it anything:
   and its Tailscale address for at most 10 seconds. When the tablet answers with its pinned host key, Forget is
   refused (409) and **Unlink** and **Unpair** apply, as they reach it. Nothing is signed in to and nothing is sent: the
   connection ends after the key exchange. Another host key at its address is another device, so it is forgotten.
-- **What goes here:** the link (its key, its address and pinned host key, its token for the Home cloud page), the
+- **What goes here:** the link (its key, its address and pinned host key, its token for the rmfakecloud-rs panel), the
   actions waiting in the queue for it, and the last read. With **Unpair it too**, the
   pairing goes as **Unpair** takes it: its device token and every user token made from it are revoked, and what it has
   open is closed.
@@ -170,7 +170,7 @@ tabs, each with its own address: **Overview** (what needs you; six cards, each p
 while it does not answer, **Unpair**; then the **Log**), **Mods** (the mods of Vellum and this server's own pieces, see
 [integrations.md](../usage/integrations.md#mods)), **Backups**, **reMarkable OS** (**Partition A** and **Partition B**, one **Running**, one **Standby**, a
 newer version with **Install**, **Other versions** in a fold, and **Updates from reMarkable**) and **Tools**. **Tools**
-has four groups: **Link to this server** (**Syncing** with **Sync now**, **Reconnect**, the **Home cloud patches** and
+has four groups: **Link to this server** (**Syncing** with **Sync now**, **Reconnect**, the **rmfakecloud-rs patches** and
 the **Cloud proxy**), **Server packages** (each package with its own button, and **Update all**), **On
 the tablet** (**Keep awake** when rmKeepAwake is installed, **Sleep screen**, **Default** or **Custom**, with **Reset** and **Choose**, **Configuration**,
 **File Browser**, **Screen share**) and **When something is off** (**reMarkable UI** with **Restart**, **Mods** with
@@ -219,7 +219,7 @@ Each action first says what it reads and writes, and runs only once that is conf
 | **Re-enable** (Tools, the system partition mods) | Runs `vellum reenable` under the guard after an OS update, then says `vellum reenable status` |
 | **Debug** (Tools, xovi-extensions) | Runs xovi's `debug` start for 30 seconds with the interface stopped, shows its last 200 lines, then starts the interface with the mods |
 | **Uninstall** (Tools, Vellum) | Runs `vellum self uninstall -y`, or with **Remove the mods too** `vellum self uninstall --all -y`. Runs only on the owner's confirmed press, whose button names what goes |
-| **Install patches** | Writes this server's two interface patches (the Home cloud page with **Archive to server**, and pairing) into `/home/root/xovi/exthome/qt-resource-rebuilder/` and their own settings into `/home/root/.config/homecloud/config.qml` (0600): this server's address and a new token for the tablet, then asks whether to restart the interface, which loads them. The token is good for the Home cloud page and **Archive to server** only; the server keeps only its sha256, the one before stops working, it stops working when the tablet is removed from the account, and **Unlink** deletes the file |
+| **Install patches** | Writes this server's two interface patches (the rmfakecloud-rs panel with **Archive to server**, and pairing) into `/home/root/xovi/exthome/qt-resource-rebuilder/` and their own settings into `/home/root/.config/homecloud/config.qml` (0600): this server's address and a new token for the tablet, then asks whether to restart the interface, which loads them. The token is good for the rmfakecloud-rs panel and **Archive to server** only; the server keeps only its sha256, the one before stops working, it stops working when the tablet is removed from the account, and **Unlink** deletes the file |
 | **Fetch fonts** (**Settings**, **Users and server**, **Fonts and templates**, **From a tablet**) | Reads the tablet's interface (`/usr/bin/xochitl`, about 25 MB) into memory, takes the fonts out of its Qt resources and keeps each one typed text uses in this server's fonts folder, as **Users and server**, **Fonts and templates** does; the program itself is never written or logged. A program whose resources are laid out otherwise is refused. Nothing on the tablet changes |
 | **Fetch templates** (the same place) | Reads the tablet's page templates (`/usr/share/remarkable/templates/*.template`) and keeps each valid one in this server's templates folder, as **Users and server**, **Fonts and templates** does. Nothing on the tablet changes |
 | **Install triple-tap** (Interface, **Extras**) | Installs [xovi-tripletap](https://github.com/rmitchellscott/xovi-tripletap) v1.1.1 (GPL-3.0): pressing the power button three times starts xovi again, so the mods come back. Its files are downloaded from the pinned commit, each checked against its sha256 by this server and again by the dispatcher, into `/home/root/xovi-tripletap/`; its own `enable.sh` then copies `/etc/systemd/system/xovi-tripletap.service` and enables it, Vellum's mount-restore makes the system partition read-only again, and xovi's start loads the mods. The tablet's page shows its version once installed |
@@ -290,7 +290,7 @@ the tablet**; a page whose user has no linked tablet says to link one in **Setti
 
 | Action | What it does |
 |---|---|
-| **rmObsidian patches** (Obsidian, its status block) | Writes [rmObsidian](https://github.com/MaymiPR/rmObsidian)'s menu entry at its pinned commit into `/home/root/xovi/exthome/qt-resource-rebuilder/rmobsidian-3.29.qmd`, and its `config.qml` (this server's address and a new token) into `/home/root/.config/rmobsidian/`, removes the two icons its older version used there, then restarts the interface through xovi's start. It needs this server's Home cloud patch, whose **Archive to server** it leaves to it: without it the action asks for **Install patches** first |
+| **rmObsidian patches** (Obsidian, its status block) | Writes [rmObsidian](https://github.com/MaymiPR/rmObsidian)'s menu entry at its pinned commit into `/home/root/xovi/exthome/qt-resource-rebuilder/rmobsidian-3.29.qmd`, and its `config.qml` (this server's address and a new token) into `/home/root/.config/rmobsidian/`, removes the two icons its older version used there, then restarts the interface through xovi's start. It needs this server's rmfakecloud-rs patch, whose **Archive to server** it leaves to it: without it the action asks for **Install patches** first |
 | **rmPaprika app** (Paprika, **The app on the reMarkable**) | Writes [rmPaprika](https://github.com/MaymiPR/rmPaprika)'s sidebar entry when its release has one, its app from its pinned release into `/home/root/xovi/exthome/appload/rmpaprika/` where AppLoad is installed, and its `config.qml` with a new token into `/home/root/.config/rmpaprika/`, then restarts the interface through xovi's start. From software 3.29.1 on, where the sidebar entry opens the app, the AppLoad copy is not written, and one already there is moved into `/home/root/.homecloud/backup/appload-rmpaprika/` (dispatcher 58), so the tablet shows the app once |
 
 Their files are downloaded when they are installed, from the owner's own repositories at the pins in
@@ -298,7 +298,7 @@ Their files are downloaded when they are installed, from the owner's own reposit
 only at its one place under `/home/root/`. The new token works once the tablet has its `config.qml`, and the one
 before stops working then.
 
-Every read also checks each client's `config.qml` (the Home cloud page's, the **rmObsidian patches**' and the **rmPaprika
+Every read also checks each client's `config.qml` (the rmfakecloud-rs panel's, the **rmObsidian patches**' and the **rmPaprika
 app**'s): the tablet says the address in it and the sha256 of its token, never the token, and the server compares them
 with the token it keeps. The row then says **Connected** in green, or **Token refused** (or **Old address**) in red
 with **Repair**. **Repair** writes that `config.qml` again with a new token, restarts the interface so the client
@@ -383,7 +383,7 @@ installed and new version, then runs one action per piece with `?later=true`, wh
 restarting the interface, and the last one without it, which restarts it once. A piece that is not installed is never
 installed by it. Triple-tap restarts the interface itself, so it goes last.
 
-The patches stay under **Link to this server**: **Reinstall patches** reapplies the Home cloud patches only, the Home cloud page and
+The patches stay under **Link to this server**: **Reinstall patches** reapplies the rmfakecloud-rs patches only, the rmfakecloud-rs panel and
 pairing, with the page's `config.qml` and a new token. It never installs, repairs or updates an optional piece; the
 cloud proxy (hosts, service, certificate) is its own **Reconnect**.
 
