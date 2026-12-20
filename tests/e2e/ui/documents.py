@@ -246,7 +246,7 @@ check(True, "a deleted document waits in the trash")
 shot("trash")
 page.set_viewport_size({"width": 375, "height": 800})
 check("Deleted here or on the tablet" not in page.inner_text("main"), "the trash has no explaining line under its tab")
-trash_bar = page.locator(".docs-bar-sizer > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim() || b.getAttribute('aria-label'))")
+trash_bar = page.locator(".docs-bar-sizer > .btn").evaluate_all("bs => bs.map(b => b.textContent.trim() || b.getAttribute('aria-label'))")
 check(page.evaluate("document.documentElement.scrollWidth") <= 375 and trash_bar == ["Put back", "Delete forever", "More"]
       and page.locator(".docs-bar-acts").get_by_role("button", name="Put back").is_visible(),
       "at 375 px the trash fits the width, with Put back and Delete forever (in More when narrow) and no Empty trash: %s" % trash_bar)
