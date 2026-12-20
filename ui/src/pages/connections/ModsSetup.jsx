@@ -17,7 +17,13 @@ export default function ModsSetup() {
       .then(([r, devices]) => setTablets(r.links.filter((l) => l.linked && !l.unpaired).map((l) => ({ ...l, name: nameOf(devices.find((d) => d.id === l.device) || { id: l.device }) }))))
       .catch(() => setTablets([]));
   }, []);
-  useEffect(load, [load]);
+  // what the page shows is what each tablet says as it opens, not what was kept at its last check
+  useEffect(() => {
+    load();
+    apiService.listTabletLinks()
+      .then((r) => Promise.allSettled(r.links.filter((l) => l.linked && !l.unpaired).map((l) => apiService.readTablet(l.device))))
+      .then(load, () => {});
+  }, [load]);
   if (!mods || !tablets) return <Loading rows={2} />;
   const plain = { tablet: "Nothing changes on the tablet" };
   return (
