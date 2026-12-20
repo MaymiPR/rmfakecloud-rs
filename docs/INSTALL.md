@@ -15,8 +15,6 @@ original Go server are at the end.
 The machines are named `[server]` (the machine that runs Docker), `[computer]` (where you sit, with a browser) and
 `[reMarkable]` (a shell on the reMarkable, over SSH).
 
-On Kubernetes, the chart in `helm/` installs the server instead of Steps 1 and 2 ([install/helm.md](install/helm.md)).
-
 ## Step 1 `[server]` The folder and its settings
 
 ```sh
