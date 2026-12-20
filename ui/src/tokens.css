@@ -46,7 +46,7 @@
   --r-sm: 6px;   /* chips, tags, inputs inside rows */
   --r-md: 10px;  /* buttons, inputs, groups */
   --r-lg: 14px;  /* tiles, dialogs */
-  --r-pill: 999px;
+  --r-pill: 999px; /* round marks only (a count, a step number); never a button, filter or choice */
 
   /* size */
   --h-control: 36px;
