@@ -2307,22 +2307,23 @@ async fn the_plugin_asks_through_request_files() {
     assert!(listed(&e) && !e.exists(&format!("{REQUESTS_DIR}/off2.json")), "{:?}", e.log);
     assert_eq!(e.log.iter().filter(|l| l.contains("is left as it is")).count(), 2, "{:?}", e.log);
 
-    // an emptyTrash from before the done window comes back (a device offline for a month): closed, never run, as is
-    // one with no time
+    // an emptyTrash from before the done window comes back (a device offline for a month): closed, never run, as are
+    // one with no time and one dated two days ahead (a wrong clock)
     e.vault.write("reMarkable/Trash/Old.md", b"old", OLD + 3).await.unwrap();
     e.state.trash.push(TrashItem { id: "t1".into(), r#where: "vault".into(), path: "reMarkable/Trash/Old.md".into(), from: "Notes/Old.md".into(), at: now() as i64 });
     for (path, data) in [
         put("old5", serde_json::json!({"id": "old5", "type": "emptyTrash", "at": ms(DONE_DAYS + 1.0)})),
         put("bare6", serde_json::json!({"id": "bare6", "type": "emptyTrash"})),
+        put("ahead7", serde_json::json!({"id": "ahead7", "type": "emptyTrash", "at": ms(-2.0)})),
     ] {
         e.vault.write(&path, &data, OLD + 3).await.unwrap();
     }
     e.run_once().await.unwrap();
     assert_eq!(e.state.trash.len(), 1, "nothing is emptied: {:?}", e.log);
-    for id in ["old5", "bare6"] {
+    for id in ["old5", "bare6", "ahead7"] {
         assert!(e.state.done.iter().any(|x| x == id) && !e.exists(&format!("{REQUESTS_DIR}/{id}.json")), "{id}: {:?}", e.log);
     }
-    assert_eq!(e.log.iter().filter(|l| l.contains("closed without being run")).count(), 2, "{:?}", e.log);
+    assert_eq!(e.log.iter().filter(|l| l.contains("closed without being run")).count(), 3, "{:?}", e.log);
 }
 
 const OLD_SETTINGS: &str = "reMarkable/rMObsidian settings.json";
