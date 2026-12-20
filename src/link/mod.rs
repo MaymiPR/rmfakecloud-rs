@@ -958,7 +958,7 @@ impl Action {
                     Step::Write { path: "/home/root/.homecloud/vellum/vellum-bootstrap.sh".into(), what: format!("vellum-cli's installer from github.com/vellum-dev, the release whose sha256 is {}", clients::VELLUM_BOOTSTRAP_SUM) },
                     Step::Run { command: "bash vellum-bootstrap.sh".into(), what: "Vellum's installer: it downloads apk, Vellum and Vellum's key, each checked against a sha256 it pins, into /home/root/.vellum, installs mount-utils, adds Vellum to /home/root/.bashrc and starts nothing".into() },
                     Step::Run { command: "vellum add tailscale".into(), what: "only where a Tailscale that Vellum installed kept its unit and its state but lost its program with Vellum's folder: Vellum adds it again, with its state as it was".into() },
-                    Step::Run { command: "systemctl restart tailscaled.service".into(), what: "then, last, tailscaled restarts onto the program that is back; a link over Tailscale drops for a moment, and the server reads the result again".into() },
+                    Step::Run { command: "systemctl restart tailscaled.service".into(), what: "then, last, and only once tailscaled --version and tailscale --version run on the tablet, tailscaled restarts onto the program that is back; a link over Tailscale drops for a moment, and the server reads the result again".into() },
                 ],
             },
             Action::VellumUninstall | Action::VellumUninstallAll => Plan {
@@ -3154,10 +3154,14 @@ impl Links {
                                 return Err(LinkError::Failed(format!("{command} ended with code {code}, and the tablet's interface is not running: start it from this page in a few minutes")));
                             }
                             let tailscale = last.split_whitespace().find_map(|w| w.strip_prefix("tailscale=")).unwrap_or("");
-                            if tailscale == "failed" || tailscale == "down" {
+                            if matches!(tailscale, "failed" | "down" | "kept") {
                                 return Err(LinkError::Failed(format!(
                                     "Vellum is installed, but {}: look at Tailscale on the tablet's page",
-                                    if tailscale == "failed" { "Tailscale could not be added again" } else { "tailscaled did not start again" }
+                                    match tailscale {
+                                        "failed" => "Tailscale could not be added again",
+                                        "kept" => "Tailscale was added but not restarted, as its program does not run on this tablet; tailscaled runs as it did",
+                                        _ => "tailscaled did not start again",
+                                    }
                                 )));
                             }
                             Ok(serde_json::json!({ "code": code, "output": output, "reenable": status, "earlier": back == "earlier", "tailscale": tailscale }))

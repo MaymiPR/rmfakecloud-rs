@@ -1938,7 +1938,8 @@ HOOK
         vmoved
         # what Vellum has installed, read from its files without running it (every vellum call may add or remove its
         # virtual packages first): one head line, then the packages, the world file, and each file a package owns
-        # with the sha1 it has now, for the server to see a changed one. Writes nothing and starts nothing.
+        # with the sha1 it has now, for the server to see a changed one. Starts nothing, and writes nothing but the move,
+        # once, of the Vellum unit's files out of Vellum's folder (vmoved), so the read finds them where they are now.
         if [ ! -x "$vellum/bin/vellum" ]; then
             echo "homecloud-link vellum-state present=no"
             exit 0
@@ -2244,7 +2245,10 @@ HOOK
             vellum-reenable)
                 echo ended >"$snap.state"
                 ;;
-            vellum-install) ;;
+            vellum-install)
+                # a take back kept from a Vellum that is gone would put the next action's world onto the new one
+                [ "$code" = 0 ] && rm -f "$snap.state" "$snap.world" "$snap.installed"
+                ;;
             vellum-uninstall)
                 # what was kept stays until Vellum is gone
                 if [ "$code" = 0 ]; then rm -f "$snap.state" "$snap.world" "$snap.installed"; else echo ended >"$snap.state"; fi
@@ -2254,7 +2258,13 @@ HOOK
         # settled, still under the guard: a later crash of the interface then finds the counter as the link leaves it
         case $ui in running | started | restored) systemctl reset-failed xochitl.service 2>/dev/null; : >"$starts" ;; esac
         # tailscaled onto the program that is back, last: a link over Tailscale drops while it restarts, and this unit,
-        # not the link, writes how it went; the server reads it again over a new connection
+        # not the link, writes how it went; the server reads it again over a new connection. Only once both programs
+        # are shown to run here: a stopped daemon whose program was deleted can not be started again, so one that would
+        # not run (a broken download, another architecture) would cut a link over Tailscale with no way back
+        if [ "$tailscale" = added ] && ! { timeout 10 "$vellum/bin/tailscaled" --version >/dev/null 2>&1 && timeout 10 "$vellum/bin/tailscale" --version >/dev/null 2>&1; }; then
+            echo "homecloud-link: Tailscale's program came back but does not run on this tablet; tailscaled is left running as it is" >&2
+            tailscale=kept
+        fi
         if [ "$tailscale" = added ]; then
             echo "homecloud-link: tailscaled restarts onto its program; a link over Tailscale drops for a moment"
             sync
@@ -2271,7 +2281,8 @@ HOOK
         ;;
     vellum-log)
         vmoved
-        # the last Vellum run's output and whether it still goes, for a server whose reading ended before it did
+        # the last Vellum run's output and whether it still goes, for a server whose reading ended before it did; it
+        # writes nothing but the move, once, of the Vellum unit's files out of Vellum's folder (vmoved)
         running=no
         systemctl is-active --quiet "$vunit.service" 2>/dev/null && running=yes
         tail -n 200 "$vlog" 2>/dev/null

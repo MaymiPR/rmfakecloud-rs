@@ -4371,6 +4371,13 @@ async fn an_install_whose_link_drops_while_tailscaled_restarts_is_read_again() {
     );
     let e = links.run(DEVICE, Action::VellumInstall, &none).await.unwrap_err().to_string();
     assert!(e.contains("Vellum is installed, but tailscaled did not start again"), "{e}");
+    // nor one whose program came back but does not run: added, not restarted
+    state.lock().unwrap().drops_vellum = true;
+    state.lock().unwrap().vellum_log = Box::leak(
+        format!("installed\nhomecloud-link vellum vellum-install {sum}  code=0 ui=running back=none tailscale=kept\nhomecloud-link vellum-log running=no code=0\n").into_boxed_str(),
+    );
+    let e = links.run(DEVICE, Action::VellumInstall, &none).await.unwrap_err().to_string();
+    assert!(e.contains("Vellum is installed, but Tailscale was added but not restarted"), "{e}");
     // a log without the install's last line is not taken for its result
     state.lock().unwrap().drops_vellum = true;
     state.lock().unwrap().vellum_log = "homecloud-link vellum-log running=no code=none\n";
@@ -4966,7 +4973,7 @@ impl VellumTablet {
                 "{guarded}\necho \"vellum $*$(guarded)\" >> \"{r}/log\"\necho \"vellum says $*\"\n\
                  case \"$1\" in\n\
                  add) while [ -f \"{r}/block\" ]; do sleep 0.1; done; shift; for p; do echo \"${{p%%=*}}\" >> \"{r}/home/root/.vellum/etc/apk/world\"; done\n\
-                   [ \"$1\" = tailscale ] && [ ! -f \"{r}/ts-add-fails\" ] && printf '#!/bin/sh\\n' > \"{r}/home/root/.vellum/bin/tailscaled\" && chmod +x \"{r}/home/root/.vellum/bin/tailscaled\"\n\
+                   [ \"$1\" = tailscale ] && [ ! -f \"{r}/ts-add-fails\" ] && for b in tailscaled tailscale; do printf '#!/bin/sh\\n[ -f \"{r}/ts-broken\" ] && exit 126\\necho \"%s $*\" >> \"{r}/log\"\\n' \"$b\" > \"{r}/home/root/.vellum/bin/$b\"; chmod +x \"{r}/home/root/.vellum/bin/$b\"; done\n\
                    [ -f \"{r}/breaks-on-add\" ] && {{ : > \"{r}/breaks\"; : > \"{r}/down\"; }}\n\
                    [ -f \"{r}/crash-on-add\" ] && echo 1 > \"{r}/restarts\"\n\
                    [ -f \"{r}/hook-starts\" ] && printf 'Started\\nStarted\\n' >> \"{r}/journal\" ;;\n\
@@ -5150,6 +5157,11 @@ fn installing_vellum_brings_back_the_tailscale_its_folder_took() {
         std::fs::create_dir_all(t.at(d)).unwrap();
     }
     std::fs::write(t.at("home/root/.local/var/lib/tailscale/tailscaled.state"), "{}").unwrap();
+    // a take back an earlier Vellum action kept, of a Vellum that is gone
+    std::fs::create_dir_all(t.at("home/root/.homecloud/vellum")).unwrap();
+    for (f, what) in [("state", "failed\n"), ("world", "demo\n"), ("installed", "demo 1.0-r0\n")] {
+        std::fs::write(t.at(&format!("home/root/.homecloud/vellum/homecloud-before.{f}")), what).unwrap();
+    }
     std::fs::write(
         t.at("etc/systemd/system/tailscaled.service"),
         format!("[Service]\nExecStart={r}/home/root/.vellum/bin/tailscaled --state={r}/home/root/.local/var/lib/tailscale/tailscaled.state $FLAGS\n"),
@@ -5177,6 +5189,7 @@ fn installing_vellum_brings_back_the_tailscale_its_folder_took() {
     let at = |what: &str| log.find(what).unwrap_or_else(|| panic!("{what} not in {log}"));
     assert!(at("bootstrap") < at("vellum add tailscale") && at("vellum add tailscale") < at("systemctl restart tailscaled.service"), "{log}");
     assert!(t.at("home/root/.vellum/bin/tailscaled").exists());
+    assert!(["state", "world", "installed"].iter().all(|f| !t.at(&format!("home/root/.homecloud/vellum/homecloud-before.{f}")).exists()), "what was kept for the Vellum that is gone is gone");
     // its state, xovi and AppLoad as they were; nothing restarts the tablet or its interface
     assert_eq!(t.read("home/root/.local/var/lib/tailscale/tailscaled.state"), "{}");
     assert!(t.at("home/root/xovi/exthome/appload").exists());
@@ -5184,6 +5197,16 @@ fn installing_vellum_brings_back_the_tailscale_its_folder_took() {
         assert!(!log.lines().any(|l| l.starts_with(never)), "{never}: {log}");
     }
     assert!(!log.lines().any(|l| l.split_whitespace().next() == Some("reboot")), "{log}");
+    // both programs shown to run before the restart
+    assert!(at("tailscaled --version") < at("systemctl restart tailscaled.service") && at("tailscale --version") < at("systemctl restart tailscaled.service"), "{log}");
+    // a program that came back but does not run here: no restart, the daemon runs as it did
+    std::fs::remove_dir_all(t.at("home/root/.vellum")).unwrap();
+    std::fs::write(t.at("ts-broken"), "").unwrap();
+    std::fs::write(t.at("log"), "").unwrap();
+    let (_, said, log) = install();
+    assert!(VellumTablet::said(&said).ends_with(" tailscale=kept"), "{said}");
+    assert!(!log.contains("systemctl restart tailscaled"), "no restart onto a program that does not run: {log}");
+    std::fs::remove_file(t.at("ts-broken")).unwrap();
     // a daemon that does not start again, and an add that fails, are said: the install itself stands
     std::fs::remove_dir_all(t.at("home/root/.vellum")).unwrap();
     std::fs::write(t.at("ts-down"), "").unwrap();

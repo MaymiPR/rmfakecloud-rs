@@ -731,8 +731,8 @@ of the web ui:
   kept them in `/home/root/.vellum/state`, and the first Vellum action of 78 moves them.
 - `vellum-install SHA256` (from dispatcher 78) puts Vellum on a tablet that has no `/home/root/.vellum`. The server
   downloads vellum-cli's installer,
-  [`bootstrap.sh`](https://github.com/vellum-dev/vellum-cli#installation), checks it against the sha256 its README
-  gives, and sends it; the dispatcher takes only that pinned release, checks it again as it arrives, and runs it with
+  [`bootstrap.sh`](https://github.com/vellum-dev/vellum-cli#installation) of release v0.3.3, by that release's own
+  address, checks it against the sha256 its README gives, and sends it; the dispatcher takes only that pinned release, checks it again as it arrives, and runs it with
   `bash` in the Vellum unit, under the same limits as a run of Vellum, then deletes it. The installer downloads apk,
   Vellum and Vellum's package key, each checked against a sha256 it pins, into `/home/root/.vellum`, installs
   mount-utils, adds Vellum to `/home/root/.bashrc` and starts nothing. A Tailscale that an earlier Vellum installed
@@ -740,9 +740,12 @@ of the web ui:
   Vellum's folder goes with its program; where that unit runs a program in Vellum's folder that is not there, the
   action then runs `vellum add tailscale`
   ([its recipe](https://github.com/vellum-dev/vellum/blob/main/packages/tailscale/VELBUILD)), and, last, once the
-  program is back, `systemctl restart tailscaled.service`
-  ([systemctl](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html#restart%20PATTERN%E2%80%A6)).
-  Its last line ends with `tailscale=restarted`, `down` or `failed`. A link over Tailscale drops while tailscaled
+  program is back and both `tailscaled --version` and `tailscale --version` run on the tablet,
+  `systemctl restart tailscaled.service`
+  ([systemctl](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html#restart%20PATTERN%E2%80%A6)):
+  a stopped daemon whose program is gone can not be started again. Its last line ends with `tailscale=restarted`,
+  `down`, `failed` (not added again) or `kept` (added, but its program does not run, so tailscaled runs as it did).
+  A successful install also removes what an earlier Vellum action kept for a take back. A link over Tailscale drops while tailscaled
   restarts; the unit goes on, and the server reads its log again over a new connection, every 5 seconds for 2
   minutes. Nothing restarts the tablet or its interface.
 - What Vellum has (its world file and each package's version) is kept first, and noted as kept until the action
