@@ -116,7 +116,7 @@ export default function Devices() {
     return (
       <div className="page read devices-page">
         <BackLink to="/settings">Settings</BackLink>
-        <PageHead title="Devices and apps" lead="Everything paired with your account.">
+        <PageHead title="Devices and apps">
           {admin && <button type="button" className="btn primary" onClick={() => history.push(`/settings/devices/${ADD}`)}><Icon name="plus" />Add a tablet</button>}
         </PageHead>
 

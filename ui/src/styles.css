@@ -713,6 +713,15 @@ dialog pre {
   vertical-align: middle;
 }
 
+/* an address in a narrow window: one line, cut with an ellipsis (its whole text in the title), never a letter a line */
+.ruled td.cell-email {
+  width: 45%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ruled tbody tr:hover {
   background: var(--hover);
 }
