@@ -25,6 +25,18 @@ pub const PROXY: Tool = Tool {
     ],
 };
 
+/// xovi-tripletap-rs (rmTripletap) 1.0.0, the builds #300 pins: the link runs only these, for its `uninstall`. The
+/// dispatcher checks them; here they are held for the test that keeps both lists the same.
+#[cfg_attr(not(test), allow(dead_code))]
+pub const TRIPLETAP: Tool = Tool {
+    name: "xovi-tripletap",
+    repository: "rmTripletap",
+    builds: &[
+        ("aarch64", "861c8f25b609c7b2403a979d328b394c628c87916c8032e9f32b769c3bcf8308"),
+        ("armv7", "913642e742f3945ef9659ddb4bd8f3b5029442fcf4f766301e09d272d70089a5"),
+    ],
+};
+
 /// The last line of a tool's `install`, `repair`, `setcloud` or `uninstall` (`docs/INTERFACE.md`): its verb and its
 /// restart field; None for any other line, a dry run, or another tool's.
 pub fn result_line<'a>(tool: &str, said: &'a str) -> Option<(&'a str, &'a str)> {
@@ -63,9 +75,11 @@ mod tests {
     fn the_dispatcher_pins_the_same_builds() {
         let script = include_str!("../../tablet/link.sh");
         let body = script.split("pinned_rs() {").nth(1).unwrap().split("\n}").next().unwrap();
-        for (_, sum) in PROXY.builds {
-            assert!(body.contains(&format!("\"{} {sum}\"", PROXY.name)), "{sum}");
+        for tool in [&PROXY, &TRIPLETAP] {
+            for (_, sum) in tool.builds {
+                assert!(body.contains(&format!("\"{} {sum}\"", tool.name)), "{sum}");
+            }
+            assert_eq!(body.matches(&format!("\"{} ", tool.name)).count(), tool.builds.len(), "{body}");
         }
-        assert_eq!(body.matches("\"rmfakecloud-proxy ").count(), PROXY.builds.len(), "{body}");
     }
 }

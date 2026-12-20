@@ -50,7 +50,7 @@ pub const DISPATCHER_PATH: &str = "/home/root/.homecloud/link.sh";
 pub const KEYS_PATH: &str = "/home/root/.ssh/authorized_keys";
 /// The dispatcher's version (`dispatcher=` in `tablet/link.sh`), which linking writes; the tests hold the two equal.
 #[cfg(test)]
-pub const DISPATCHER_VERSION: u32 = 79;
+pub const DISPATCHER_VERSION: u32 = 82;
 /// The dispatcher every action works with: 7 writes a file only when its sha256 is the one the server sent (before
 /// it, BusyBox's head without -c left every written file empty), 8 reads the interface for its fonts, 10 lists the
 /// templates again and resets the interface's start limit before each start it causes, 11 installs triple-tap, 12
@@ -116,8 +116,9 @@ pub const DISPATCHER_VERSION: u32 = 79;
 /// (see [`LINK_KEYS_DISPATCHER`]), and 77 installs, repairs and removes rmKeepAwake and says its status line, and no
 /// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), and 78 keeps the Vellum unit's files in a folder of
 /// its own, installs Vellum with its pinned installer (see [`VELLUM_INSTALL_DISPATCHER`]) and says the sleep screen
-/// in `system`, and 79 installs and removes Tailscale as a piece of its own (see [`TAILSCALE_DISPATCHER`]).
-pub const CURRENT_DISPATCHER: u32 = 79;
+/// in `system`, and 79 installs and removes Tailscale as a piece of its own (see [`TAILSCALE_DISPATCHER`]), and 82
+/// takes rmTripletap off the tablet, the Rust tool or the shell version (`tripletap-remove`).
+pub const CURRENT_DISPATCHER: u32 = 82;
 
 /// From dispatcher 79 the link installs Tailscale's pinned static programs in a folder of its own and runs them as a
 /// unit of its own on Tailscale's state (`tailscale-file`, `tailscale-setup`), and says its version in `pieces`.
@@ -531,6 +532,9 @@ pub enum Action {
     Reapply,
     /// xovi-tripletap: pressing the power button three times starts xovi again, so the mods come back.
     InstallTripletap,
+    /// rmTripletap taken off the tablet, whichever is there: the Rust tool through its own uninstall, which takes the
+    /// shell version's files with it, else the shell version's own uninstall.sh and the interface restarted.
+    RemoveTripletap,
     /// rmObsidian's menu entry with its config.qml (a new token) and icons: Send to vault and Convert in the More menu.
     InstallObsidian,
     /// rmPaprika's app for AppLoad, and its sidebar entry when the release has one, with its config.qml (a new token).
@@ -683,6 +687,7 @@ impl Action {
             "pair" => Some(Action::Pair),
             "reapply" => Some(Action::Reapply),
             "install-tripletap" => Some(Action::InstallTripletap),
+            "remove-tripletap" => Some(Action::RemoveTripletap),
             "install-obsidian" => Some(Action::InstallObsidian),
             "install-paprika" => Some(Action::InstallPaprika),
             "updates-off" => Some(Action::UpdatesOff),
@@ -717,6 +722,7 @@ impl Action {
             Action::Pair => "pair",
             Action::Reapply => "reapply",
             Action::InstallTripletap => "install-tripletap",
+            Action::RemoveTripletap => "remove-tripletap",
             Action::InstallObsidian => "install-obsidian",
             Action::InstallPaprika => "install-paprika",
             Action::UpdatesOff => "updates-off",
@@ -790,6 +796,8 @@ impl Action {
             Action::UpdatesOff | Action::UpdatesOn => 20,
             Action::RepairConfig => CONFIGS_DISPATCHER,
             Action::InstallConverter | Action::RemoveConverter => 23,
+            // 82 takes rmTripletap off, the Rust tool or the shell version
+            Action::RemoveTripletap => 82,
             Action::StockStart
             | Action::RebuildHashtable
             | Action::XoviDebug
@@ -876,6 +884,17 @@ impl Action {
                     Step::Write { path: "/home/root/.config/<client>/config.qml".into(), what: "the client's config.qml again: this server's address and a new token; the token before stops working".into() },
                     Step::Restart { what: "the interface restarts, so the client reads the new token; refused while it fails by itself".into() },
                     Step::Read { path: "/home/root/.config/<client>/config.qml".into(), what: "the address and the token's sha256, to check this server accepts it".into() },
+                ],
+            },
+            Action::RemoveTripletap => Plan {
+                action: self.name(),
+                steps: vec![
+                    Step::Run { command: "xovi-tripletap uninstall".into(), what: "the Rust rmTripletap removes its unit and its folder, the shell version's files with it".into() },
+                    Step::Run { command: format!("{}/uninstall.sh", tripletap::DIR), what: "or, with only the shell version there, its own uninstall: the service disabled and removed, the folder removed".into() },
+                    Step::Remove { path: tripletap::SERVICE.into(), what: "its service".into() },
+                    Step::Remove { path: tripletap::SERVICE_LINK.into(), what: "its start at boot".into() },
+                    Step::Remove { path: tripletap::DIR.into(), what: "its folder".into() },
+                    Step::Restart { what: "the interface restarts through xovi's start, after the shell version only".into() },
                 ],
             },
             Action::InstallTripletap => Plan {
@@ -3003,6 +3022,18 @@ impl Links {
                         "written": written, "code": input.code, "typed": typed, "installer": delivered,
                         "upstream": input.upstream, "mods": mods, "token": token,
                     }))
+                }
+                Action::RemoveTripletap => {
+                    let out = conn.run("tripletap-remove", b"").await?;
+                    let line = out.stdout.lines().rev().find_map(|l| l.strip_prefix("homecloud-link tripletap removed "));
+                    let how = match (out.code, line) {
+                        (Some(0), Some(how)) => how.split_whitespace().next().unwrap_or("").to_string(),
+                        (Some(5), _) => return Err(LinkError::Refused(format!("the tablet has an xovi-tripletap this server does not know: run `{}/xovi-tripletap uninstall` on the tablet, or install the pinned rmTripletap first", tripletap::DIR))),
+                        _ => return Err(LinkError::Failed(format!("rmTripletap did not uninstall: {}", out.stderr.trim().trim_start_matches("homecloud-link: ")))),
+                    };
+                    info.tripletap.clear();
+                    self.save(device, &info)?;
+                    Ok(serde_json::json!({ "removed": true, "was": how, "crashedOnExit": line.is_some_and(|l| l.ends_with(" crashed")) }))
                 }
                 Action::InstallTripletap => {
                     steady(&mut conn).await?;

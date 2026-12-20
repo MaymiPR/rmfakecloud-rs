@@ -15,6 +15,7 @@ pub fn action(name: &str) -> Option<(&'static str, &'static str, &'static str, &
         "pair" => ("link", "Paired with this server", "Pairing", "You paired the tablet; the cloud proxy's installer restarted the reMarkable UI."),
         "reapply" => ("install", "Cloud connection set up again", "Setting up the cloud connection again", "You set up the cloud proxy again; its installer restarted the reMarkable UI."),
         "install-tripletap" => ("install", "rmTripletap installed", "Installing rmTripletap", "You installed it; the reMarkable UI restarted to load it."),
+        "remove-tripletap" => ("remove", "rmTripletap removed", "Removing rmTripletap", "You removed it; its unit and folder are gone."),
         "install-obsidian" => ("install", "rmObsidian installed", "Installing rmObsidian", "You installed it, with a new token for it."),
         "install-paprika" => ("install", "rmPaprika installed", "Installing rmPaprika", "You installed it, with a new token for it."),
         "updates-off" => ("update", "Automatic OS updates off", "Turning automatic OS updates off", "You turned them off; the tablet updates only when you say."),
