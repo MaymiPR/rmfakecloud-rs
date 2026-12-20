@@ -106,6 +106,9 @@ struct State {
     tailscale: String,
     tailscale_sent: bool,
     tailscale_down: bool,
+    /// Tailscale's boot unit cannot be written; and how many re-applies of it ran.
+    tailscale_unbooted: bool,
+    tailscale_repairs: usize,
     drops_tailscale: bool,
 }
 
@@ -361,9 +364,13 @@ impl Tablet {
                         "install" if !std::mem::take(&mut st.tailscale_sent) => return (1, String::new(), "homecloud-link: Tailscale's programs were not sent, or do not run\n".into()),
                         "install" => {
                             st.tailscale = super::tailscale::VERSION.into();
-                            if st.tailscale_down { "down".into() } else { "running".into() }
+                            if st.tailscale_down { "down".into() } else if st.tailscale_unbooted { "unbooted".into() } else { "running".into() }
                         }
                         _ if !ours => return (3, String::new(), "homecloud-link: Tailscale is not installed\n".into()),
+                        "repair" => {
+                            st.tailscale_repairs += 1;
+                            if st.tailscale_down { "down".into() } else if st.tailscale_unbooted { "unbooted".into() } else { "running".into() }
+                        }
                         _ => {
                             st.tailscale.clear();
                             "uninstalled".into()
@@ -372,8 +379,9 @@ impl Tablet {
                     let ours = !st.tailscale.is_empty() && st.tailscale != "vellum";
                     let active = if ours && !st.tailscale_down { "active" } else { "inactive" };
                     let last = if last.is_empty() && ours { "running".to_string() } else { last };
-                    let said = format!("homecloud-link tailscale-setup state version={} active={active} last={last}\n", if ours { st.tailscale.as_str() } else { "none" });
-                    (if last == "down" { 1 } else { 0 }, said, String::new())
+                    let boot = if ours && !st.tailscale_unbooted { "yes" } else { "no" };
+                    let said = format!("homecloud-link tailscale-setup state version={} active={active} boot={boot} last={last}\n", if ours { st.tailscale.as_str() } else { "none" });
+                    (if matches!(last.as_str(), "down" | "unbooted") { 1 } else { 0 }, said, String::new())
                 }
                 "tripletap-version" => {
                     let st = self.state.lock().unwrap();
@@ -1529,6 +1537,11 @@ fn the_proxy_writes_only_its_own_system_files() {
     assert!(tripletap.check().is_ok(), "{tripletap:?}");
     let system: Vec<_> = tripletap.steps.iter().filter_map(|s| match s { Step::Write { path, .. } if !path.starts_with("/home/root/") => Some(path.as_str()), _ => None }).collect();
     assert_eq!(system, [super::tripletap::SERVICE, super::tripletap::SERVICE_LINK]);
+    // Tailscale's boot unit and its link, and taking Vellum's link away: the only files of it outside /home/root
+    let tailscale = Action::InstallTailscale.plan();
+    assert!(tailscale.check().is_ok() && Action::RemoveTailscale.plan().check().is_ok(), "{tailscale:?}");
+    let system: Vec<_> = tailscale.steps.iter().filter_map(|s| match s { Step::Write { path, .. } | Step::Remove { path, .. } if !path.starts_with("/home/root/") => Some(path.as_str()), _ => None }).collect();
+    assert_eq!(system, [super::tailscale::UNIT, super::tailscale::WANTS, super::tailscale::VELLUM_WANTS]);
     for bad in ["/etc/passwd", "/etc/shadow", "/usr/bin/xochitl", "/etc/ssl/../shadow", "/etc/hostsx"] {
         assert!(check_write(bad).is_err(), "{bad}");
     }
@@ -5006,7 +5019,8 @@ impl VellumTablet {
                    if [ \"$2\" = --quiet ]; then [ ! -f \"{r}/down\" ]; exit; fi\n\
                    if [ -f \"{r}/down\" ]; then echo inactive; exit 3; fi; echo active ;;\n\
                  stop) [ \"$2\" = homecloud-tailscaled ] && rm -f \"{r}/tsrunning\"; [ \"$2\" = xochitl.service ] && : > \"{r}/down\" ;;\n\
-                 start) [ \"$2\" = xochitl.service ] && rm -f \"{r}/down\" ;;\n\
+                 start) [ \"$2\" = xochitl.service ] && rm -f \"{r}/down\"\n\
+                   if [ \"$2\" = homecloud-tailscaled ] && [ -f \"{r}/etc/systemd/system/homecloud-tailscaled.service\" ]; then . \"{r}/home/root/.homecloud/tailscale/flags\"; \"{r}/home/root/.homecloud/tailscale/bin/tailscaled\" --state=\"{r}/home/root/.local/var/lib/tailscale/tailscaled.state\" --socket=/run/tailscale/tailscaled.sock --port=\"$PORT\" $FLAGS; fi ;;\n\
                  esac\nexit 0"
             ),
         );
@@ -5015,6 +5029,10 @@ impl VellumTablet {
         t.script("bin/pidof", "echo 123");
         // no tailscale of the machine the tests run on: one that is not up
         t.script("bin/tailscale", "exit 1");
+        std::fs::create_dir_all(t.at("etc/systemd/system")).unwrap();
+        // mount and umount note what they were asked, and fail where asked to
+        t.script("bin/mount", &format!("echo \"mount $*\" >> \"{r}/log\"\n[ ! -f \"{r}/mountfails\" ]"));
+        t.script("bin/umount", &format!("echo \"umount $*\" >> \"{r}/log\""));
         // the journal's starts of the interface: one line each, as many as the file journal holds
         t.script("bin/journalctl", &format!("echo \"journalctl $*\" >> \"{r}/log\"\ncat \"{r}/journal\" 2>/dev/null"));
         // systemd-run: the action's unit runs apart and is waited for; a Vellum run whose add hangs is ended at its limit
@@ -5052,6 +5070,7 @@ impl VellumTablet {
             .replace("/run/homecloud-", &format!("{r}/run/homecloud-"))
             .replace("\"/proc/", &format!("\"{r}/proc/"))
             .replace("settle_for=15", "settle_for=1")
+            .replace("etc_units=/etc/systemd/system", &format!("etc_units={r}/etc/systemd/system"))
             .replace("ts_wait=60", "ts_wait=2")
             .replace("ts_settle=5", "ts_settle=1");
         std::fs::write(t.at("link.sh"), dispatcher).unwrap();
@@ -5999,7 +6018,23 @@ async fn tailscale_is_a_piece_of_the_link_s_own_installed_and_removed_as_the_tab
     let e = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap_err().to_string();
     assert!(e.contains("did not keep running on the tablet, and what ran before did not start again"), "{e}");
     state.lock().unwrap().tailscale_down = false;
-    // a link over Tailscale drops while the daemon restarts: the tablet's state is read again over a new connection
+    // the pinned version already there, as after an OS update took its boot unit: written again, with no download
+    // and no restart of the daemon
+    state.lock().unwrap().tailscale_sent = false;
+    let repairs = state.lock().unwrap().tailscale_repairs;
+    let done = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap();
+    assert_eq!(done["tailscale"]["boot"].as_bool(), Some(true), "{done}");
+    assert_eq!(state.lock().unwrap().tailscale_repairs, repairs + 1);
+    assert!(!state.lock().unwrap().tailscale_sent, "nothing downloaded or sent");
+    // a boot unit that cannot be written is said, and a daemon that runs is not restarted for it
+    state.lock().unwrap().tailscale_unbooted = true;
+    let e = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap_err().to_string();
+    assert!(e.contains("its boot unit could not be written") && e.contains("starts with xovi's start"), "{e}");
+    assert!(!state.lock().unwrap().tailscale_sent, "no reinstall where the daemon runs");
+    state.lock().unwrap().tailscale_unbooted = false;
+    // a link over Tailscale drops while the daemon restarts, on an update: the tablet's state is read again over a new
+    // connection
+    state.lock().unwrap().tailscale = "1.100.0".into();
     state.lock().unwrap().drops_tailscale = true;
     let done = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap();
     assert_eq!((done["tailscale"]["last"].as_str(), done["tailscale"]["running"].as_bool()), (Some("running"), Some(true)), "{done}");
@@ -6093,18 +6128,29 @@ fn tailscale_goes_on_only_once_its_programs_run_and_keeps_its_state() {
     assert!(said.ends_with("/home/root/.homecloud/tailscale/new version=1.104.5"), "{said}");
     let (code, said, log) = t.run("tailscale-setup install");
     assert_eq!(code, Some(0), "{said}\n{log}");
-    assert_eq!(said.lines().last().unwrap(), "homecloud-link tailscale-setup state version=1.104.5 active=active last=running");
+    assert_eq!(said.lines().last().unwrap(), "homecloud-link tailscale-setup state version=1.104.5 active=active boot=yes last=running");
     assert!(log.contains("systemd-run --unit=homecloud-tailscale-setup") && log.contains("systemctl stop tailscaled.service"), "{log}");
     assert!(log.contains("systemd-run --unit=homecloud-tailscaled") && log.contains(&format!("tailscaled --state={r}/home/root/.local/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=41642 --tun userspace-networking")), "{log}");
     assert_eq!(t.read("home/root/.homecloud/tailscale/flags"), "PORT=41642\nFLAGS=\"--tun userspace-networking\"\n");
     assert!(t.at("home/root/.homecloud/tailscale/bin/tailscaled").exists() && t.at("home/root/xovi/scripts/post-start/homecloud-tailscale.sh").exists());
     let (_, pieces, _) = t.run("pieces");
     assert!(pieces.contains(" tailscale=1.104.5"), "{pieces}");
+    // an OS update takes its boot unit away with the system partition: the piece asks for its repair, which writes
+    // it again and restarts nothing
+    std::fs::remove_file(t.at("etc/systemd/system/homecloud-tailscaled.service")).unwrap();
+    assert!(t.run("pieces").1.contains(" tailscale=1.104.5+repair"));
+    std::fs::write(t.at("log"), "").unwrap();
+    let (code, said, log) = t.run("tailscale-setup repair");
+    assert_eq!(code, Some(0), "{said}\n{log}");
+    assert!(said.ends_with("boot=yes last=running") && t.at("etc/systemd/system/homecloud-tailscaled.service").exists(), "{said}");
+    assert!(!log.lines().any(|l| l.starts_with("systemctl stop")), "a repair stops nothing: {log}");
+    assert!(t.run("pieces").1.contains(" tailscale=1.104.5 ") || t.run("pieces").1.ends_with(" tailscale=1.104.5"));
     // removed: its programs, its hook and its flags go; Tailscale's state, with the sign-in, stays
     let (code, said, log) = t.run("tailscale-setup uninstall");
     assert_eq!(code, Some(0), "{said}\n{log}");
     assert!(said.ends_with("last=uninstalled"), "{said}");
     assert!(!t.at("home/root/.homecloud/tailscale/bin").exists() && !t.at("home/root/xovi/scripts/post-start/homecloud-tailscale.sh").exists());
+    assert!(!t.at("etc/systemd/system/homecloud-tailscaled.service").exists() && !t.at("etc/systemd/system/multi-user.target.wants/homecloud-tailscaled.service").exists());
     assert_eq!(t.read("home/root/.local/var/lib/tailscale/tailscaled.state"), "signed in\n");
     assert_eq!(t.run("tailscale-setup uninstall").0, Some(3), "nothing left to remove");
 }
@@ -6166,7 +6212,7 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     std::fs::write(t.at("log"), "").unwrap();
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "gone", &format!("rm -f \"{}/tsrunning\"", t.root)));
     assert_eq!(code, Some(1), "{said}\n{log}");
-    assert!(said.ends_with("active=active last=restored"), "{said}");
+    assert!(said.ends_with("active=active boot=no last=restored"), "{said}");
     assert!(log.contains(&format!("tailscaled-was --state={}/home/root/.local/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=41642", t.root)), "{log}");
     assert!(!log.lines().any(|l| l == "systemctl start tailscaled.service") && !t.at(hook).exists() && t.at("home/root/.homecloud/tailscale/was/tailscaled").exists(), "{log}");
     std::fs::remove_file(t.at("proc/123/exe")).unwrap();
@@ -6184,27 +6230,45 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     assert_eq!(code, Some(1), "{said}");
     assert!(said.ends_with("last=restored"), "{said}");
     std::fs::remove_file(t.at("restarts")).unwrap();
-    // one that holds, and comes up again where it was up, is kept
+    // one that holds, and comes up again where it was up, is kept, with its boot unit in place of Vellum's: the system
+    // partition, read-only, is made writable for it and read-only again
+    std::fs::create_dir_all(t.at("etc/systemd/system/multi-user.target.wants")).unwrap();
+    std::fs::write(t.at("etc/systemd/system/multi-user.target.wants/tailscaled.service"), "Vellum's\n").unwrap();
+    std::fs::write(t.at("proc/mounts"), "/dev/root / ext4 ro,relatime 0 0\n").unwrap();
+    std::fs::write(t.at("log"), "").unwrap();
     std::fs::write(t.at("up"), "").unwrap();
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "holds", &format!(": > \"{}/up\"", t.root)));
     assert_eq!(code, Some(0), "{said}\n{log}");
     assert!(said.ends_with("last=running") && t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# holds"), "{said}");
     assert!(!t.at("home/root/.homecloud/tailscale/bin.old").exists() && !t.at("home/root/.homecloud/tailscale/was").exists());
+    let unit = t.read("etc/systemd/system/homecloud-tailscaled.service");
+    assert!(unit.contains(&format!("ExecStart={}/home/root/.homecloud/tailscale/bin/tailscaled --state={}/home/root/.local/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=${{PORT}} $FLAGS\n", t.root, t.root)), "{unit}");
+    assert!(unit.contains("Requires=home.mount\n") && unit.contains("WantedBy=multi-user.target\n"), "{unit}");
+    assert!(t.at("etc/systemd/system/multi-user.target.wants/homecloud-tailscaled.service").exists() && !t.at("etc/systemd/system/multi-user.target.wants/tailscaled.service").exists());
+    let rw = log.find("mount -o remount,rw /").expect(&log);
+    assert!(log[rw..].contains("mount -o remount,ro /"), "the system partition read-only again: {log}");
     std::fs::remove_file(t.at("up")).unwrap();
     // an update of the link's own whose daemon never comes up: the programs that ran are moved back and started
     std::fs::write(t.at("log"), "").unwrap();
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "update", &format!("rm -f \"{}/tsrunning\"", t.root)));
     assert_eq!(code, Some(1), "{said}\n{log}");
-    assert!(said.ends_with("version=1.104.5 active=active last=restored"), "{said}");
+    assert!(said.ends_with("version=1.104.5 active=active boot=yes last=restored"), "{said}");
     assert!(t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# holds") && t.at(hook).exists(), "the earlier programs run again: {log}");
     let tail = &log[log.find("tailscaled-update").expect(&log)..];
     assert!(tail.contains("tailscaled-holds --state=") && !tail.lines().any(|l| l == "systemctl start tailscaled.service"), "{log}");
     assert!(!t.at("home/root/.homecloud/tailscale/bin.old").exists());
+    // a boot unit that cannot be written leaves the daemon that holds running, started by the hook, and says so
+    std::fs::remove_file(t.at("etc/systemd/system/homecloud-tailscaled.service")).unwrap();
+    std::fs::write(t.at("mountfails"), "").unwrap();
+    let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "unbooted", ""));
+    assert_eq!(code, Some(1), "{said}\n{log}");
+    assert!(said.ends_with("active=active boot=no last=unbooted"), "{said}");
+    assert!(t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# unbooted") && t.at(hook).exists());
 }
 
 #[test]
 fn tailscale_that_did_not_hold_is_said_as_it_was() {
-    let now = |last: &str| super::tailscale::Status { version: "1.104.5".into(), running: true, last: last.into() };
+    let now = |last: &str| super::tailscale::Status { version: "1.104.5".into(), running: true, boot: true, last: last.into() };
     match super::tailscale_done("install", now("restored")) {
         Err(LinkError::Failed(m)) => assert!(m.contains("what ran before runs again, as it was"), "{m}"),
         other => panic!("{other:?}"),

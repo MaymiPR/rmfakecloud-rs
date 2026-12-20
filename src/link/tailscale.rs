@@ -18,8 +18,15 @@ pub const VERSION: &str = "1.104.5";
 /// pkgs.tailscale.com publishes them.
 pub const SHA256_ARM64: &str = "e900b0e6e25023a1e504b2c237ce2a32ea0535e006f8c1a1097a490886493b6c";
 pub const SHA256_ARM: &str = "39e2bdf0042f38bf49beec357375c11c711f9c60f8e7242f385b5616c63dcd6e";
-/// Where its programs live on the tablet, and the hook that starts its daemon with xovi's start.
+/// Where its programs live on the tablet.
 pub const FOLDER: &str = "/home/root/.homecloud/tailscale";
+/// Its boot unit's file, which starts its daemon at each boot by itself: the one file of it outside /home/root.
+pub const UNIT: &str = "/etc/systemd/system/homecloud-tailscaled.service";
+/// The link that has systemd start it at each boot.
+pub const WANTS: &str = "/etc/systemd/system/multi-user.target.wants/homecloud-tailscaled.service";
+/// The link that had systemd start Vellum's Tailscale at each boot, taken away once the link's own holds.
+pub const VELLUM_WANTS: &str = "/etc/systemd/system/multi-user.target.wants/tailscaled.service";
+/// The hook that starts its daemon with xovi's start where an OS update took the boot unit away.
 pub const HOOK: &str = "/home/root/xovi/scripts/post-start/homecloud-tailscale.sh";
 /// Its state, Vellum's Tailscale's own: kept, with the sign-in, through an install and a removal.
 pub const STATE: &str = "/home/root/.local/var/lib/tailscale";
@@ -90,7 +97,10 @@ pub struct Status {
     pub version: String,
     /// Its daemon runs.
     pub running: bool,
-    /// How the last install, repair or removal ended: running, restored (the new daemon did not hold and what ran
+    /// Its boot unit's file is in /etc/systemd/system, so it starts at each boot by itself.
+    pub boot: bool,
+    /// How the last install, repair or removal ended: running, unbooted (it runs, but its boot unit could not be
+    /// written), restored (the new daemon did not hold and what ran
     /// before runs again), down, uninstalled, or empty.
     pub last: String,
 }
@@ -101,7 +111,7 @@ impl Status {
         let rest = line.strip_prefix("homecloud-link tailscale-setup state ")?;
         let word = |k: &str| rest.split_whitespace().find_map(|w| w.strip_prefix(&format!("{k}="))).unwrap_or("").to_string();
         let version = word("version");
-        Some(Status { version: if version == "none" { String::new() } else { version }, running: word("active") == "active", last: word("last") })
+        Some(Status { version: if version == "none" { String::new() } else { version }, running: word("active") == "active", boot: word("boot") == "yes", last: word("last") })
     }
 }
 
@@ -120,10 +130,10 @@ mod tests {
 
     #[test]
     fn its_state_line_is_read_as_it_says() {
-        let s = Status::parse("homecloud-link tailscale-setup state version=1.104.5 active=active last=running").unwrap();
-        assert_eq!(s, Status { version: "1.104.5".into(), running: true, last: "running".into() });
-        let none = Status::parse("homecloud-link tailscale-setup state version=none active=inactive last=").unwrap();
-        assert_eq!(none, Status { version: String::new(), running: false, last: String::new() });
+        let s = Status::parse("homecloud-link tailscale-setup state version=1.104.5 active=active boot=yes last=running").unwrap();
+        assert_eq!(s, Status { version: "1.104.5".into(), running: true, boot: true, last: "running".into() });
+        let none = Status::parse("homecloud-link tailscale-setup state version=none active=inactive boot=no last=").unwrap();
+        assert_eq!(none, Status { version: String::new(), running: false, boot: false, last: String::new() });
         assert!(Status::parse("homecloud-link something else").is_none());
     }
 }

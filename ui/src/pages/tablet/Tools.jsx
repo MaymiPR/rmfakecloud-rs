@@ -80,7 +80,7 @@ function CheckSoftware({ device, now, onClose }) {
 // The link actions the server's queue runs (docs/usage/tablet-queue.md), as their press sends them
 const QUEUED = new Set(["restart", "install-tripletap", "install-obsidian", "install-paprika", "install-converter", "remove-converter",
   "repair-config", "rebuild-hashtable", "sleep-screen-reset", "vellum-reenable", "vellum-uninstall", "vellum-uninstall-all", "vellum-install",
-  "install-tailscale", "remove-tailscale"]);
+  "install-tailscale"]);
 
 // One piece this server puts on the tablet (the patches, an extra): its state, and the one action that state needs.
 // `run(replace, anyway)` installs it; `remove` takes it off; `repair` writes its config.qml again.

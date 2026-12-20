@@ -70,6 +70,10 @@ ts_sum_arm=39e2bdf0042f38bf49beec357375c11c711f9c60f8e7242f385b5616c63dcd6e
 # how long a new daemon has to come up (seconds), and how long it has to hold, with the same process and no restart
 ts_wait=60
 ts_settle=5
+# the unit that starts it at each boot by itself, whether or not xovi starts: its file in /etc/systemd/system, the one
+# file of it outside /home/root. An OS update takes it away with the system partition; until it is written again the
+# hook starts the daemon at xovi's start
+tsunit=homecloud-tailscaled.service
 vtime=600
 vmem=256M
 vtotal=7200
@@ -1151,7 +1155,7 @@ case $action in
         # it runs. Nothing restarts the interface or the tablet.
         said_state() {
             v=$(tr -dc '0-9.' <"$ts/version" 2>/dev/null)
-            echo "homecloud-link tailscale-setup state version=${v:-none} active=$(systemctl is-active homecloud-tailscaled 2>/dev/null || true) last=$(tr -dc '[:lower:]' <"$ts/result" 2>/dev/null)"
+            echo "homecloud-link tailscale-setup state version=${v:-none} active=$(systemctl is-active homecloud-tailscaled 2>/dev/null || true) boot=$(if [ -f "$etc_units/$tsunit" ]; then echo yes; else echo no; fi) last=$(tr -dc '[:lower:]' <"$ts/result" 2>/dev/null)"
         }
         case $arg in
             state)
@@ -1211,6 +1215,7 @@ case $action in
 [ -x $ts/bin/tailscaled ] || exit 0
 systemctl is-active --quiet homecloud-tailscaled && exit 0
 systemctl stop tailscaled.service 2>/dev/null
+[ -f $etc_units/$tsunit ] && exec systemctl start homecloud-tailscaled
 systemctl reset-failed homecloud-tailscaled 2>/dev/null
 . $ts/flags
 exec systemd-run --unit=homecloud-tailscaled --property=Restart=on-failure --property=RestartSec=5 \\
@@ -1218,6 +1223,33 @@ exec systemd-run --unit=homecloud-tailscaled --property=Restart=on-failure --pro
 HOOK
             chmod 755 "$tshook.homecloud"
             mv -f "$tshook.homecloud" "$tshook"
+            # the boot unit's file, as Tailscale's own unit with this folder's paths and, as Vellum's had it, after
+            # /home is mounted; the setup unit copies it into place once the daemon holds
+            cat >"$ts/$tsunit" <<UNIT
+[Unit]
+Description=Tailscale node agent, as the tablet link of rmfakecloud installs it
+Documentation=https://tailscale.com/docs/
+Wants=network-pre.target
+After=network-pre.target NetworkManager.service systemd-resolved.service home.mount
+Requires=home.mount
+ConditionPathExists=$ts/bin/tailscaled
+
+[Service]
+EnvironmentFile=$ts/flags
+ExecStart=$ts/bin/tailscaled --state=$tsstate/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=\${PORT} \$FLAGS
+ExecStopPost=$ts/bin/tailscaled --cleanup
+Restart=on-failure
+RuntimeDirectory=tailscale
+RuntimeDirectoryMode=0755
+StateDirectory=tailscale
+StateDirectoryMode=0700
+CacheDirectory=tailscale
+CacheDirectoryMode=0750
+Type=notify
+
+[Install]
+WantedBy=multi-user.target
+UNIT
         fi
         rm -f "$ts/result"
         # whether Tailscale was up before: then the new daemon has to be up again, not only started. An install asks
@@ -1237,7 +1269,7 @@ HOOK
         # restored (it did not hold, and what ran before runs again), down (nor did that) or uninstalled.
         systemd-run --unit=homecloud-tailscale-setup --collect --wait --quiet -p StandardInput=null \
             --setenv=TS="$ts" --setenv=HOOK="$tshook" --setenv=VERB="$arg" --setenv=BEFORE="$before" --setenv=STATE="$tsstate/tailscaled.state" \
-            --setenv=WAIT="$ts_wait" --setenv=SETTLE="$ts_settle" \
+            --setenv=WAIT="$ts_wait" --setenv=SETTLE="$ts_settle" --setenv=UNITS="$etc_units" --setenv=UNIT="$tsunit" \
             /bin/sh -c '
                 active() {
                     n=0
@@ -1246,6 +1278,49 @@ HOOK
                         sleep 1
                         n=$((n + 1))
                     done
+                }
+                # the system partition writable and /etc without its overlay while the file is written, as the Vellum
+                # mount-rw does, then both as they were, as its mount-restore does; only what was changed is put back
+                rw() {
+                    wasro=
+                    wasover=
+                    case ,$(awk "\$2 == \"/\" { o = \$4 } END { print o }" "/proc/mounts"), in
+                        *,ro,*) mount -o remount,rw / || return 1; wasro=1 ;;
+                    esac
+                    if [ -d /var/volatile/.etc-work ] && awk "\$2 == \"/etc\" && \$3 == \"overlay\" { f = 1 } END { exit !f }" "/proc/mounts"; then
+                        umount -R /etc || return 1
+                        wasover=1
+                    fi
+                }
+                asitwas() {
+                    if [ -n "$wasover" ]; then
+                        rm -rf /var/volatile/.etc-work/*
+                        mount -t overlay overlay -o rw,relatime,lowerdir=/etc,upperdir=/var/volatile/etc,workdir=/var/volatile/.etc-work /etc
+                    fi
+                    if [ -n "$wasro" ]; then sync; mount -o remount,ro /; fi
+                }
+                # the boot unit in place and wanted at boot, where the Vellum unit no longer is; nothing restarts
+                persist() {
+                    [ -f "$UNITS/$UNIT" ] && cmp -s "$TS/$UNIT" "$UNITS/$UNIT" && [ -L "$UNITS/multi-user.target.wants/$UNIT" ] &&
+                        [ ! -e "$UNITS/multi-user.target.wants/tailscaled.service" ] && return 0
+                    rw || { asitwas; return 1; }
+                    ok=0
+                    { cp -f "$TS/$UNIT" "$UNITS/$UNIT.homecloud" && mv -f "$UNITS/$UNIT.homecloud" "$UNITS/$UNIT" &&
+                        mkdir -p "$UNITS/multi-user.target.wants" &&
+                        ln -sf "../$UNIT" "$UNITS/multi-user.target.wants/$UNIT" &&
+                        rm -f "$UNITS/multi-user.target.wants/tailscaled.service"; } || ok=1
+                    sync
+                    asitwas
+                    systemctl daemon-reload 2>/dev/null
+                    return $ok
+                }
+                unpersist() {
+                    [ -e "$UNITS/$UNIT" ] || [ -L "$UNITS/multi-user.target.wants/$UNIT" ] || return 0
+                    rw || { asitwas; return 1; }
+                    rm -f "$UNITS/multi-user.target.wants/$UNIT" "$UNITS/$UNIT"
+                    sync
+                    asitwas
+                    systemctl daemon-reload 2>/dev/null
                 }
                 proven() {
                     active homecloud-tailscaled "$WAIT" || return 1
@@ -1283,8 +1358,9 @@ HOOK
                         rm -f "$HOOK"
                         systemctl stop homecloud-tailscaled 2>/dev/null
                         systemctl reset-failed homecloud-tailscaled 2>/dev/null
+                        unpersist
                         rm -rf "${TS:?}/bin" "${TS:?}/was"
-                        rm -f "$TS/version" "$TS/flags"
+                        rm -f "$TS/version" "$TS/flags" "$TS/$UNIT"
                         echo uninstalled >"$TS/result"
                         sync
                         exit 0
@@ -1294,7 +1370,8 @@ HOOK
                 if proven; then
                     rm -rf "${TS:?}/bin.old" "${TS:?}/was"
                     rm -f "$TS/version.old"
-                    echo running >"$TS/result"
+                    # it holds: now its boot unit; where that file cannot be written it runs on, started by the hook
+                    if persist; then echo running >"$TS/result"; else echo unbooted >"$TS/result"; fi
                 elif [ "$VERB" = install ]; then
                     systemctl stop homecloud-tailscaled 2>/dev/null
                     systemctl reset-failed homecloud-tailscaled 2>/dev/null
@@ -1306,6 +1383,7 @@ HOOK
                         back=homecloud-tailscaled
                     else
                         rm -f "$HOOK"
+                        unpersist
                         rm -rf "${TS:?}/bin"
                         . "$TS/flags"
                         rm -f "$TS/version" "$TS/flags"
@@ -1327,6 +1405,7 @@ HOOK
         said_state
         case $(cat "$ts/result" 2>/dev/null) in
             running | uninstalled) ;;
+            unbooted) echo "homecloud-link: Tailscale runs, but its boot unit could not be written" >&2; exit 1 ;;
             restored) echo "homecloud-link: Tailscale's new daemon did not hold; what ran before runs again" >&2; exit 1 ;;
             *) echo "homecloud-link: Tailscale's daemon did not start" >&2; exit 1 ;;
         esac
@@ -2148,7 +2227,7 @@ HOOK
         ts_said() {
             if [ -x "$ts/bin/tailscaled" ]; then
                 v=$(tr -dc '0-9.' <"$ts/version" 2>/dev/null)
-                [ -f "$tshook" ] || v="${v:-unknown}+repair"
+                { [ -f "$tshook" ] && [ -f "$etc_units/$tsunit" ]; } || v="${v:-unknown}+repair"
                 echo "${v:-unknown}"
             elif grep -qs '^ExecStart=/home/root/.vellum/bin/tailscaled ' /etc/systemd/system/tailscaled.service; then
                 echo vellum
