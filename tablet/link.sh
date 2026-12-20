@@ -1163,9 +1163,9 @@ case $action in
             v=$(tr -dc '0-9.' <"$ts/version" 2>/dev/null)
             left=$(tr -dc 'a-z,' <"$ts/left" 2>/dev/null)
             if [ -s "$ts/changed" ] && ! systemctl is-active --quiet homecloud-tailscale-setup; then
-                for w in $(awk '{ print $1 }' "$ts/changed"); do
+                while read -r w _; do
                     case ,$left, in *,$w,*) ;; *) left=${left:+$left,}$w ;; esac
-                done
+                done <"$ts/changed"
             fi
             root=$(case ,$(awk '$2 == "/" { o = $4 } END { print o }' "/proc/mounts"), in *,ro,*) echo ro ;; *) echo rw ;; esac)
             etc=$(if awk '$2 == "/etc" && $3 == "overlay" { f = 1 } END { exit !f }' "/proc/mounts"; then echo overlay; else echo plain; fi)
