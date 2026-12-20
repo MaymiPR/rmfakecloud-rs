@@ -1004,7 +1004,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (81, "ec1ccb4d147a51fe3cce029934a461c7217c8032915cb9331865b16c8ef1163f");
+const DISPATCHER_PIN: (u32, &str) = (81, "ab08fb8c35c8c2f7895f447a21643c512296028b701a627c1edef41a044e2d9e");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -6360,8 +6360,19 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     // the setup runs with its time limit, and its put-back runs as it stops whatever stopped it; a cut one says so
     assert!(log.contains("RuntimeMaxSec=300") && log.contains(&format!("ExecStopPost=/bin/sh {}/home/root/.homecloud/tailscale/putback", t.root)), "{log}");
     let putback = t.at("home/root/.homecloud/tailscale/putback");
-    let cut = std::process::Command::new("sh").arg(&putback).env("TS", t.at("home/root/.homecloud/tailscale")).env("WORK", t.at("var/volatile")).env("SERVICE_RESULT", "timeout").status().unwrap();
-    assert!(cut.success() && t.read("home/root/.homecloud/tailscale/result").trim() == "cut");
+    let start_hook = t.at("starts-tailscale.sh");
+    std::fs::write(&start_hook, format!("echo started >> \"{}/started\"\n", t.root)).unwrap();
+    let put_back = |result: &str| {
+        let r = std::process::Command::new("sh").arg(&putback).env("TS", t.at("home/root/.homecloud/tailscale")).env("WORK", t.at("var/volatile")).env("HOOK", &start_hook).env("SERVICE_RESULT", result).status().unwrap();
+        assert!(r.success());
+        t.read("home/root/.homecloud/tailscale/result").trim().to_string()
+    };
+    // a run that wrote its own result keeps it, whatever ended its unit
+    assert_eq!((put_back("timeout"), t.at("started").exists()), ("running".to_string(), false));
+    // a run cut off before its result: said, and what is in place started again
+    std::fs::remove_file(t.at("home/root/.homecloud/tailscale/result")).unwrap();
+    assert_eq!(put_back("exit-code"), "", "only a time limit or a signal is a cut");
+    assert_eq!((put_back("timeout"), t.read("started")), ("cut".to_string(), "started\n".to_string()));
     std::fs::remove_dir_all(t.at("var/volatile")).unwrap();
     std::fs::write(t.at("proc/mounts"), "/dev/root / ext4 ro,relatime 0 0\n").unwrap();
     // a boot unit that cannot be written leaves the daemon that holds running, started by the hook, and says so

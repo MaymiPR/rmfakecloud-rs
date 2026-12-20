@@ -3798,7 +3798,7 @@ fn tailscale_done(verb: &str, now: tailscale::Status) -> Result<serde_json::Valu
         ("install" | "repair", "running") | ("uninstall", "uninstalled") => Ok(serde_json::json!({ "tailscale": now })),
         ("install" | "repair", "unbooted") => Err(LinkError::Failed(format!("Tailscale {} runs on the tablet, but its boot unit could not be written in /etc/systemd/system: it starts with xovi's start until an install writes it", now.version))),
         ("install", "restored") => Err(LinkError::Failed(format!("Tailscale {} did not keep running on the tablet, so what ran before runs again, as it was", tailscale::VERSION))),
-        (_, "cut") => Err(LinkError::Failed(format!("Tailscale's {verb} ran past its time limit on the tablet and was stopped; the system partition and /etc were put back as they were"))),
+        (_, "cut") => Err(LinkError::Failed(format!("Tailscale's {verb} ran past its time limit on the tablet and was stopped. The system partition and /etc were put back as they were and what was in place was started again, but Tailscale may be down: Repair starts it"))),
         ("install", "down") => Err(LinkError::Failed(format!("Tailscale {} did not keep running on the tablet, and what ran before did not start again: the tablet is off the tailnet until it does", tailscale::VERSION))),
         _ => Err(LinkError::Failed(format!("Tailscale's {verb} did not finish: the tablet says {}", if now.last.is_empty() { "nothing" } else { &now.last }))),
     }

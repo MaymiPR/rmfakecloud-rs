@@ -70,8 +70,11 @@ ts_sum_arm=39e2bdf0042f38bf49beec357375c11c711f9c60f8e7242f385b5616c63dcd6e
 # how long a new daemon has to come up (seconds), and how long it has to hold, with the same process and no restart
 ts_wait=60
 ts_settle=5
-# the longest a setup of Tailscale may run on the tablet before it is stopped and its mounts put back
+# the longest a setup of Tailscale may run on the tablet before it is stopped, its mounts put back and what is in place
+# started again; proving the new daemon ends by ts_prove (plus one last status call: 12 s), the roll-back that may
+# follow waits at most 15 s for what ran before, and writing the boot unit and the mounts takes seconds: under 220 s
 ts_limit=300
+ts_prove=180
 # the unit that starts it at each boot by itself, whether or not xovi starts: its file in /etc/systemd/system, the one
 # file of it outside /home/root. An OS update takes it away with the system partition; until it is written again the
 # hook starts the daemon at xovi's start
@@ -1285,16 +1288,18 @@ UNIT
         # and is run where a setup ends without doing so itself: when its time limit or a stop cuts it off (its
         # ExecStopPost), and before the next one starts. A cut setup says so in its result.
         cat >"$ts/putback" <<'PUTBACK'
-[ "${SERVICE_RESULT:-success}" = success ] || echo cut >"$TS/result"
-[ -s "$TS/changed" ] || exit 0
+cut=
+case ${SERVICE_RESULT:-success} in
+    timeout | signal) [ -s "$TS/result" ] || cut=1 ;;
+esac
 left=
-opts=$(sed -n 's/^etc //p' "$TS/changed")
+opts=$(sed -n 's/^etc //p' "$TS/changed" 2>/dev/null)
 if [ -n "$opts" ] && ! awk '$2 == "/etc" && $3 == "overlay" { f = 1 } END { exit !f }' "/proc/mounts"; then
     rm -rf "${WORK:?}/.etc-work/"*
     mount -t overlay overlay -o "$opts" /etc
     awk '$2 == "/etc" && $3 == "overlay" { f = 1 } END { exit !f }' "/proc/mounts" || left=etc
 fi
-if grep -qx root "$TS/changed"; then
+if grep -qx root "$TS/changed" 2>/dev/null; then
     sync
     case ,$(awk '$2 == "/" { o = $4 } END { print o }' "/proc/mounts"), in
         *,ro,*) ;;
@@ -1304,18 +1309,26 @@ if grep -qx root "$TS/changed"; then
 fi
 [ -z "$left" ] || echo "$left" >"$TS/left"
 rm -f "$TS/changed"
+# a cut run may have stopped Tailscale on its way: what is in place is started again, the link's own through its
+# hook, else Vellum's unit, and the result says it was cut
+if [ -n "$cut" ]; then
+    if [ -f "$HOOK" ]; then sh "$HOOK" >/dev/null 2>&1; else systemctl start tailscaled.service 2>/dev/null; fi
+    echo cut >"$TS/result"
+fi
 sync
 PUTBACK
         systemd-run --unit=homecloud-tailscale-setup --collect --wait --quiet -p StandardInput=null \
             -p RuntimeMaxSec="$ts_limit" -p ExecStopPost="/bin/sh $ts/putback" \
             --setenv=TS="$ts" --setenv=HOOK="$tshook" --setenv=VERB="$arg" --setenv=BEFORE="$before" --setenv=STATE="$tsstate/tailscaled.state" \
             --setenv=WAIT="$ts_wait" --setenv=SETTLE="$ts_settle" --setenv=UNITS="$etc_units" --setenv=UNIT="$tsunit" --setenv=WORK="$tswork" \
-            /bin/sh -c '
+            --setenv=PROVE="$ts_prove" /bin/sh -c '
+                PROVE_BY=$(($(date +%s) + PROVE))
                 sh "$TS/putback"
                 active() {
                     n=0
                     until systemctl is-active --quiet "$1"; do
                         [ $n -ge "$2" ] && return 1
+                        [ "$1" != homecloud-tailscaled ] || [ "$(date +%s)" -lt "$PROVE_BY" ] || return 1
                         sleep 1
                         n=$((n + 1))
                     done
@@ -1326,7 +1339,7 @@ PUTBACK
                     wasro=
                     wasover=
                     case ,$(awk "\$2 == \"/\" { o = \$4 } END { print o }" "/proc/mounts"), in
-                        *,ro,*) mount -o remount,rw / || return 1; wasro=1; echo root >>"$TS/changed" ;;
+                        *,ro,*) echo root >>"$TS/changed"; mount -o remount,rw / || return 1; wasro=1 ;;
                     esac
                     # the overlay as it is mounted now, to mount it again the same; the Vellum options where its line
                     # does not name its three folders
@@ -1336,9 +1349,9 @@ PUTBACK
                         ?*) overopts=rw,relatime,lowerdir=/etc,upperdir=$WORK/etc,workdir=$WORK/.etc-work ;;
                     esac
                     if [ -d "$WORK/.etc-work" ] && [ -n "$overopts" ]; then
+                        echo "etc $overopts" >>"$TS/changed"
                         umount -R /etc || return 1
                         wasover=1
-                        echo "etc $overopts" >>"$TS/changed"
                     fi
                 }
                 # both put back as they were, each checked: what was not is noted in left (etc, root), and the result
@@ -1385,12 +1398,14 @@ PUTBACK
                     asitwas
                     systemctl daemon-reload 2>/dev/null
                 }
+                # proving ends by PROVE_BY whatever the daemon does: each wait checks the clock as well as its count
                 proven() {
                     active homecloud-tailscaled "$WAIT" || return 1
                     if [ "$BEFORE" = up ]; then
                         n=0
                         until timeout 10 "$TS/bin/tailscale" status --json 2>/dev/null | grep -q "\"BackendState\"[[:space:]]*:[[:space:]]*\"Running\""; do
                             [ $n -ge "$WAIT" ] && return 1
+                            [ "$(date +%s)" -lt "$PROVE_BY" ] || return 1
                             sleep 2
                             n=$((n + 2))
                         done
@@ -1474,7 +1489,7 @@ PUTBACK
             running | uninstalled) ;;
             unbooted) echo "homecloud-link: Tailscale runs, but its boot unit could not be written" >&2; exit 1 ;;
             restored) echo "homecloud-link: Tailscale's new daemon did not hold; what ran before runs again" >&2; exit 1 ;;
-            cut) echo "homecloud-link: Tailscale's setup ran past its time limit and was stopped; the system partition and /etc are as they were" >&2; exit 1 ;;
+            cut) echo "homecloud-link: Tailscale's setup ran past its time limit and was stopped; the system partition and /etc were put back, and what was in place was started again, but Tailscale may be down: Repair starts it" >&2; exit 1 ;;
             *) echo "homecloud-link: Tailscale's daemon did not start" >&2; exit 1 ;;
         esac
         ;;
