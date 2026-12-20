@@ -245,6 +245,11 @@ textarea.k-input { height: auto; min-height: 80px; padding: 10px 12px; resize: v
 .k-row .ri.brand, .k-kind .ri.brand { background: none; overflow: hidden; }
 /* a document's tile (Row's thumb): a page of paper, or a folder */
 .k-row .ri.thumb.paper { width: 36px; height: 44px; border-radius: 4px; background: var(--c-paper); color: #6a6a66; }
+.k-row .ri.thumb { position: relative; overflow: hidden; }
+/* the document's first page over its tile: fades in when loaded, the tile shows until then */
+.k-row .ri.thumb .k-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--c-paper); outline: 1px solid var(--c-line); outline-offset: -1px; opacity: 0; transition: opacity .2s; }
+.k-row .ri.thumb .k-pic.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .k-row .ri.thumb .k-pic { transition: none; } }
 .k-row .ri.thumb.folder { width: 36px; height: 36px; border-radius: 8px; background: var(--c-raised); color: var(--c-muted); }
 .k-row .ri.brand svg, .k-kind .ri.brand svg, .k-empty .big.brand svg { display: block; }
 .k-empty .big.brand { background: none; }

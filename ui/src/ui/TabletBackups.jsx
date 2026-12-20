@@ -125,7 +125,7 @@ export default function TabletBackups({ device, name, canRestore, busy, unlinked
   const kept1 = backups.length ? `${backups.length} kept, the newest from ${when(backups[0].name)}.` : "";
   const desc = unlinked ? `${kept1} Link the tablet to put one back.`
     : pending ? "A put back was cut off before it finished."
-    : kept1 || "Documents and settings, kept on this server.";
+    : kept1 || "Tablet backup";
   // a job that runs (back up, put back, load) has its own full-width lines under the name: what it does, then its bar
   const files = (n) => (n === 1 ? "1 file" : `${n} files`);
   const status = running
@@ -193,7 +193,7 @@ export default function TabletBackups({ device, name, canRestore, busy, unlinked
           </ul>
           {!unlinked && replaced?.length > 0 && (
             <>
-              <p className="sheet-text">Replaced by a put back, kept on the tablet for 30 days.</p>
+              <p className="sheet-text">Before restore · kept 30 days</p>
               <ul className="backup-list">
                 {replaced.map((r) => (
                   <li key={r.name}>

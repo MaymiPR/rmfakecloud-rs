@@ -649,6 +649,18 @@ impl UserBlobs<'_> {
     pub fn read(&self, hash: &str) -> Result<Vec<u8>> {
         self.st.read_blob(self.uid, hash)
     }
+    /// A blob of at most `max` bytes as it is on disk, whatever an index says its size is; None when it is larger.
+    pub fn read_at_most(&self, hash: &str, max: u64) -> Result<Option<Vec<u8>>> {
+        let path = self.st.blob_path(self.uid, hash)?;
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() && m.len() > max => return Ok(None),
+            Ok(m) if m.is_file() => {}
+            _ => return Err(BlobError::NotFound.into()),
+        }
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(&path)?, max + 1), &mut data)?;
+        Ok((data.len() as u64 <= max).then_some(data))
+    }
 }
 
 #[cfg(test)]

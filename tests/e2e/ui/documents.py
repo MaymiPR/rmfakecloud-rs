@@ -424,3 +424,41 @@ page.unroute("**/ui/api/events")
 page.set_viewport_size({"width": 1280, "height": 720})
 
 import re
+
+# a row shows the tablet's picture of the document's first page in its tile, at the tile's size; a row without one,
+# or whose picture fails, keeps the plain tile
+import struct, zlib
+def png(w, h, shade):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    rows = b"".join(b"\0" + bytes([shade]) * w for _ in range(h))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+pic = "5e5e5e5e-0000-4000-8000-00000000e2f1"
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z:
+    z.writestr(pic + ".metadata", '{"visibleName": "With a first page", "type": "DocumentType", "parent": ""}')
+    z.writestr(pic + ".content", '{"fileType": "notebook", "formatVersion": 2, "cPages": {"pages": [{"id": "p1", "idx": {"value": "ba"}}, {"id": "p2", "idx": {"value": "bb"}}]}}')
+    z.writestr(pic + ".thumbnails/p1.png", png(234, 312, 40))
+    z.writestr(pic + ".thumbnails/p2.png", png(234, 312, 220))
+page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": "With a first page.rmdoc", "mimeType": "application/zip", "buffer": buf.getvalue()}})
+asked = []
+page.on("request", lambda r: asked.append(r.url) if "/thumbnail" in r.url else None)
+page.goto(base + "/documents")
+page.wait_for_selector(".doc-row:has-text('With a first page') .k-pic.on", timeout=15000)
+tile = lambda name: page.locator(".doc-row", has_text=name).first.locator(".ri.thumb").bounding_box()
+picture = page.locator(".doc-row", has_text="With a first page").first.locator(".k-pic").bounding_box()
+check(tile("With a first page") == picture and round(picture["width"]) == 36 and round(picture["height"]) == 44,
+      "the first page's picture fills the paper tile at its size: %s in %s" % (picture, tile("With a first page")))
+shade = page.evaluate("""() => { const i = [...document.querySelectorAll('.doc-row')].find(r => r.textContent.includes('With a first page')).querySelector('.k-pic');
+  const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(5, 5, 1, 1).data[0] }""")
+check(shade == 40, "the picture is of the first page by its place, not by its file name: %s" % shade)
+check(page.locator(".doc-row:not(:has-text('With a first page')) .k-pic").count() == 0 and asked and all(pic in u for u in asked),
+      "a document the tablet made no picture of is not asked for and keeps its tile: %s" % asked)
+page.route("**/thumbnail*", lambda r: r.fulfill(status=404, body=""))
+page.reload()
+page.wait_for_selector(".doc-row:has-text('With a first page')", timeout=15000)
+page.wait_for_timeout(500)
+check(page.locator(".doc-row", has_text="With a first page").first.locator(".k-pic").count() == 0 and tile("With a first page")["height"] == 44,
+      "a picture that fails leaves the plain tile")
+page.unroute("**/thumbnail*")
+page.request.patch(base + "/ui/api/documents/" + pic + "/parent", headers=OWN_PAGE, data={"parent": "trash"})
