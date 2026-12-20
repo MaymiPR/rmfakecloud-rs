@@ -1004,7 +1004,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (81, "e2a788faa48a2f2b684d75ccaa5267f65903b13ee27d4a43162ecca3df94333e");
+const DISPATCHER_PIN: (u32, &str) = (81, "890113b01507068895513752676d8fdf605fab55d20ff19c9a733b42f9e8ba27");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {

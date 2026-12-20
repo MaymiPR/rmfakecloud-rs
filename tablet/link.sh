@@ -1289,9 +1289,9 @@ UNIT
         # ExecStopPost), and before the next one starts. A cut setup says so in its result.
         cat >"$ts/putback" <<'PUTBACK'
 cut=
-case ${SERVICE_RESULT:-success} in
-    timeout | signal) [ -s "$TS/result" ] || cut=1 ;;
-esac
+if [ "${SERVICE_RESULT:-}" = timeout ] || [ "${SERVICE_RESULT:-}" = signal ]; then
+    [ -s "$TS/result" ] || cut=1
+fi
 left=
 opts=$(sed -n 's/^etc //p' "$TS/changed" 2>/dev/null)
 if [ -n "$opts" ] && ! awk '$2 == "/etc" && $3 == "overlay" { f = 1 } END { exit !f }' "/proc/mounts"; then
