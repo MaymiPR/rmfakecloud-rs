@@ -4,7 +4,7 @@
 //! The dispatcher reads the tablet's side at Check link and after each action (`pieces`); the states are worked out
 //! when they are shown, so a server with newer pins shows the update without a new check.
 
-use super::{clients, keepawake, proxy, tripletap, CURRENT_DISPATCHER};
+use super::{clients, keepawake, proxy, tailscale, tripletap, CURRENT_DISPATCHER};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -163,6 +163,22 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
             }
         };
         out.insert("keepawake", piece);
+    }
+    // Tailscale: the link's own by its version, an update only to a newer pin, its repair where the hook that starts it
+    // at boot is gone; one that Vellum installed runs from Vellum's folder, and the link's own replaces it
+    if let Some(said) = get("tailscale") {
+        let pin = tailscale::VERSION;
+        let piece = match said {
+            "nobuild" => Piece::new("unavailable", "", pin),
+            "none" | "" => Piece::new("none", "", pin),
+            "vellum" => Piece::new("changed", "Vellum's", pin),
+            v => {
+                let (version, repair) = v.strip_suffix("+repair").map_or((v, false), |v| (v, true));
+                let state = if keepawake::older(version, pin) { "update" } else { "current" };
+                Piece { repair, ..Piece::new(state, version, pin) }
+            }
+        };
+        out.insert("tailscale", piece);
     }
     if let Some(sum) = get("converter") {
         match (sum, super::converter::sum()) {

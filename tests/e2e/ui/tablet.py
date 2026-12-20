@@ -327,6 +327,40 @@ page.locator(".ov-cards .k-tile[aria-label=Upgrades]").wait_for(timeout=15000)
 page.locator(".what-happened").wait_for(timeout=15000)
 labels = [t.strip().lower() for t in page.locator(".k-label").all_inner_texts()]
 check("log" in labels and "what happened" not in labels and "updates" not in labels, "What happened is the Log, and Updates is a card: %s" % labels)
+# each Log line is whole at every width: its title and cause start right of the dot's column, nothing else is painted
+# over them (the shell's rail once was, by a shared class name), and the dot shows
+def log_covered():
+    return page.evaluate("""() => [...document.querySelectorAll('.k-tl li.ev')].flatMap((li) => {
+      li.scrollIntoView({ block: 'center' });
+      const rail = li.querySelector('.rail').getBoundingClientRect(), what = li.querySelector('.what');
+      const dot = li.querySelector('.rail .k-dot');
+      const bad = [];
+      if (rail.width > 40) bad.push('the dot column is ' + Math.round(rail.width) + ' px wide');
+      if (!dot || !dot.getBoundingClientRect().width) bad.push('no dot');
+      for (const line of what.children) {
+        const r = line.getBoundingClientRect();
+        if (r.left < rail.right - 1) bad.push('the text starts under the dot column');
+        const hit = document.elementFromPoint(r.left + 2, r.top + Math.min(r.height / 2, 8));
+        if (!hit || !line.contains(hit)) bad.push('covered by ' + (hit ? hit.tagName.toLowerCase() + '.' + hit.className : 'nothing'));
+        if (line.scrollWidth > line.clientWidth + 1) bad.push('clipped');
+      }
+      return bad.length ? [li.innerText.slice(0, 40) + ': ' + bad.join(', ')] : [];
+    })""")
+long_events = [{"at": "2026-12-19T12:00:00Z", "kind": "sync", "title": "Synced 3 documents", "cause": "They changed on the tablet.", "mood": "ok"},
+               {"at": "2026-12-19T11:00:00Z", "kind": "mods", "title": "Could not remove Vellum", "mood": "bad",
+                "cause": "The tablet did not run vellum-uninstall keep: cat: cannot open a file that is not there, and the unit ended without saying how."}]
+page.route("**/ui/api/tablets/*/events*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(long_events)))
+front()
+page.locator(".k-tl li.ev").first.wait_for(timeout=15000)
+for w in (1600, 1280, 1000, 800, 375):
+    page.set_viewport_size({"width": w, "height": 900})
+    page.wait_for_timeout(300)
+    page.locator(".k-tl li.ev").first.scroll_into_view_if_needed()
+    page.wait_for_timeout(200)
+    covered = log_covered()
+    check(page.locator(".k-tl li.ev").count() == 2 and covered == [], "at %d px each Log line is whole and uncovered: %s" % (w, covered))
+page.set_viewport_size({"width": 1280, "height": 800})
+page.unroute("**/ui/api/tablets/*/events*")
 # six cards, or five when Mods is not set up (the connection not added, or the tablet without xovi and Vellum): the
 # five fill their rows, three and then two sharing a row, and two to a row when narrow, the last across both
 def boxes():
@@ -595,6 +629,7 @@ check(tmarks("Mods") == ["Not set up"] and setup.get_attribute("href").endswith(
 # the extras show their projects' own icons
 check(all(tab.locator(".k-row .ri.brand svg[data-brand=%s]" % b).count() == 1 for b in ["rmobsidian", "rmpaprika"]),
       "rmObsidian patches and the rmPaprika app show their repositories' own icons")
+check(icons_off() == [], "Server packages' icons are on one column at one size: %s" % icons_off())
 # Update all: one confirmation naming each installed extra with an update and its versions, one restart
 mine["pieces"]["paprika"] = {"state": "update", "installed": "0.3.0", "pinned": "0.4.0"}
 tab = folder("Tools")
@@ -609,7 +644,23 @@ check("rmObsidian patches 1a2b3c4d to 5e6f7a8b" in asked and "rmPaprika app 0.3.
       "Update all names each installed extra with an update and its versions: %s" % asked)
 check(pieces_ran == ["install-obsidian?later=true", "install-paprika"], "one run: each extra but the last written without a restart, the last one restarts once: %s" % pieces_ran)
 page.unroute("**/actions/install-*")
-for k in ("obsidian", "paprika"):
+# Tailscale: Vellum's runs now; Reinstall puts this server's own in its place, asked first, with no restart of the app
+mine["pieces"]["tailscale"] = {"state": "changed", "installed": "Vellum's", "pinned": "1.104.5"}
+page.reload()
+tab = folder("Tools")
+tools_text("Vellum's Tailscale runs now")
+check(tbuttons("Tailscale") == ["Remove", "Reinstall"], "Tailscale has its Remove and its Reinstall: %s" % tbuttons("Tailscale"))
+ts_ran = []
+page.route("**/actions/install-tailscale*", lambda r: (ts_ran.append(r.request.url.rsplit("/", 1)[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"tailscale": {"version": "1.104.5", "running": True, "last": "running"}}))))
+TOOLS_ROW("Tailscale").get_by_role("button", name="Reinstall").click()
+sheet = page.locator("dialog[open]")
+check("No restart. The tablet's app keeps running." in sheet.inner_text() and "the sign-in the tablet has" in sheet.inner_text() and ts_ran == [],
+      "Tailscale's install asks first, keeps the sign-in and restarts nothing: %s" % sheet.inner_text())
+sheet.get_by_role("button", name="Reinstall").click()
+page.locator(".k-result", has_text="Tailscale installed").wait_for(timeout=10000)
+check(len(ts_ran) == 1 and ts_ran[0].startswith("install-tailscale"), "Reinstall runs install-tailscale once: %s" % ts_ran)
+page.unroute("**/actions/install-tailscale*")
+for k in ("obsidian", "paprika", "tailscale"):
     del mine["pieces"][k]
 # Mods is optional: a tablet with neither xovi nor Vellum has no Mods tab, and the tab's address goes to its Overview
 check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Backups", "reMarkable OS", "Tools"],

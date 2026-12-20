@@ -14,6 +14,9 @@ pub const OS: &str = "remarkable-os";
 pub const DEVICES: &[&str] = &["rm1", "rm2", "rmpp", "rmppm", "rmppmove", "rmppure"];
 /// Packages the package manager never removes: Vellum itself and what it runs on.
 pub const KEPT: &[&str] = &["vellum", "mount-utils", OS];
+/// Vellum's packages that a Server package of this server's own replaces: never offered, and taken off by that
+/// package's install (Tailscale's, in the link's own folder, on the same state).
+pub const REPLACED: &[&str] = &["tailscale", "tailscale-tun"];
 
 /// Vellum's name for a model, from `/sys/devices/soc0/machine`, and the other names it answers to.
 pub fn device(machine: &str) -> Option<(&'static str, &'static [&'static str])> {
@@ -295,6 +298,10 @@ impl<'a> World<'a> {
 
     pub fn install(&self, name: &str) -> Plan {
         let mut plan = Plan::default();
+        if REPLACED.contains(&name) {
+            plan.problems.push(format!("{name} is not offered: this server installs its own Tailscale, from the tablet's Tools tab"));
+            return plan;
+        }
         if self.installed.contains_key(name) {
             plan.problems.push(format!("{name} is installed"));
             return plan;
@@ -328,8 +335,13 @@ impl<'a> World<'a> {
                 plan.problems.push(format!("{n} is not installed"));
                 return plan;
             }
+            Some(n) if REPLACED.contains(&n) => {
+                plan.problems.push(format!("{n} is not offered: this server installs its own Tailscale, from the tablet's Tools tab"));
+                return plan;
+            }
             Some(n) => vec![n.to_string()],
-            None => self.installed.keys().cloned().collect(),
+            // Vellum's packages a Server package replaces are never updated with the rest: their daemon would restart
+            None => self.installed.keys().filter(|n| !REPLACED.contains(&n.as_str())).cloned().collect(),
         };
         let mut chosen = Vec::new();
         for n in &names {

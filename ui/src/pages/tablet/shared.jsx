@@ -5,10 +5,14 @@ import { ago } from "../../ui/time";
 
 // The Server packages a connection puts on a tablet, by the names the Connections pages give them: each with its state
 // and its own Install, Update, Repair or Remove, on the tablet's page. Convert and Triple-tap install from Mods
-// only, and Vellum's packages are Mods' too. `client`: the piece's config.qml, which Repair writes again; `remove`: the action that takes it off.
+// only, and Vellum's packages are Mods' too. `client`: the piece's config.qml, which Repair writes again; `remove`: the action that takes it off;
+// `does` and `removeDoes`: what its dialogs say it does, and `calm`: it never restarts the tablet's app.
 export const OPTIONAL = [
   { field: "obsidian", name: "rmObsidian patches", action: "install-obsidian", client: "rmobsidian", desc: "The Obsidian entry in a document's menu. Needs the Obsidian connection.", tried: true },
   { field: "paprika", name: "rmPaprika app", action: "install-paprika", client: "rmpaprika", desc: "Recipes, pantry and groceries from Paprika. Needs the Paprika connection.", tried: true },
+  { field: "tailscale", name: "Tailscale", action: "install-tailscale", remove: "remove-tailscale", calm: true, desc: "Reaches the tablet over your tailnet, with the sign-in it has.",
+    does: "Tailscale's own programs, the release this server pins, go in a folder of this server's on the tablet and run on the sign-in the tablet has. The Tailscale that runs now stops once, and a link over Tailscale drops for a moment. Once it holds, it starts at each boot by itself; if it does not hold, the Tailscale that ran before runs again.",
+    removeDoes: "Its programs go and the tablet leaves your tailnet; its sign-in stays on the tablet for a later install." },
 ];
 
 // A client's config.qml, checked by the server against the token it accepts.
