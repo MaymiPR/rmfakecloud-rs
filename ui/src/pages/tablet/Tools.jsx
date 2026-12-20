@@ -78,7 +78,7 @@ function CheckSoftware({ device, now, onClose }) {
 
 // The link actions the server's queue runs (docs/usage/tablet-queue.md), as their press sends them
 const QUEUED = new Set(["restart", "install-tripletap", "install-obsidian", "install-paprika", "install-converter", "remove-converter",
-  "repair-config", "rebuild-hashtable", "sleep-screen-reset", "vellum-reenable", "vellum-uninstall", "vellum-uninstall-all"]);
+  "repair-config", "rebuild-hashtable", "sleep-screen-reset", "vellum-reenable", "vellum-uninstall", "vellum-uninstall-all", "vellum-install"]);
 
 // One piece this server puts on the tablet (the patches, an extra): its state, and the one action that state needs.
 // `run(replace, anyway)` installs it; `remove` takes it off; `repair` writes its config.qml again.
@@ -374,6 +374,19 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
                       .then((t) => t && setVellumHas((t.rows || []).filter((m) => m.installed && m.source !== "homecloud").map((m) => m.title || m.name))).catch(() => {});
                     press();
                   }}>Uninstall</Button>}
+                </Action>
+              </Row>
+            )}
+            {sys.vellum === "no" && current && (
+              <Row title="Vellum" sub="The mod installer is not on the tablet." meta={<Mark tone="unknown">Not installed</Mark>}>
+                <Action spec={{
+                  title: "Install Vellum?",
+                  does: "Vellum, the mod installer, goes on the tablet with its own installer, the release this server pins: apk, Vellum and Vellum's key from GitHub, each checked against a sum it pins. It installs no mods and starts nothing.",
+                  tablet: "No restart. The tablet's app keeps running.", go: "Install Vellum", steps: ["Installing Vellum"],
+                  run: tool("vellum-install", "Vellum installed", true),
+                  waitOn: { device: id, action: "vellum-install", args: {} },
+                }}>
+                  {(press) => <Button small variant="primary" disabled={busy} onClick={press}>Install</Button>}
                 </Action>
               </Row>
             )}

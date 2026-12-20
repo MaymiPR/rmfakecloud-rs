@@ -649,7 +649,7 @@ struct ActQuery {
 
 /// The actions that change the tablet's own system, each run only on the owner's own confirmed press.
 fn needs_confirming(a: Action) -> bool {
-    matches!(a, Action::UpdatesOff | Action::UpdatesOn | Action::VellumUninstall | Action::VellumUninstallAll)
+    matches!(a, Action::UpdatesOff | Action::UpdatesOn | Action::VellumUninstall | Action::VellumUninstallAll | Action::VellumInstall)
 }
 
 /// PUT a PNG: the tablet's sleep screen.
@@ -1403,10 +1403,10 @@ pub async fn run_action(app: &S, device: &str, action: &str, ask: &Ask) -> Resul
                 Action::InstallKeepawake => format!("done: rmKeepAwake {}", result["keepAwake"]["version"].as_str().unwrap_or("")),
                 Action::RepairKeepawake => "done: rmKeepAwake repaired".to_string(),
                 Action::RemoveKeepawake => "done: rmKeepAwake removed".to_string(),
-                Action::RebuildHashtable | Action::XoviDebug | Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll => format!("done: exit code {}", result["code"]),
+                Action::RebuildHashtable | Action::XoviDebug | Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll | Action::VellumInstall => format!("done: exit code {}", result["code"]),
             };
             // what Vellum has changed: the package manager reads it again
-            if matches!(a, Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll) {
+            if matches!(a, Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll | Action::VellumInstall) {
                 let (mods, device) = (app.mods.clone(), device.to_string());
                 tokio::spawn(async move {
                     let _ = mods.read(&device).await;
