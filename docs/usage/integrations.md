@@ -90,7 +90,7 @@ or are removed, after one confirmation that names them all. Its **Server package
 each marked **Server package** with its project's icon: they install from Mods only, in the same plan as Vellum's
 packages, and one that a software update broke says **Needs repair** and is installed again to repair it. Installing
 a mod that needs a restart recommends Triple-tap, ticked the first time: it brings the mods back after a restart with
-three presses of the power button. The other Server packages, the Send to vault patches, the rmPaprika app and Keep
+three presses of the power button. The other Server packages, the rmObsidian patches, the rmPaprika app and Keep
 awake, are on the tablet's **Tools** tab ([tablet-link.md](../remarkable/tablet-link.md#extras)) and need no Vellum.
 
 At the top of the list are the search and **Settings**, the views as tabs (**Discover**, **Installed** with its count,
