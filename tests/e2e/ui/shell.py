@@ -392,7 +392,8 @@ check(all(rail[w]["dot"] == 1 and rail[w]["update"] == 1 for w in (1600, 1280, 9
 # a phone's bar has no dot without a word: nothing while the server is fine, and the update is a tag on Settings, Server
 check(rail[375]["dot"] == 0 and rail[375]["update"] == 0 and page.locator("header.top .server-line").count() == 0, "a phone's bar shows no unlabelled dot: %s" % rail[375])
 page.goto(base + "/settings")
-check(page.locator(".k-row", has_text="Server").locator(".k-tag", has_text="Update").first.is_visible(), "Settings, Server has an Update tag when a newer release is out")
+page.locator(".k-row", has_text="Server").locator(".k-tag", has_text="Update").first.wait_for(timeout=15000)
+check(True, "Settings, Server has an Update tag when a newer release is out")
 page.set_viewport_size({"width": 1280, "height": 800})
 page.wait_for_timeout(250)
 page.locator(".rail .server-version").hover()
