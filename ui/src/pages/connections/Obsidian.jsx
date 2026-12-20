@@ -374,7 +374,7 @@ export default function Obsidian() {
               if (v === "permanent") { if (!permanent) setDialog({ forGood: true }); }
               else if (permanent) change({ deletions: { removal: "trash", agreed: false } });
             })}
-            <Row title="Keep handwriting">
+            <Row title="Keep handwriting" keep>
               <Switch label="Keep handwriting" checked={keepInk}
                 onChange={(v) => act({ type: "keepHandwriting", target: v ? "on" : "off" }).then(() => toast.success(v ? "A removed note's notebook moves to Archive" : "A removed note's notebook follows Removals")).catch((e) => toast.error(reason(e)))} />
             </Row>
