@@ -478,7 +478,8 @@ check('"Old shelf"' in asked and '"Into-open"' in asked and "A folder goes with 
 # something trashed on the tablet while the question is open was not named, so it stays
 page.request.post(base + "/ui/api/folders", data={"name": "Late arrival", "parentId": "trash"}).json()
 page.locator("dialog").get_by_role("button", name="Delete forever").click()
-page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => r.innerText.includes('Old shelf'))", timeout=15000)
+# the named items go one after the other: wait for the last of them, not only the first
+page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => ['Old shelf', 'Archived spare', 'Into-open'].some((n) => r.innerText.includes(n)))", timeout=15000)
 left = [e["name"] for e in page.request.get(base + "/ui/api/documents").json()["Trash"]]
 check(left == ["Late arrival"], "an item that reaches the trash after the list loaded survives Delete forever: %s" % left)
 bar_action("Late arrival", "Delete forever")

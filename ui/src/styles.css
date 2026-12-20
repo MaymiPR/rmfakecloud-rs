@@ -360,7 +360,8 @@ input[type="radio"] {
   height: 100%;
 }
 
-.rail {
+/* the shell's rail is its <aside>: a bare .rail also names the kit timeline's dot column, which must keep its own look */
+aside.rail {
   flex: none;
   display: flex;
   flex-direction: column;
@@ -370,7 +371,9 @@ input[type="radio"] {
   border-right: 1px solid var(--c-line);
 }
 
-.brand {
+/* the logo's link: a bare .brand also names the kit's brand tiles in rows (Obsidian, Paprika, Mods), which keep
+   their own 32 px box */
+a.brand {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
@@ -380,7 +383,7 @@ input[type="radio"] {
   text-decoration: none;
 }
 
-.brand .logo {
+a.brand .logo {
   flex: none;
   color: var(--pen);
 }
@@ -1537,18 +1540,18 @@ dialog.sheet .sheet-text {
 
 /* a narrow window: the rail keeps the four places, each an icon over its word, and the server's line under its dot */
 @media (max-width: 760px) {
-  .rail {
+  aside.rail {
     width: 92px;
     padding: var(--s-4) var(--s-2);
     align-items: stretch;
   }
 
-  .rail .brand {
+  aside.rail .brand {
     justify-content: center;
     padding: 0;
   }
 
-  .rail .brand-name {
+  aside.rail .brand-name {
     display: none;
   }
 
@@ -1579,7 +1582,7 @@ dialog.sheet .sheet-text {
     padding: var(--s-3) 0 0;
   }
 
-  .rail .server-top {
+  aside.rail .server-top {
     flex-wrap: wrap;
     justify-content: center;
     gap: 2px 0.4rem;
@@ -1588,20 +1591,20 @@ dialog.sheet .sheet-text {
     text-align: center;
   }
 
-  .rail .server-state {
+  aside.rail .server-state {
     white-space: nowrap;
   }
 
-  .rail .server-version {
+  aside.rail .server-version {
     flex-basis: 100%;
   }
 
-  .rail .server-update {
+  aside.rail .server-update {
     padding: 0;
     text-align: center;
   }
 
-  .rail .server-update .update-text,
+  aside.rail .server-update .update-text,
   .who-name {
     display: none;
   }
@@ -1613,7 +1616,7 @@ dialog.sheet .sheet-text {
 
 /* a phone: the four places in the bar at the bottom, the logo and the server's dot at the top left */
 @media (max-width: 480px) {
-  .rail {
+  aside.rail {
     display: none;
   }
 

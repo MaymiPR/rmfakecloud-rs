@@ -327,6 +327,32 @@ page.locator(".ov-cards .k-tile[aria-label=Upgrades]").wait_for(timeout=15000)
 page.locator(".what-happened").wait_for(timeout=15000)
 labels = [t.strip().lower() for t in page.locator(".k-label").all_inner_texts()]
 check("log" in labels and "what happened" not in labels and "updates" not in labels, "What happened is the Log, and Updates is a card: %s" % labels)
+# each Log line is whole at every width: its title and cause start right of the dot's column, nothing else is painted
+# over them (the shell's rail once was, by a shared class name), and the dot shows
+def log_covered():
+    return page.evaluate("""() => [...document.querySelectorAll('.k-tl li.ev')].flatMap((li) => {
+      const rail = li.querySelector('.rail').getBoundingClientRect(), what = li.querySelector('.what');
+      const dot = li.querySelector('.rail .k-dot');
+      const bad = [];
+      if (rail.width > 40) bad.push('the dot column is ' + Math.round(rail.width) + ' px wide');
+      if (!dot || !dot.getBoundingClientRect().width) bad.push('no dot');
+      for (const line of what.children) {
+        const r = line.getBoundingClientRect();
+        if (r.left < rail.right - 1) bad.push('the text starts under the dot column');
+        const hit = document.elementFromPoint(r.left + 2, r.top + Math.min(r.height / 2, 8));
+        if (!hit || !line.contains(hit)) bad.push('covered by ' + (hit ? hit.tagName.toLowerCase() + '.' + hit.className : 'nothing'));
+        if (line.scrollWidth > line.clientWidth + 1) bad.push('clipped');
+      }
+      return bad.length ? [li.innerText.slice(0, 40) + ': ' + bad.join(', ')] : [];
+    })""")
+for w in (1600, 1280, 1000, 800, 375):
+    page.set_viewport_size({"width": w, "height": 900})
+    page.wait_for_timeout(300)
+    page.locator(".k-tl li.ev").first.scroll_into_view_if_needed()
+    page.wait_for_timeout(200)
+    covered = log_covered()
+    check(page.locator(".k-tl li.ev").count() > 0 and covered == [], "at %d px each Log line is whole and uncovered: %s" % (w, covered))
+page.set_viewport_size({"width": 1280, "height": 800})
 # six cards, or five when Mods is not set up (the connection not added, or the tablet without xovi and Vellum): the
 # five fill their rows, three and then two sharing a row, and two to a row when narrow, the last across both
 def boxes():
