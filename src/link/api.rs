@@ -13,7 +13,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
+use crate::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub fn routes() -> Router<S> {
@@ -100,13 +101,13 @@ fn reach(e: &LinkError) -> &'static str {
 
 /// The link's state from the last read: "ok", "unreachable", "relink", "error", or null before any read.
 fn last_reach(device: &str) -> Value {
-    let reads = READS.lock().unwrap_or_else(|p| p.into_inner());
+    let reads = READS.lock();
     reads.get(device).map_or(Value::Null, |r| json!(r.failure.as_ref().map_or("ok", |f| f.0)))
 }
 
 /// Keeps how a read went; says whether it differs from the last one.
 fn remember(device: &str, outcome: Result<(), &LinkError>) -> bool {
-    let mut reads = READS.lock().unwrap_or_else(|p| p.into_inner());
+    let mut reads = READS.lock();
     let before = reads.get(device).map(|r| r.failure.as_ref().map(|f| f.0));
     let (failures, failure) = match outcome {
         Ok(()) => (0, None),
@@ -426,7 +427,7 @@ pub(super) async fn tailscale(State(app): State<S>, admin: Admin, Path(device): 
     }
     let key = (admin.0.uid.clone(), device.clone());
     {
-        let mut waiting = APPROVALS.lock().unwrap_or_else(|p| p.into_inner());
+        let mut waiting = APPROVALS.lock();
         match waiting.get(&key) {
             // one that waits already: its approval, not a second login
             Some((url, task)) if !task.is_finished() => return (StatusCode::ACCEPTED, Json(json!({"waiting": true, "approve": url}))).into_response(),
@@ -457,7 +458,7 @@ pub(super) async fn tailscale(State(app): State<S>, admin: Admin, Path(device): 
         ended = &mut task => tailscale_ended(&app, &device, ended),
         Some(url) = approval.recv() => {
             audit(&admin, "link over Tailscale", &device, "waits for the owner's approval in Tailscale");
-            APPROVALS.lock().unwrap_or_else(|p| p.into_inner()).insert(key, (url.clone(), task));
+            APPROVALS.lock().insert(key, (url.clone(), task));
             (StatusCode::ACCEPTED, Json(json!({"waiting": true, "approve": url}))).into_response()
         }
     }
@@ -471,7 +472,7 @@ pub(super) async fn tailscale_state(State(app): State<S>, admin: Admin, Path(dev
     }
     let key = (admin.0.uid.clone(), device.clone());
     let task = {
-        let mut waiting = APPROVALS.lock().unwrap_or_else(|p| p.into_inner());
+        let mut waiting = APPROVALS.lock();
         match waiting.get(&key) {
             None => return (StatusCode::NOT_FOUND, Json(json!({"error": "nothing waits for an approval in Tailscale for this tablet"}))).into_response(),
             Some((url, task)) if !task.is_finished() => return Json(json!({"waiting": true, "approve": url})).into_response(),
@@ -579,7 +580,7 @@ async fn check(State(app): State<S>, admin: Admin, Path(device): Path<String>, Q
     }
     if q.quiet {
         let recent = {
-            let reads = READS.lock().unwrap_or_else(|p| p.into_inner());
+            let reads = READS.lock();
             reads.get(&device).filter(|r| r.at.elapsed() < quiet_gap(r.failures)).map(|r| r.failure.clone())
         };
         match recent {
@@ -1169,7 +1170,7 @@ async fn replaced_restore(State(app): State<S>, admin: Admin, Path((device, name
         return r;
     }
     if q.confirmed != "restore" {
-        return failed(&LinkError::Refused("taking documents back writes over the tablet's documents and runs only once confirmed on its page".into()));
+        return failed(&LinkError::Refused("undoing a restore writes over the tablet's documents and runs only once confirmed on its page".into()));
     }
     match app.links.replaced_restore(&device, &name).await {
         Ok(v) => Json(v).into_response(),
@@ -1535,7 +1536,7 @@ async fn forget(State(app): State<S>, admin: Admin, Path(device): Path<String>, 
 
 /// A forgotten tablet's last read goes with its link.
 fn remember_gone(device: &str) {
-    READS.lock().unwrap_or_else(|p| p.into_inner()).remove(device);
+    READS.lock().remove(device);
 }
 
 #[cfg(test)]
@@ -1597,7 +1598,7 @@ mod tests {
             let _ = approved.await;
             Ok(LinkInfo { linked: true, ..info })
         });
-        APPROVALS.lock().unwrap().insert(("alice".into(), device.clone()), ("https://login.tailscale.com/a/CHANGE_ME".into(), task));
+        APPROVALS.lock().insert(("alice".into(), device.clone()), ("https://login.tailscale.com/a/CHANGE_ME".into(), task));
         let admin = |uid: &str| Admin(crate::api::Web { uid: uid.into(), browser_id: "b".into(), admin: true, sync15: true });
         let said = |r: Response| async move { (r.status(), serde_json::from_slice::<Value>(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap()) };
         let look = |by: &str| tailscale_state(State(app.clone()), admin(by), Path(device.clone()));
@@ -1773,8 +1774,14 @@ mod tests {
         ] {
             let request = axum::http::Request::builder().method(method).uri(&uri).header("authorization", format!("Bearer {token}")).body(axum::body::Body::new(Stalls(false))).unwrap();
             let mut call = Box::pin(routes().with_state(app.clone()).oneshot(request));
-            assert!(tokio::time::timeout(Duration::from_millis(300), &mut call).await.is_err(), "{uri}: still receiving");
-            assert_eq!(transfers(), 1, "{uri}: the transfer file is there while it comes");
+            // the request is driven until its transfer file shows, however busy the machine: the body never ends, so
+            // the call must still be receiving all the while
+            let started = std::time::Instant::now();
+            while transfers() == 0 {
+                assert!(tokio::time::timeout(Duration::from_millis(50), &mut call).await.is_err(), "{uri}: still receiving");
+                assert!(started.elapsed() < Duration::from_secs(30), "{uri}: the transfer file is there while it comes");
+            }
+            assert_eq!(transfers(), 1, "{uri}: one transfer file while it comes");
             drop(call);
             assert_eq!(transfers(), 0, "{uri}: dropped, nothing is left");
         }
@@ -1801,7 +1808,7 @@ mod tests {
         let r = receive_capped(&app, body(5 << 20), &mut file, 4 << 20, &backup_too_large()).await.unwrap_err();
         assert_eq!(error(r).await, (StatusCode::PAYLOAD_TOO_LARGE, "a backup is at most 64 GB, more than a reMarkable holds".to_string()));
         // the disk below its floor: 507 for any of them, a file put with no cap of its own included
-        *app.st.fake_free.lock().unwrap() = Some(10 << 20);
+        *app.st.fake_free.lock() = Some(10 << 20);
         for cap in [super::super::backup::BACKUP_UPLOAD_MAX, u64::MAX, crate::storage::max_upload()] {
             let r = receive_capped(&app, body(1), &mut file, cap, "").await.unwrap_err();
             assert_eq!(error(r).await, (StatusCode::INSUFFICIENT_STORAGE, "the server's disk has less than 1024 MB free".to_string()));
@@ -1884,8 +1891,8 @@ mod tests {
         assert!(remember(d, Ok(())), "the first read is a change");
         assert!(!remember(d, Ok(())), "the same state again is not");
         assert!(remember(d, Err(&LinkError::Unreachable)) && !remember(d, Err(&LinkError::Unreachable)));
-        assert_eq!((last_reach(d), READS.lock().unwrap()[d].failures), (json!("unreachable"), 2));
+        assert_eq!((last_reach(d), READS.lock()[d].failures), (json!("unreachable"), 2));
         assert!(remember(d, Ok(())));
-        assert_eq!((last_reach(d), READS.lock().unwrap()[d].failures), (json!("ok"), 0), "an answer starts the count again");
+        assert_eq!((last_reach(d), READS.lock()[d].failures), (json!("ok"), 0), "an answer starts the count again");
     }
 }

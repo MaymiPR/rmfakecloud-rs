@@ -1,11 +1,10 @@
 # yamllint for the repository (the Lint workflow runs it with --strict, so a warning fails). Relaxed where GitHub's own
 # YAML idioms conflict with the defaults: no document-start marker, "on:" as a key, long lines in workflow steps.
-# The helm chart's templates are Go templates, not YAML, and the lock file is written by pnpm.
+# The lock file is written by pnpm.
 extends: default
 ignore: |
   **/node_modules/
   target/
-  helm/templates/
   ui/pnpm-lock.yaml
 rules:
   document-start: disable

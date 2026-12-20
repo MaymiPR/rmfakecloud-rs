@@ -25,7 +25,6 @@ scripts/check.sh --e2e /path/to/rmapi  # also the end-to-end run
 | `tests/parity/` | one scripted session against the Go server and the Rust server, every answer compared |
 | `tests/e2e/` | rmapi against the server, the added features as two users (`features.py`), the web ui in headless Chrome (`ui.py`, its steps in `ui/` by area), with a stand-in for Paprika (`fake_paprika.py`; `RM_PAPRIKA_API` points the server at it) |
 | `src/real_services.rs` | the integrations, email, NATS and the S3 backup against real servers; run by CI's `services` job, skipped elsewhere (each reads its server's address from an `RM_IT_*` variable) |
-| `.github/workflows/ci.yml`, job `helm` | the helm chart linted, rendered and installed on a kind cluster |
 | `tests/fixtures/` | `.rm` sample pages from rmc's test suite, and files the Go server wrote |
 
 A change to what the server does comes with a test. A change to the web ui comes with a step in `tests/e2e/ui/`, in the file of its area.
@@ -39,11 +38,14 @@ A change to what the server does comes with a test. A change to the web ui comes
    (`git hash-object` is not it: `sha256sum tablet/link.sh` on the LF file) in `DISPATCHER_PIN` in
    [`src/link/tests.rs`](src/link/tests.rs). A branch that merges `main` after another took that number takes the
    next one.
+   A change to a patch in `tablet/` (`*.qmd`) writes its new sha256 and the files it changes in
+   [`tablet/firmware.txt`](tablet/firmware.txt), and a new reMarkable software version follows
+   [docs/remarkable/firmware-update.md](docs/remarkable/firmware-update.md).
 3. `scripts/check.sh` passes.
 4. A change to what a reMarkable sees or loses runs on a device: say in the pull request which model and software.
 5. Open a pull request into `main`; CI runs on it. Squash merge when it passes, with the CHANGELOG line in a new file
    in `changelog.d/` ([its format](changelog.d/README.md)) rather than in `CHANGELOG.md` itself. The merge publishes
-   the image `latest`.
+   the image `edge`.
 6. [Dependabot](.github/dependabot.yml) opens pull requests for new versions of crates, web ui packages, Actions
    and base images every week. They pass the same CI; merge them like any other change.
 
@@ -70,12 +72,15 @@ Never describe an unfixed weakness in a public issue, pull request, commit messa
 2. Open the checklist as an issue:
    `gh issue create --title "Release x.y.z checklist" --body-file .github/RELEASE_CHECKLIST.md`, and tick it.
 3. Set the version in `Cargo.toml` (and run `cargo build` so `Cargo.lock` follows), date the CHANGELOG section as
-   `## x.y.z (YYYY-MM-DD)`, set `appVersion` in `helm/Chart.yaml` to the tag, commit and push `main`.
+   `## x.y.z (YYYY-MM-DD)`, commit and push `main`.
 4. On approval, tag the commit with the version and a leading `v` (`v1.2.0`) and push the tag. Build and release
    checks the tag against `Cargo.toml`, whose version has no `v`, and publishes `ghcr.io/maymipr/rmfakecloud-rs:vx.y.z`
-   for amd64 and arm64.
+   for amd64 and arm64, and moves `latest` to it (a pre-release such as `v1.2.0-rc.1` gets its own tag only).
+   Every release tag moves `latest`, so a fix to an older line (`v1.1.1` after `v1.2.0`) would move it back: tag the
+   newest line last, or point `latest` at the newest release again afterwards.
 
-The image's tags are `vx.y.z` for a release, `latest` and `sha-<commit>` for every change to `main` that passed CI.
+The image's tags are `vx.y.z` for a release, `latest` for the newest release, and `edge` and `sha-<commit>` for every
+change to `main` that passed CI.
 The releases `1.0.0` and `1.1.0` were tagged without the `v`; their tags and images stay as they are.
 
 ## Repository layout
@@ -88,7 +93,6 @@ The releases `1.0.0` and `1.1.0` were tagged without the `v`; their tags and ima
 | `deploy/` | `compose.example.yml` and `env.example`, what a user copies |
 | `docs/` | `INSTALL.md`, `CONFIGURATION.md`, `BUILDING.md`, `TROUBLESHOOTING.md`, `RENDERING.md`, `RUST-SERVER.md`, guides in folders, `branding/`, `screenshots/` |
 | `scripts/` | `check.sh`, `make_screenshots.py`, the browser extension script, the device installer helper |
-| `helm/` | the Kubernetes chart |
 | `cmd/`, `internal/`, `go.mod` | the original Go server, the reference for the parity check |
 | `.github/` | the workflows, Dependabot's settings, issue forms, pull request template, release checklist |
 
@@ -114,7 +118,6 @@ and paired reMarkables depend on them.
   first release: then a Rust test against recorded answers of the Go server replaces the comparison, the two Go
   tools the documents still use (`history2git15`, `relinkfile15`) are ported to Rust, and the Go code is removed.
 - The web ui (`ui/`) is JavaScript (React), because it runs in a browser.
-- The helm chart (`helm/`) is YAML templates, because Kubernetes reads them.
 - `tests/livesync/*.ts` is TypeScript, because it runs inside LiveSync's own library to check that the server writes
   what LiveSync reads.
 - `tests/e2e/mqtt.cjs` is JavaScript, because it checks the server's broker with the MQTT library for Node.js
@@ -124,8 +127,6 @@ and paired reMarkables depend on them.
   release.
 - The patches under `tablet/` are qmldiff (`.qmd`) and QML, and the setup scripts there are POSIX shell, because the
   reMarkable's interface is QML and its system runs a shell.
-- `latest` is the newest build of `main` that passed CI, not the newest release, so the ready-made image follows the
-  code until releases are made regularly.
 - The CI workflow builds Go and rmapi from source and installs playwright from PyPI, for the parity and end-to-end
   checks.
 - There is no `scripts/bump_version.py`, `release_notes.py` or `check_repo.py`; the version lives in `Cargo.toml`

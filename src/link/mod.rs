@@ -39,7 +39,8 @@ use russh::ChannelMsg;
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -184,13 +185,13 @@ pub const CONFIGS_DISPATCHER: u32 = 21;
 /// The clients whose config.qml the link writes, by the folder under /home/root/.config each one reads.
 pub const CLIENTS: [&str; 3] = ["homecloud", "rmobsidian", "rmpaprika"];
 /// When a client's token was refused lately, by client: the tablet's page says so when it happens again and again.
-static REFUSED: std::sync::Mutex<std::collections::BTreeMap<&'static str, Vec<std::time::Instant>>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+static REFUSED: crate::sync::Mutex<std::collections::BTreeMap<&'static str, Vec<std::time::Instant>>> = crate::sync::Mutex::new(std::collections::BTreeMap::new());
 const REFUSED_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// A request of `client` (one of `CLIENTS`) came with a token this server refused.
 pub fn note_refused(client: &str) {
     let Some(c) = CLIENTS.iter().find(|c| **c == client) else { return };
-    let mut all = REFUSED.lock().unwrap_or_else(|p| p.into_inner());
+    let mut all = REFUSED.lock();
     let times = all.entry(c).or_default();
     times.retain(|t| t.elapsed() < REFUSED_WINDOW);
     if times.len() < 1000 {
@@ -200,12 +201,12 @@ pub fn note_refused(client: &str) {
 
 /// How often `client`'s token was refused in the last 10 minutes.
 pub fn refused_lately(client: &str) -> usize {
-    REFUSED.lock().unwrap_or_else(|p| p.into_inner()).get(client).map_or(0, |t| t.iter().filter(|t| t.elapsed() < REFUSED_WINDOW).count())
+    REFUSED.lock().get(client).map_or(0, |t| t.iter().filter(|t| t.elapsed() < REFUSED_WINDOW).count())
 }
 
 /// Forgets the refusals of `client`: its config.qml was just written again.
 pub fn forget_refused(client: &str) {
-    REFUSED.lock().unwrap_or_else(|p| p.into_inner()).remove(client);
+    REFUSED.lock().remove(client);
 }
 
 /// The file a disconnected integration keeps its tablet token's sha256 in, so that connecting again does not refuse
@@ -599,7 +600,7 @@ pub struct Input {
 pub const CLOUD_CONFIG: &str = "/home/root/.config/homecloud/config.qml";
 
 fn cloud_config_step() -> Step {
-    Step::Write { path: CLOUD_CONFIG.into(), what: "this server's address and a new token for the Home cloud page and Archive to server; the token before stops working".into() }
+    Step::Write { path: CLOUD_CONFIG.into(), what: "this server's address and a new token for the rmfakecloud-rs panel and Archive to server; the token before stops working".into() }
 }
 
 /// A new token for the cloud patches, and the config.qml that carries it.
@@ -1279,12 +1280,12 @@ impl client::Handler for Pin {
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
         let key = key.public_key();
         let ok = self.expected.as_ref().is_none_or(|e| e.key_data() == key.key_data());
-        *self.seen.lock().unwrap() = Some(key);
+        *self.seen.lock() = Some(key);
         Ok(ok)
     }
 
     async fn auth_banner(&mut self, banner: &str, _session: &mut client::Session) -> Result<(), Self::Error> {
-        let mut kept = self.banner.lock().unwrap();
+        let mut kept = self.banner.lock();
         if kept.len() < 4096 {
             kept.push_str(&banner.chars().take(4096).collect::<String>());
         }
@@ -1424,7 +1425,7 @@ impl Conn {
         let banner = Arc::new(Mutex::new(String::new()));
         let pin = Pin { expected: pinned.cloned(), seen: seen.clone(), banner: banner.clone() };
         let connected = tokio::time::timeout(CONNECT * 2, client::connect_stream(config, socket, pin)).await;
-        let host_key = seen.lock().unwrap().clone();
+        let host_key = seen.lock().clone();
         let changed = matches!((pinned, &host_key), (Some(p), Some(k)) if p.key_data() != k.key_data());
         if changed {
             return Err(LinkError::HostKeyChanged);
@@ -1822,12 +1823,12 @@ pub struct Links {
     pub(crate) jobs: Mutex<std::collections::HashMap<String, backup::Job>>,
     /// the tablets an action runs on now, with what it is in a few words: one action at a time on each, a second one
     /// is refused, saying which one holds it
-    busy: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    busy: crate::sync::Mutex<std::collections::HashMap<String, String>>,
     /// the OS image downloads running, by device: their file and how to stop them; one at a time on each
     pub(crate) downloads: Mutex<std::collections::HashMap<String, (PathBuf, tokio::task::AbortHandle)>>,
     /// The free space tests pretend the data disk has, one reading after another; the last stays.
     #[cfg(test)]
-    pub fake_free: std::sync::Mutex<Vec<u64>>,
+    pub fake_free: crate::sync::Mutex<Vec<u64>>,
 }
 
 /// A tablet held for one action; let go when it is dropped, whatever way the action ends.
@@ -1888,10 +1889,10 @@ impl Links {
             dir: data_dir.join("tablets"),
             anyway: false,
             jobs: Mutex::default(),
-            busy: std::sync::Mutex::new(std::collections::HashMap::new()),
+            busy: crate::sync::Mutex::new(std::collections::HashMap::new()),
             downloads: Mutex::default(),
             #[cfg(test)]
-            fake_free: std::sync::Mutex::new(Vec::new()),
+            fake_free: crate::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -1908,7 +1909,7 @@ impl Links {
 
     /// The tablet taken for `what`, to be given back with [`Links::give_back`]; refused, saying what holds it.
     pub(crate) fn take(&self, device: &str, what: &str) -> Result<(), LinkError> {
-        let mut busy = self.busy.lock().unwrap();
+        let mut busy = self.busy.lock();
         if let Some(holder) = busy.get(device) {
             return Err(LinkError::HeldBy(holder.clone()));
         }
@@ -1917,12 +1918,12 @@ impl Links {
     }
 
     pub(crate) fn give_back(&self, device: &str) {
-        self.busy.lock().unwrap().remove(device);
+        self.busy.lock().remove(device);
     }
 
     /// What holds the tablet now, in a few words; none when nothing does.
     pub fn holder(&self, device: &str) -> Option<String> {
-        self.busy.lock().unwrap().get(device).cloned()
+        self.busy.lock().get(device).cloned()
     }
 
     /// Waits up to [`PRESS_WAITS`] for a read of the tablet to end, for a press that takes the tablet by itself.
@@ -1951,14 +1952,14 @@ impl Links {
         self.dir.join(device)
     }
 
+    /// The link record of `device`; none when there is none, or when it cannot be read ([`crate::kept`] logs that,
+    /// and keeps a record whose words do not parse aside, where health lists it).
     pub fn info(&self, device: &str) -> Option<LinkInfo> {
-        let data = std::fs::read(self.folder(device).join("link.json")).ok()?;
-        serde_json::from_slice(&data).ok()
+        crate::kept::load(&self.folder(device).join("link.json")).ok().flatten()
     }
 
     pub(crate) fn save(&self, device: &str, info: &LinkInfo) -> Result<(), LinkError> {
-        let data = serde_json::to_vec_pretty(info).map_err(|e| LinkError::Failed(e.to_string()))?;
-        crate::storage::write_atomic(&self.folder(device).join("link.json"), &data).map_err(|e| LinkError::Failed(format!("cannot keep the link: {e}")))
+        crate::kept::save(&self.folder(device).join("link.json"), info).map_err(|e| LinkError::Failed(format!("cannot keep the link: {e}")))
     }
 
     /// A link for a tablet that is not paired yet, made by `owner`: its id, `new-` and 12 hex digits.
@@ -2791,7 +2792,7 @@ impl Links {
         }
         // the cloud patches go with their config.qml: refused before anything is written without what it says
         if matches!(action, Action::InstallPatches | Action::Pair) && (input.cloud_url.is_empty() || input.uid.is_empty()) {
-            return Err(LinkError::Refused("this server has no address for the tablet's Home cloud page".into()));
+            return Err(LinkError::Refused("this server has no address for the tablet's rmfakecloud-rs panel".into()));
         }
         let key = self.key(device)?;
         let mut conn = Self::reach(&info).await?;
@@ -2973,7 +2974,7 @@ impl Links {
                     steady(&mut conn).await?;
                     // the menu entry runs on the Home cloud patch's pieces: this server's own must be there first
                     if pieces(&mut conn).await?.get("homecloud").map(String::as_str) != Some(homecloud_sum().as_str()) {
-                        return Err(LinkError::Refused("Send to vault needs this server's Home cloud patch: Install patches on the tablet's page first".into()));
+                        return Err(LinkError::Refused("Send to vault needs this server's rmfakecloud-rs patch: Install patches on the tablet's page first".into()));
                     }
                     let entry = clients::rmobsidian().await.map_err(LinkError::Failed)?;
                     if trying.is_some() {
@@ -3380,7 +3381,7 @@ impl Links {
         info.cloud_token = proxy::sha256(token.as_bytes());
         info.cloud_uid = input.uid.clone();
         self.save(device, info)?;
-        tracing::info!(target: "audit", "tablet link: device {device}: a new token for the Home cloud page; the one before no longer works");
+        tracing::info!(target: "audit", "tablet link: device {device}: a new token for the rmfakecloud-rs panel; the one before no longer works");
         Ok(CLOUD_CONFIG.into())
     }
 
@@ -3406,7 +3407,7 @@ impl Links {
             info.cloud_token.clear();
             info.cloud_uid.clear();
             if self.save(device, &info).is_ok() {
-                tracing::info!(target: "audit", "tablet link: device {device} is unpaired: its Home cloud token no longer works");
+                tracing::info!(target: "audit", "tablet link: device {device} is unpaired: its rmfakecloud-rs panel token no longer works");
             }
         }
     }
@@ -4021,7 +4022,7 @@ async fn approved(asked: impl std::future::Future<Output = bool>, banner: &Mutex
             }
             () = tokio::time::sleep(Duration::from_millis(200)) => {
                 if approval.is_none() {
-                    approval = tailscale_approval(&banner.lock().unwrap_or_else(|p| p.into_inner()));
+                    approval = tailscale_approval(&banner.lock());
                     if let Some(url) = &approval {
                         seen(url.clone());
                     }
@@ -4029,7 +4030,7 @@ async fn approved(asked: impl std::future::Future<Output = bool>, banner: &Mutex
             }
         }
     }
-    let approval = approval.or_else(|| tailscale_approval(&banner.lock().unwrap_or_else(|p| p.into_inner())));
+    let approval = approval.or_else(|| tailscale_approval(&banner.lock()));
     Err(approval.map_or(LinkError::Refused(TAILSCALE_NOT_ALLOWED.into()), LinkError::TailscaleApproval))
 }
 
@@ -4059,7 +4060,7 @@ const TRIES_PER_MINUTE: usize = 5;
 /// Counts a try, or refuses it when the account or the target had their tries this minute.
 fn tried(account: &str, target: String) -> Result<(), LinkError> {
     let now = std::time::Instant::now();
-    let mut tries = TRIES.lock().unwrap();
+    let mut tries = TRIES.lock();
     tries.retain(|(at, _, _)| now.duration_since(*at) < Duration::from_secs(60));
     let by_account = !account.is_empty() && tries.iter().filter(|(_, a, _)| a == account).count() >= TRIES_PER_MINUTE;
     if by_account || tries.iter().filter(|(_, _, t)| *t == target).count() >= TRIES_PER_MINUTE {

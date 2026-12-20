@@ -46,7 +46,7 @@ pub fn findings(link: &Value) -> Vec<Value> {
     // the cloud connection: the patches, the proxy, and each client's settings
     match state("patches").as_str() {
         "changed" => out.push(problem("patches-changed", "The patches were changed on the tablet", "Their files are not the ones this server installed.", act("install-patches", "Reinstall patches"))),
-        "update" => out.push(problem("patches-update", "The patches have an update", "This server has a newer version of the Home cloud page and pairing.", act("install-patches", "Reinstall patches"))),
+        "update" => out.push(problem("patches-update", "The patches have an update", "This server has a newer version of the rmfakecloud-rs panel and pairing.", act("install-patches", "Reinstall patches"))),
         _ => {}
     }
     if link["tested"] == false && state("patches") != "none" {
@@ -72,7 +72,7 @@ pub fn findings(link: &Value) -> Vec<Value> {
     if let Some(configs) = link["configs"].as_object() {
         for (client, c) in configs {
             let name = match client.as_str() {
-                "homecloud" => "The Home cloud page",
+                "homecloud" => "The rmfakecloud-rs panel",
                 "rmobsidian" => "rmObsidian",
                 "rmpaprika" => "rmPaprika",
                 _ => continue,

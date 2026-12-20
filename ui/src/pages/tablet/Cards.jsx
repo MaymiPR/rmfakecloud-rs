@@ -41,7 +41,7 @@ export default function Cards({ device, link, admin, sync, name }) {
   }, [id, linked]);
   const to = (s) => tabletPath(id, SLUG_OF[s] || s);
 
-  const manage = <CardLink name="This tablet" icon="user" value={name} sub={device.product && device.product !== name ? device.product : ""} to={to("manage")} />;
+  const manage = <CardLink name="This tablet" icon="tablet" value={name} sub={device.product && device.product !== name ? device.product : ""} to={to("manage")} />;
   if (!linked) return <div className="ov-cards"><Tiles>{manage}</Tiles></div>;
 
   const newest = backups?.backups?.[0];

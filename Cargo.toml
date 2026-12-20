@@ -9,6 +9,10 @@ repository = "https://github.com/MaymiPR/rmfakecloud-rs"
 [workspace]
 members = [".", "crates/convert", "tablet/convert"]
 
+# Pinned once for every member, so the server and the converters never build two rmapi versions
+[workspace.dependencies]
+rmapi = { git = "https://github.com/MaymiPR/rmapi-rs", rev = "1d61d4cefcab82ecdcaf47fb3456fc4c894d1e20", default-features = false }
+
 [[bin]]
 name = "rmfakecloud"
 path = "src/main.rs"
@@ -50,7 +54,7 @@ ring = "0.17"
 # a PDF and a notebook, each made from the other: shared with the tablet's converter
 rmconvert = { path = "crates/convert" }
 # the sync 1.5 formats and library model shared with the rmapi command line (formats only, no HTTP client)
-rmapi = { git = "https://github.com/MaymiPR/rmapi-rs", rev = "1d61d4cefcab82ecdcaf47fb3456fc4c894d1e20", default-features = false }
+rmapi = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "multipart", "stream", "json"] }
 rrule = "0.13"
 rust-embed = { version = "8", features = ["include-exclude"] }
@@ -69,7 +73,7 @@ webpki-roots = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-util = { version = "0.7", features = ["io"] }
-tower-http = { version = "0.6", features = ["compression-gzip"] }
+tower-http = { version = "0.6", features = ["compression-gzip", "catch-panic"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 urlencoding = "2"

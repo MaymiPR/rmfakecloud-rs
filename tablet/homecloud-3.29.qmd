@@ -1,8 +1,8 @@
-; Home cloud: the reMarkable's Settings, Cloud, for a tablet that syncs with rmfakecloud-rs, and "Archive to server"
+; rmfakecloud-rs: the reMarkable's Settings, Cloud, for a tablet that syncs with rmfakecloud-rs, and "Archive to server"
 ; in the More menu of the bar that appears when you hold documents in the list. The reMarkable's own
-; "Cloud connection" panel is titled "Home cloud", its "Check sync" button "Sync now", and its description is the
-; server's line ("rmfakecloud: online (1.1.0, 450659f)"); what the button does and the result it shows stay the
-; reMarkable's. While the reMarkable syncs it reads "rmfakecloud: syncing (...)". Under it, a panel "Obsidian sync"
+; "Cloud connection" panel is titled "rmfakecloud-rs", its "Check sync" button "Sync now", and its description is the
+; server's line ("rmfakecloud-rs: connected (1.1.0, 450659f)"); what the button does and the result it shows stay the
+; reMarkable's. While the reMarkable syncs it reads "rmfakecloud-rs: syncing (...)". Under it, a panel "Obsidian sync"
 ; says how the server's Obsidian sync stands and holds its switch (on while it runs, off while it is paused), and a
 ; panel "Paprika sync" how the Paprika sync stands. Each shows only when the server says the account has that sync.
 ; "Archive to server" takes the selected documents off the reMarkable, one after the other; they wait on the server's
@@ -85,7 +85,7 @@ AFFECT /qml/device/view/settings/Cloud.qml
                                     url = u;
                                     return true;
                                 }
-                                console.log("Home cloud: no config.qml");
+                                console.log("rmfakecloud-rs: no config.qml");
                                 return false;
                             }
 
@@ -141,11 +141,11 @@ AFFECT /qml/device/view/settings/Cloud.qml
 
                             function serverLine() {
                                 var v = version ? " (" + version + ")" : "";
-                                if (server === "online") return (tabletSyncing() ? qsTr("rmfakecloud: syncing") : qsTr("rmfakecloud: online")) + v;
-                                if (server === "refused") return qsTr("rmfakecloud: refused the token");
-                                if (server === "offline") return qsTr("rmfakecloud: offline");
-                                if (server === "error") return qsTr("rmfakecloud: error");
-                                return qsTr("rmfakecloud: asking...");
+                                if (server === "online") return (tabletSyncing() ? qsTr("rmfakecloud-rs: syncing") : qsTr("rmfakecloud-rs: connected")) + v;
+                                if (server === "refused") return qsTr("rmfakecloud-rs: repair it from the server's Tools");
+                                if (server === "offline") return qsTr("rmfakecloud-rs: offline");
+                                if (server === "error") return qsTr("rmfakecloud-rs: failed");
+                                return qsTr("rmfakecloud-rs: asking...");
                             }
 
                             // "2 min ago" within the hour, else the clock time (with the day when it was not today)
@@ -164,19 +164,19 @@ AFFECT /qml/device/view/settings/Cloud.qml
                             function livesyncLine() {
                                 if (!livesync) return "";
                                 var s = livesync.state;
-                                if (s === "unreachable") return qsTr("LiveSync: cannot reach the database");
-                                if (s === "starting") return qsTr("LiveSync: starting");
-                                if (paused) return qsTr("LiveSync: paused") + lastSync(livesync);
-                                if (s === "syncing") return qsTr("LiveSync: syncing");
-                                if (s === "failed") return qsTr("LiveSync: the last sync failed") + lastSync(livesync);
-                                return qsTr("LiveSync: connected") + lastSync(livesync);
+                                if (s === "unreachable") return qsTr("Obsidian: cannot reach the vault");
+                                if (s === "starting") return qsTr("Obsidian: starting");
+                                if (paused) return qsTr("Obsidian: paused") + lastSync(livesync);
+                                if (s === "syncing") return qsTr("Obsidian: syncing");
+                                if (s === "failed") return qsTr("Obsidian: failed") + lastSync(livesync);
+                                return qsTr("Obsidian: connected") + lastSync(livesync);
                             }
 
                             function paprikaLine() {
                                 if (!paprika) return "";
                                 var s = paprika.state;
                                 if (s === "syncing") return qsTr("Paprika: syncing");
-                                if (s === "refused") return qsTr("Paprika: refused the login; enter it again on the server");
+                                if (s === "refused") return qsTr("Paprika: sign in again on the server");
                                 if (s === "waiting") return qsTr("Paprika: asked for fewer requests, waiting") + lastSync(paprika);
                                 if (s === "unreachable") return qsTr("Paprika: cannot reach Paprika") + lastSync(paprika);
                                 if (s === "starting") return qsTr("Paprika: starting");
@@ -185,7 +185,7 @@ AFFECT /qml/device/view/settings/Cloud.qml
 
                             // the reMarkable's own panel above, under the names it has here, with the server's line;
                             // nothing is given back when the page is torn down
-                            Binding { target: syncPanel; property: "label"; value: qsTr("Home cloud"); restoreMode: Binding.RestoreNone }
+                            Binding { target: syncPanel; property: "label"; value: qsTr("rmfakecloud-rs"); restoreMode: Binding.RestoreNone }
                             Component {
                                 id: syncNow
                                 ArkControls.Button {
@@ -293,14 +293,14 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                         if (!DocumentSync.syncChecker.running) DocumentSync.syncChecker.startCheck();
                         return;
                     } catch (e) {
-                        console.log("Home cloud: no sync check from the bar: " + e);
+                        console.log("rmfakecloud-rs: no sync check from the bar: " + e);
                     }
                     try {
                         var made = Qt.createQmlObject("import QtQuick; import com.remarkable; import xofm.bindings.qt; QtObject { function check() { if (!DocumentSync.syncChecker.running) DocumentSync.syncChecker.startCheck(); } }", homeCloudWorker);
                         made.check();
                         made.destroy();
                     } catch (e2) {
-                        console.log("Home cloud: no sync check: " + e2);
+                        console.log("rmfakecloud-rs: no sync check: " + e2);
                     }
                 }
 
@@ -327,7 +327,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                         made.active = false;
                         made.destroy();
                     } catch (e) {
-                        console.log("Home cloud: the open list was not read: " + e);
+                        console.log("rmfakecloud-rs: the open list was not read: " + e);
                     }
                     return out;
                 }
@@ -361,7 +361,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                     step = stepFn;
                     done = finishFn;
                     busy = true;
-                    console.log("Home cloud: " + kind + " of " + total);
+                    console.log("rmfakecloud-rs: " + kind + " of " + total);
                     next();
                     return true;
                 }
@@ -388,9 +388,9 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                 function next() {
                     if (left.length === 0) {
                         busy = false;
-                        console.log("Home cloud: " + what + " done: " + good + " went, " + bad + " did not: " + why);
+                        console.log("rmfakecloud-rs: " + what + " done: " + good + " went, " + bad + " did not: " + why);
                         var reason = why.length > 90 ? why.substring(0, 87) + "..." : why;
-                        try { if (done) done(good, bad, reason, total); } catch (e) { console.log("Home cloud: " + e); }
+                        try { if (done) done(good, bad, reason, total); } catch (e) { console.log("rmfakecloud-rs: " + e); }
                         return;
                     }
                     var rest = left.slice();
@@ -399,7 +399,7 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                     try {
                         step(raw, settle);
                     } catch (e2) {
-                        console.log("Home cloud: a step failed: " + e2);
+                        console.log("rmfakecloud-rs: a step failed: " + e2);
                         settle(false, qsTr("cannot start from here"));
                     }
                 }
@@ -417,10 +417,10 @@ AFFECT /qml/device/view/navigator/ActionHeader.qml
                         if (xhr.readyState !== XMLHttpRequest.DONE) return;
                         var answer = null;
                         try { answer = JSON.parse(xhr.responseText); } catch (e) {}
-                        console.log("Home cloud: " + path + " " + xhr.status);
+                        console.log("rmfakecloud-rs: " + path + " " + xhr.status);
                         var said = answer && answer.error ? String(answer.error) : "";
                         if (xhr.status === 0) { giveUp(qsTr("cannot reach the server")); return; }
-                        if (xhr.status === 401) { giveUp(qsTr("the server refused the token")); return; }
+                        if (xhr.status === 401) { giveUp(qsTr("repair it from the server's Tools")); return; }
                         answered(xhr.status, answer, said);
                     };
                     xhr.open("POST", server.base + path);
@@ -526,7 +526,7 @@ AFFECT /qml/device/view/navigator/MyFilesMoreFoldout.qml
                             }
                             return out.length === n ? out : [];
                         } catch (e) {
-                            console.log("Home cloud: selection not read: " + e);
+                            console.log("rmfakecloud-rs: selection not read: " + e);
                             return [];
                         }
                     }
@@ -589,9 +589,9 @@ AFFECT /qml/device/view/navigator/MyFilesMoreFoldout.qml
                         try {
                             var server = homeCloudMenu.drawWith(homeCloudArchive, serverPicture);
                             var cloud = cloudEntry !== null && homeCloudMenu.drawWith(cloudEntry, cloudPicture);
-                            console.log("Home cloud: archive icons drawn: server " + server + ", cloud " + cloud);
+                            console.log("rmfakecloud-rs: archive icons drawn: server " + server + ", cloud " + cloud);
                         } catch (e) {
-                            console.log("Home cloud: archive icons not drawn: " + e);
+                            console.log("rmfakecloud-rs: archive icons not drawn: " + e);
                         }
                     }
                     Component.onCompleted: {
@@ -604,7 +604,7 @@ AFFECT /qml/device/view/navigator/MyFilesMoreFoldout.qml
                             }
                         } catch (e) {}
                         // which Archive to server the menu has, said once each time it opens
-                        console.log("Home cloud: Archive to server " + (another() ? "is rMObsidian's own here" : "is this patch's"));
+                        console.log("rmfakecloud-rs: Archive to server " + (another() ? "is rMObsidian's own here" : "is this patch's"));
                         // once this entry has built its own icon from archiveIcon
                         Qt.callLater(drawIcons);
                     }

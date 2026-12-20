@@ -371,8 +371,11 @@ pub fn start(st: Arc<Storage>, db: Arc<Db>, cfg: Arc<Config>, events: &crate::ev
                         let mut budget = hourly.min(left);
                         let before = budget;
                         let generation = db.search_generation(&uid).unwrap_or(0);
-                        if let Err(e) = index_user(&st, &db, &cfg, &uid, &mut budget).await {
-                            tracing::warn!("search index of {uid}: {e}");
+                        match crate::supervise::pass("search", index_user(&st, &db, &cfg, &uid, &mut budget)).await {
+                            Some(Err(e)) => tracing::warn!("search index of {uid}: {e}"),
+                            Some(Ok(_)) => {}
+                            // read again at the next start, or at the account's next sync
+                            None => {}
                         }
                         let now = db.search_generation(&uid).unwrap_or(0);
                         if handwriting_enabled(&cfg) && now > generation {

@@ -1,7 +1,9 @@
 // The Backups tab (docs/design/spec.html and the prototype's Backups): the tablet's documents and settings kept on this
 // server. Back up now shows its progress where it was pressed and leaves a result that stays; each backup in the list
-// can be put back, downloaded or deleted; a file downloaded before can be loaded back. Every action goes through the
-// action pattern. A backup or a put back runs on the server on its own: the page follows it, also after a reload.
+// can be restored, downloaded or deleted; a file downloaded before can be loaded back. Every action goes through the
+// action pattern. A backup or a restore runs on the server on its own: the page follows it, also after a reload. The one
+// word for putting a backup on the tablet is Restore; the code's own names (putBack, takeBack, the "restore" job and
+// the /replaced routes) stay, as stored timelines and the api carry them.
 import { useCallback, useEffect, useRef, useState } from "react";
 import apiService from "../../services/api.service";
 import constants from "../../common/constants";
@@ -41,22 +43,24 @@ const moved = (j) => {
   const bytes = j && j.done > 0 && j.done < j.total ? `${size(j.done)} of ${j.kind === "backup" ? "about " : ""}${size(j.total)}` : "";
   return [bytes, j?.files ? files(j.files) : ""].filter(Boolean).join(" · ");
 };
+// what the server said, folded under Details: the line itself says what failed in plain words
+const details = (why) => <details><summary>Details</summary>{why}</details>;
 // how a job that ended went, as a result line
 const ended = (j, backups) => {
-  if (j.error) return { failed: true, title: `The ${j.kind === "backup" ? "backup" : "put back"} did not finish`, sub: j.error };
+  if (j.error) return { failed: true, title: j.kind === "backup" ? "Backup did not finish" : "Restore did not finish", sub: details(j.error) };
   if (j.kind === "backup") {
     const kept = backups.find((b) => b.name === j.ended);
     return { title: `Backed up ${when(j.ended)}`, sub: [j.files ? files(j.files) : "", kept ? size(kept.size) : "", "checked"].filter(Boolean).join(" · ") };
   }
   const note = j.ended && j.ended !== "restored" ? j.ended.replace("restored, ", "") : "";
-  return { title: "Put back", sub: [j.files ? files(j.files) : "", note || "its app restarted"].filter(Boolean).join(" · ") };
+  return { title: "Restored", sub: [j.files ? files(j.files) : "", note || "reMarkable UI restarted"].filter(Boolean).join(" · ") };
 };
 
 // a running job as the server tells it
 function JobProgress({ job, name }) {
   const steps = STEPS[job.kind] || [job.stepName || "Working"];
   const at = Math.max(0, (job.step || 1) - 1);
-  return <Progress step={`${job.kind === "backup" ? "Backing up" : `Putting back on ${name}`}: ${job.stepName || "starting"}`} pct={percent(job)} steps={steps} at={at} detail={moved(job) || undefined} />;
+  return <Progress step={`${job.kind === "backup" ? "Backing up" : `Restoring ${name}`}: ${job.stepName || "starting"}`} pct={percent(job)} steps={steps} at={at} detail={moved(job) || undefined} />;
 }
 
 export function Backups({ device, link, name }) {
@@ -70,7 +74,7 @@ export function Backups({ device, link, name }) {
   const running = !!job && !job.ended;
   useWhileVisible(read, running ? 1000 : 30000);
 
-  // what put backs replaced, kept on the tablet for 30 days, and a put back that was cut off
+  // what restores replaced, kept on the tablet for 30 days, and a restore that was cut off
   const [replaced, setReplaced] = useState([]);
   const [pending, setPending] = useState(false);
   const askReplaced = useCallback(() => apiService.tabletReplaced(id).then((r) => { setReplaced(r.replaced || []); setPending(!!r.pending); }), [id]);
@@ -172,7 +176,7 @@ export function Backups({ device, link, name }) {
   const top = running && !mine
     ? <JobProgress job={job} name={name} />
     : running && job.kind !== "backup"
-    ? <Row keep icon="archive" title={`Putting back on ${name}`} />
+    ? <Row keep icon="archive" title={`Restoring ${name}`} />
     : stale
     ? <Result failed={stale.failed} title={stale.title} sub={stale.sub}><Button small variant="quiet" onClick={again}>Dismiss</Button></Result>
     : linked
@@ -192,19 +196,18 @@ export function Backups({ device, link, name }) {
       {pending && linked && (
         <div style={{ marginBottom: "var(--s-3)" }}><Notice kind="warn" action={(
           <Action spec={{
-            title: "Finish the put back?",
-            does: "The rest of its documents go in.",
-            tablet: "Restarts its app once",
+            title: "Finish restore?",
+            tablet: "Restarts reMarkable UI",
             restart: true,
-            go: "Finish it",
+            go: "Finish restore",
             steps: ["Swapping the documents in"],
-            run: async () => { await apiService.finishPutBack(id); await readReplaced(); return { done: "Put back finished" }; },
-          }} label="Finish it" small />
+            run: async () => { await apiService.finishPutBack(id); await readReplaced(); return { done: "Restore finished" }; },
+          }} label="Finish restore" small />
         )}>
-          A put back was cut off before it finished.
+          Restore did not finish
         </Notice></div>
       )}
-      {linked && !canPutBack && <div style={{ marginBottom: "var(--s-3)" }}><Notice kind="info">Put back waits until the link is tested on this tablet's software.</Notice></div>}
+      {linked && !canPutBack && <div style={{ marginBottom: "var(--s-3)" }}><Notice kind="info">Restore waits for a link tested on this reMarkable OS</Notice></div>}
 
       <Group>
         {top}
@@ -247,25 +250,25 @@ export function Backups({ device, link, name }) {
   );
 }
 
-// One kept backup: Put back, Download and Delete, each through the action pattern.
+// One kept backup: Restore, Download and Delete, each through the action pattern.
 function BackupRow({ id, name, b, canPutBack, follow, onList, onDone }) {
   const day = when(b.name);
   const putBack = {
     kind: "putBack",
-    title: `Put back the backup of ${day}?`,
-    does: "Documents changed since go back to how they were then; the newer copies stay on the tablet for 30 days and can be taken back here. Documents made since stay. Its settings come back as a copy.",
-    tablet: `${name} restarts its app once · what it replaces stays on it for 30 days`,
+    title: `Restore the backup of ${day}?`,
+    does: "Documents changed since go back to that day. Undo restore brings the newer copies back for 30 days.",
+    tablet: "Restarts reMarkable UI",
     restart: true,
     danger: true,
-    go: "Put back",
+    go: "Restore",
     steps: STEPS.restore,
-    // a backup from before a reset goes on only with this ticked; Put back waits for it
-    extra: b.otherTablet && <p className="sheet-text">This backup was made before {name} was reset or replaced. Its documents and settings go onto the tablet linked now.</p>,
-    requires: b.otherTablet ? "Put a backup from before the reset on it" : undefined,
-    failed: (e) => `The put back did not finish: ${e.message}`,
+    // a backup from before a reset goes on only with this ticked; Restore waits for it
+    extra: b.otherTablet && <p className="sheet-text">Made before {name} was reset or replaced.</p>,
+    requires: b.otherTablet ? "Restore a backup from before the reset" : undefined,
+    failed: (e) => `Restore did not finish: ${e.message}`,
     run: async (report) => {
       const r = await follow(() => apiService.restoreTabletBackup(id, b.name, b.otherTablet), report);
-      return { done: `Put back the backup of ${day}`, sub: r.sub, next: <Button small variant="quiet" onClick={onDone}>Dismiss</Button> };
+      return { done: `Restored the backup of ${day}`, sub: r.sub, next: <Button small variant="quiet" onClick={onDone}>Dismiss</Button> };
     },
   };
   const download = {
@@ -284,24 +287,25 @@ function BackupRow({ id, name, b, canPutBack, follow, onList, onDone }) {
   };
   const remove = {
     title: `Delete the backup of ${day}?`,
-    does: "It leaves this server. This can not be undone.",
     tablet: "Nothing is sent to the tablet",
     danger: true,
+    // it can not be undone, so Delete waits for the tick
+    requires: "Delete this backup for good",
     go: "Delete",
     run: async () => { onList(await apiService.deleteTabletBackup(id, b.name)); return { done: "Backup deleted" }; },
   };
   const sub = [size(b.size), b.otherTablet ? "made before this tablet was reset or replaced" : ""].filter(Boolean).join(" · ");
   return (
-    <Action spec={putBack} label="Put back">
+    <Action spec={putBack} label="Restore">
       {(pressPutBack) => (
         <Action spec={download} label="Download">
           {(pressDownload) => (
             <Action spec={remove} label="Delete">
               {(pressDelete) => (
                 <Row title={day} sub={sub}>
-                  {canPutBack && <Button small onClick={pressPutBack}>Put back</Button>}
+                  {canPutBack && <Button small onClick={pressPutBack}>Restore</Button>}
                   <Button small variant="quiet" icon="download" label={`Download ${day}`} onClick={pressDownload} />
-                  <Button small variant="quiet" icon="trash" label={`Delete ${day}`} onClick={pressDelete} />
+                  <Button small variant="danger" icon="trash" label={`Delete ${day}`} onClick={pressDelete} />
                 </Row>
               )}
             </Action>
@@ -312,30 +316,30 @@ function BackupRow({ id, name, b, canPutBack, follow, onList, onDone }) {
   );
 }
 
-// Documents a put back replaced, kept on the tablet: taken back on a press.
+// Documents a restore replaced, kept on the tablet: brought back on a press (Undo restore).
 function ReplacedRow({ id, name, r, onDone }) {
   const docs = r.documents === 1 ? "1 document" : `${r.documents} documents`;
   const from = madeAt(r.name);
   const until = from ? new Date(from.getTime() + 30 * 86400000).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
   return (
     <Action spec={{
-      title: `Take these ${docs} back?`,
-      does: `Puts back the ${docs} the put back of ${when(r.name)} replaced. The ones there now are kept here, so this can be taken back too.`,
-      tablet: `${name} restarts its app once`,
+      title: `Undo the restore of ${when(r.name)}?`,
+      does: `Brings back ${docs}. The ones there now are kept here, so this can be undone too.`,
+      tablet: "Restarts reMarkable UI",
       restart: true,
       danger: true,
-      go: "Take back",
-      steps: ["Taking them back"],
+      go: "Undo restore",
+      steps: ["Undoing the restore"],
       run: async () => {
         const done = await apiService.takeBackReplaced(id, r.name);
         onDone();
-        if (!done.complete) throw new Error("some documents could not be taken back and stay as they were");
-        return { done: "Documents taken back" };
+        if (!done.complete) throw new Error("some documents could not be brought back and stay as they were");
+        return { done: "Restore undone" };
       },
-    }} label="Take back">
+    }} label="Undo restore">
       {(press) => (
         <Row title={docs} sub={[when(r.name), size(r.size), until ? `kept until ${until}` : ""].filter(Boolean).join(" · ")}>
-          <Button small onClick={press}>Take back</Button>
+          <Button small onClick={press}>Undo restore</Button>
         </Row>
       )}
     </Action>

@@ -8,7 +8,7 @@ use base64::Engine;
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 pub const DEFAULT_API: &str = "https://www.paprikaapp.com/api";
@@ -164,7 +164,7 @@ impl Client {
         let Some(token) = body.pointer("/result/token").and_then(Value::as_str).filter(|t| !t.is_empty()) else {
             return Err(if status >= 500 { Error::Other(format!("Paprika's sign-in answered HTTP {status}")) } else { Error::Login(format!("Paprika refused the e-mail address or password (HTTP {status})")) });
         };
-        *self.token.lock().unwrap() = Some(token.to_string());
+        *self.token.lock() = Some(token.to_string());
         if let Some(f) = &self.token_file {
             // write_atomic makes it 0600
             let _ = crate::storage::write_atomic(f, token.as_bytes());
@@ -174,10 +174,10 @@ impl Client {
 
     /// A request with the kept token, signing in again once when it has expired.
     async fn call(&self, method: reqwest::Method, path: &str, body: Option<(Vec<u8>, String)>) -> Result<Value, Error> {
-        if self.token.lock().unwrap().is_none() {
+        if self.token.lock().is_none() {
             self.login().await?;
         }
-        let bearer = || self.token.lock().unwrap().as_ref().map(|t| format!("Bearer {t}"));
+        let bearer = || self.token.lock().as_ref().map(|t| format!("Bearer {t}"));
         let (mut status, mut value) = self.send(method.clone(), path, body.clone(), bearer()).await?;
         if status == 401 {
             self.login().await?;
