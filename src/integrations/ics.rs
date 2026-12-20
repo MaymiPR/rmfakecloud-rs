@@ -1,7 +1,7 @@
 //! Calendar integration: reads an ICS feed and lists the events of a time window (recurrences expanded).
 
 use anyhow::{bail, Result};
-use chrono::{DateTime, Duration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc};
 use chrono_tz::Tz;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -223,27 +223,115 @@ fn windows_zone(name: &str) -> Option<&'static str> {
     })
 }
 
-fn load_timezone(tzid: &str) -> Tz {
+/// The zone of an event's times: a named zone, or a fixed offset from UTC (TZID=GMT-0700), which a named zone can
+/// not carry when it is a half or quarter hour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Zone {
+    Named(Tz),
+    Fixed(FixedOffset),
+}
+
+const UTC_ZONE: Zone = Zone::Named(Tz::UTC);
+
+/// A zone's offset at an instant, with the zone it belongs to.
+#[derive(Clone, Copy, Debug)]
+struct ZoneOffset {
+    zone: Zone,
+    fixed: FixedOffset,
+}
+
+impl Offset for ZoneOffset {
+    fn fix(&self) -> FixedOffset {
+        self.fixed
+    }
+}
+
+impl std::fmt::Display for ZoneOffset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.fixed.fmt(f)
+    }
+}
+
+impl TimeZone for Zone {
+    type Offset = ZoneOffset;
+
+    fn from_offset(offset: &ZoneOffset) -> Zone {
+        offset.zone
+    }
+
+    fn offset_from_local_date(&self, local: &NaiveDate) -> LocalResult<ZoneOffset> {
+        match local.and_hms_opt(0, 0, 0) {
+            Some(n) => self.offset_from_local_datetime(&n),
+            None => LocalResult::None,
+        }
+    }
+
+    fn offset_from_local_datetime(&self, local: &NaiveDateTime) -> LocalResult<ZoneOffset> {
+        match *self {
+            Zone::Named(tz) => tz.offset_from_local_datetime(local).map(|o| ZoneOffset { zone: *self, fixed: o.fix() }),
+            Zone::Fixed(fixed) => LocalResult::Single(ZoneOffset { zone: *self, fixed }),
+        }
+    }
+
+    fn offset_from_utc_date(&self, utc: &NaiveDate) -> ZoneOffset {
+        self.offset_from_utc_datetime(&utc.and_time(chrono::NaiveTime::MIN))
+    }
+
+    fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> ZoneOffset {
+        let fixed = match *self {
+            Zone::Named(tz) => tz.offset_from_utc_datetime(utc).fix(),
+            Zone::Fixed(fixed) => fixed,
+        };
+        ZoneOffset { zone: *self, fixed }
+    }
+}
+
+/// TZID=GMT+HH:MM or GMT-HHMM, as some calendars write a fixed offset. GMT-0700 is UTC-7, the reverse of IANA's
+/// Etc/GMT+7.
+fn gmt_offset(tzid: &str) -> Option<FixedOffset> {
+    let rest = tzid.strip_prefix("GMT")?;
+    let (sign, rest) = match rest.as_bytes().first()? {
+        b'+' => (1, &rest[1..]),
+        b'-' => (-1, &rest[1..]),
+        _ => return None,
+    };
+    let digits = match rest.as_bytes() {
+        [h1, h2, b':', m1, m2] => [*h1, *h2, *m1, *m2],
+        [h1, h2, m1, m2] => [*h1, *h2, *m1, *m2],
+        _ => return None,
+    };
+    if !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let n = |a: u8, b: u8| i32::from(a - b'0') * 10 + i32::from(b - b'0');
+    FixedOffset::east_opt(sign * (n(digits[0], digits[1]) * 3600 + n(digits[2], digits[3]) * 60))
+}
+
+fn load_timezone(tzid: &str) -> Zone {
     let tzid = tzid.trim_matches('"');
-    tzid.parse::<Tz>().ok().or_else(|| windows_zone(tzid).and_then(|z| z.parse().ok())).unwrap_or_else(|| {
-        tracing::warn!("[ics] unknown timezone {tzid:?}, falling back to UTC");
-        Tz::UTC
-    })
+    if let Some(tz) = tzid.parse::<Tz>().ok().or_else(|| windows_zone(tzid).and_then(|z| z.parse().ok())) {
+        return Zone::Named(tz);
+    }
+    if let Some(fixed) = gmt_offset(tzid) {
+        return Zone::Fixed(fixed);
+    }
+    tracing::warn!("[ics] unknown timezone {tzid:?}, falling back to UTC");
+    UTC_ZONE
 }
 
 /// A DTSTART/DTEND style value in its own zone.
-fn parse_time(p: &Prop) -> Option<DateTime<Tz>> {
+fn parse_time(p: &Prop) -> Option<DateTime<Zone>> {
     let v = p.value.trim();
     if v.len() == 8 {
         let d = NaiveDate::parse_from_str(v, "%Y%m%d").ok()?;
-        return Tz::UTC.from_local_datetime(&d.and_hms_opt(0, 0, 0)?).single();
+        return UTC_ZONE.from_local_datetime(&d.and_hms_opt(0, 0, 0)?).single();
     }
     if let Some(utc) = v.strip_suffix('Z') {
         let n = NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok()?;
-        return Some(Tz::UTC.from_utc_datetime(&n));
+        return Some(UTC_ZONE.from_utc_datetime(&n));
     }
     let n = NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok()?;
-    let tz = p.params.get("TZID").map(|t| load_timezone(t)).unwrap_or(Tz::UTC);
+    let tz = p.params.get("TZID").map(|t| load_timezone(t)).unwrap_or(UTC_ZONE);
     // a local time skipped or repeated by a DST change resolves to the earlier instant
     tz.from_local_datetime(&n).earliest().or_else(|| tz.from_local_datetime(&(n + Duration::hours(1))).earliest())
 }
@@ -282,14 +370,14 @@ struct RawEvent {
     uid: String,
     summary: String,
     location: String,
-    start: Option<DateTime<Tz>>,
-    end: Option<DateTime<Tz>>,
+    start: Option<DateTime<Zone>>,
+    end: Option<DateTime<Zone>>,
     all_day: bool,
     rrule: Option<String>,
-    exdates: Vec<DateTime<Tz>>,
-    recurrence_id: Option<DateTime<Tz>>,
-    last_modified: Option<DateTime<Tz>>,
-    stamp: Option<DateTime<Tz>>,
+    exdates: Vec<DateTime<Zone>>,
+    recurrence_id: Option<DateTime<Zone>>,
+    last_modified: Option<DateTime<Zone>>,
+    stamp: Option<DateTime<Zone>>,
     organizer: Option<CalendarPerson>,
     attendees: Vec<(CalendarPerson, String)>,
     cancelled: bool,
@@ -373,10 +461,16 @@ fn parse_events(ics: &str) -> Vec<RawEvent> {
 }
 
 /// Occurrence starts of a recurring event that can touch the window.
-fn occurrences(e: &RawEvent, start: DateTime<Tz>, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<DateTime<Tz>> {
+fn occurrences(e: &RawEvent, start: DateTime<Zone>, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<DateTime<Zone>> {
     let Some(rule) = &e.rrule else { return vec![start] };
     let tz = start.timezone();
-    let dtstart = if tz == Tz::UTC { format!("DTSTART:{}", start.format("%Y%m%dT%H%M%SZ")) } else { format!("DTSTART;TZID={}:{}", tz.name(), start.format("%Y%m%dT%H%M%S")) };
+    // a fixed offset has no daylight saving, so its rule is expanded on its wall clock written as UTC (BYDAY and
+    // BYHOUR stay on the event's own day and hour), and the window and the results are moved by the offset
+    let (dtstart, shift) = match tz {
+        Zone::Named(Tz::UTC) => (format!("DTSTART:{}", start.format("%Y%m%dT%H%M%SZ")), Duration::zero()),
+        Zone::Named(named) => (format!("DTSTART;TZID={}:{}", named.name(), start.format("%Y%m%dT%H%M%S")), Duration::zero()),
+        Zone::Fixed(fixed) => (format!("DTSTART:{}", start.format("%Y%m%dT%H%M%SZ")), Duration::seconds(fixed.local_minus_utc().into())),
+    };
     let set = match format!("{dtstart}\nRRULE:{rule}").parse::<rrule::RRuleSet>() {
         Ok(s) => s,
         Err(err) => {
@@ -385,18 +479,18 @@ fn occurrences(e: &RawEvent, start: DateTime<Tz>, from: DateTime<Utc>, to: DateT
         }
     };
     let utc = rrule::Tz::UTC;
-    let result = set.after(from.with_timezone(&utc)).before(to.with_timezone(&utc)).all(2000);
-    result.dates.into_iter().map(|d| d.with_timezone(&Utc).with_timezone(&tz)).collect()
+    let result = set.after((from + shift).with_timezone(&utc)).before((to + shift).with_timezone(&utc)).all(2000);
+    result.dates.into_iter().map(|d| (d.with_timezone(&Utc) - shift).with_timezone(&tz)).collect()
 }
 
 const UTC_FMT: &str = "%Y-%m-%dT%H:%M:%SZ";
 
-fn local_fmt(t: DateTime<Tz>) -> String {
+fn local_fmt(t: DateTime<Zone>) -> String {
     let fixed: DateTime<FixedOffset> = t.fixed_offset();
     fixed.format("%Y-%m-%dT%H:%M:%S%:z").to_string()
 }
 
-fn convert(e: &RawEvent, start: DateTime<Tz>, end: DateTime<Tz>, recurring: bool) -> CalendarEvent {
+fn convert(e: &RawEvent, start: DateTime<Zone>, end: DateTime<Zone>, recurring: bool) -> CalendarEvent {
     let last_mod = e.last_modified.or(e.stamp).map(|t| t.with_timezone(&Utc)).unwrap_or_else(Utc::now);
     let mut response_status = "accepted";
     for (_, status) in &e.attendees {
@@ -496,6 +590,55 @@ mod tests {
         assert_eq!(parse_duration("-PT15M"), Some(Duration::minutes(-15)));
         assert!(parse_duration("15M").is_none());
         assert!(events_in_window("not a calendar", utc("2026-01-01T00:00:00Z"), utc("2026-01-02T00:00:00Z")).is_empty());
-        assert_eq!(load_timezone("Nowhere/None"), Tz::UTC);
+        assert_eq!(load_timezone("Nowhere/None"), UTC_ZONE);
+    }
+
+    fn feed(events: &str) -> String {
+        format!("BEGIN:VCALENDAR\r\n{events}END:VCALENDAR\r\n")
+    }
+
+    // upstream's TestQuotedWindowsTimezone (#525)
+    #[test]
+    fn a_quoted_windows_zone_is_read() {
+        let ics = feed("BEGIN:VEVENT\r\nUID:quoted-tz-1\r\nSUMMARY:Townhall\r\nDTSTART;TZID=\"Central Standard Time\":20261214T090000\r\nDTEND;TZID=\"Central Standard Time\":20261214T100000\r\nDTSTAMP:20261201T100000Z\r\nEND:VEVENT\r\n");
+        let events = events_in_window(&ics, utc("2026-12-14T00:00:00Z"), utc("2026-12-15T00:00:00Z"));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].start_time_utc, "2026-12-14T15:00:00Z");
+        assert_eq!(events[0].start_time, "2026-12-14T09:00:00-06:00");
+    }
+
+    // upstream's TestGMTOffsetTimezone (#525): GMT-0700 is UTC-7, and a half hour offset is kept
+    #[test]
+    fn a_gmt_offset_zone_is_a_fixed_offset() {
+        let ics = feed("BEGIN:VEVENT\r\nUID:gmt-offset-1\r\nSUMMARY:Ticket: Ice Castles\r\nDTSTART;TZID=GMT-0700:20261230T150000\r\nDTEND;TZID=GMT-0700:20261230T153000\r\nDTSTAMP:20261201T100000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:gmt-offset-2\r\nSUMMARY:Flight\r\nDTSTART;TZID=GMT+0530:20261231T090000\r\nDTEND;TZID=GMT+0530:20261231T100000\r\nDTSTAMP:20261201T100000Z\r\nEND:VEVENT\r\n");
+        let events = events_in_window(&ics, utc("2026-12-30T00:00:00Z"), utc("2027-01-01T00:00:00Z"));
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].start_time_utc, "2026-12-30T22:00:00Z");
+        assert_eq!(events[0].start_time, "2026-12-30T15:00:00-07:00");
+        assert_eq!(events[1].start_time_utc, "2026-12-31T03:30:00Z");
+        assert_eq!(events[1].start_time, "2026-12-31T09:00:00+05:30");
+        assert_eq!(gmt_offset("GMT+05:30"), FixedOffset::east_opt(5 * 3600 + 30 * 60));
+        assert_eq!(gmt_offset("GMT-07:00"), FixedOffset::west_opt(7 * 3600));
+        for bad in ["GMT", "GMT+7", "GMT+070", "GMT+07:0", "GMT 0700", "UTC-0700", "GMT-07:00x"] {
+            assert_eq!(gmt_offset(bad), None, "{bad}");
+        }
+        assert_eq!(load_timezone("GMT-0700"), Zone::Fixed(FixedOffset::west_opt(7 * 3600).unwrap()));
+    }
+
+    // a weekly rule on a fixed offset stays on the event's own day, where UTC is already the next one
+    #[test]
+    fn a_rule_on_a_fixed_offset_keeps_its_day() {
+        let ics = feed("BEGIN:VEVENT\r\nUID:late\r\nSUMMARY:Late call\r\nDTSTART;TZID=GMT-0700:20261201T230000\r\nDTEND;TZID=GMT-0700:20261201T233000\r\nRRULE:FREQ=WEEKLY;BYDAY=TU\r\nEND:VEVENT\r\n");
+        let events = events_in_window(&ics, utc("2026-12-07T00:00:00Z"), utc("2026-12-14T00:00:00Z"));
+        let starts: Vec<&str> = events.iter().map(|e| e.start_time.as_str()).collect();
+        assert_eq!(starts, ["2026-12-08T23:00:00-07:00"]);
+    }
+
+    // upstream's TestLocationNewlineUnescaped (#525)
+    #[test]
+    fn a_location_keeps_its_line_breaks() {
+        let ics = feed("BEGIN:VEVENT\r\nUID:location-newline-1\r\nSUMMARY:Guitar Lessons\r\nLOCATION:19515 E Parker Square Dr\\nParker\\, CO 80134\r\nDTSTART:20261213T180000Z\r\nDTEND:20261213T190000Z\r\nDTSTAMP:20261201T100000Z\r\nEND:VEVENT\r\n");
+        let events = events_in_window(&ics, utc("2026-12-13T00:00:00Z"), utc("2026-12-14T00:00:00Z"));
+        assert_eq!(events[0].locations, ["19515 E Parker Square Dr\nParker, CO 80134"]);
     }
 }
