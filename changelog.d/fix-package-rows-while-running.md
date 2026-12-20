@@ -8,4 +8,7 @@
   writes an error there; the server log says it instead.
 - A refusal names the running action in words ("installing Tailscale"), and "When something is off" says what runs
   rather than "Nothing needs you".
-- A Tailscale install cut while its programs are sent to the tablet says so, and the log names that step.
+- Tailscale's programs are sent while the tablet's answer is read: a tablet that refuses them before it reads them
+  says why at once, instead of the install waiting ten minutes and saying the tablet did not answer. A send that
+  stops moving ends after two minutes, the whole send after 30. The row shows the bytes sent, and a failure and the
+  log name the step and how much was sent.

@@ -180,6 +180,11 @@ const VELLUM_READ: Duration = Duration::from_secs(60);
 const TAILSCALE_REREAD: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const TAILSCALE_REREAD: Duration = Duration::from_millis(50);
+/// How long the tablet takes to check Tailscale's programs once all are sent: their sum, their unpacking and each
+/// saying its version (10 s at most each).
+const TAILSCALE_CHECKS: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 120 });
+/// The whole send of Tailscale's programs, at most: a send that moves stops only at [`STALL`] without a byte moving.
+const TAILSCALE_SEND: Duration = Duration::from_secs(30 * 60);
 /// The mark in a tablet's folder of the action that runs on it now, written once the action holds the tablet and
 /// removed when it ends; a server that stops meanwhile leaves it, and its next start says the action did not finish.
 struct Running(Option<PathBuf>);
@@ -1597,7 +1602,7 @@ impl Conn {
     /// leaving the send waiting for room the tablet never gives. `progress` counts the bytes sent and `sent` is
     /// called once all are; the send fails when no byte moves for `STALL`, the answer after it when none comes in
     /// `after`, and the whole in `limit`.
-    pub async fn run_sending(&mut self, command: &str, mut source: tokio::fs::File, progress: &std::sync::atomic::AtomicU64, sent: impl FnOnce(), after: Duration, limit: Duration) -> Result<Output, LinkError> {
+    pub async fn run_sending(&mut self, command: &str, mut source: impl tokio::io::AsyncRead + Unpin, progress: &std::sync::atomic::AtomicU64, sent: impl FnOnce(), after: Duration, limit: Duration) -> Result<Output, LinkError> {
         use std::sync::atomic::Ordering::Relaxed;
         use tokio::io::AsyncReadExt;
         use tokio::time::Instant;
@@ -1844,6 +1849,8 @@ pub struct Links {
     /// the tablets an action runs on now, with what it is in a few words: one action at a time on each, a second one
     /// is refused, saying which one holds it
     busy: crate::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// what an action sends the tablet now, by device: the bytes sent so far and of how many, for its row
+    sending: crate::sync::Mutex<std::collections::HashMap<String, (std::sync::Arc<std::sync::atomic::AtomicU64>, u64)>>,
     /// the OS image downloads running, by device: their file and how to stop them; one at a time on each
     pub(crate) downloads: Mutex<std::collections::HashMap<String, (PathBuf, tokio::task::AbortHandle)>>,
     /// The free space tests pretend the data disk has, one reading after another; the last stays.
@@ -1910,6 +1917,7 @@ impl Links {
             anyway: false,
             jobs: Mutex::default(),
             busy: crate::sync::Mutex::new(std::collections::HashMap::new()),
+            sending: crate::sync::Mutex::new(std::collections::HashMap::new()),
             downloads: Mutex::default(),
             #[cfg(test)]
             fake_free: crate::sync::Mutex::new(Vec::new()),
@@ -1939,6 +1947,11 @@ impl Links {
 
     pub(crate) fn give_back(&self, device: &str) {
         self.busy.lock().remove(device);
+    }
+
+    /// What an action sends the tablet now: the bytes sent and of how many; none when it sends nothing.
+    pub fn sent(&self, device: &str) -> Option<(u64, u64)> {
+        self.sending.lock().get(device).map(|(n, of)| (n.load(std::sync::atomic::Ordering::Relaxed), *of))
     }
 
     /// What holds the tablet now, in a few words; none when nothing does.
@@ -3279,11 +3292,25 @@ impl Links {
                     if done.is_none() {
                         let mut conn = Self::reach(&info).await?;
                         conn.key(&key).await?;
+                        tracing::info!(target: "audit", "tablet link: install-tailscale of device {device}: downloading Tailscale {}", tailscale::VERSION);
                         let (archive, sum) = tailscale::fetch(&info.board).await.map_err(LinkError::Refused)?;
-                        // the step is named in the log and in a failure, so a cut upload is told from a cut setup
-                        tracing::info!(target: "audit", "tablet link: install-tailscale of device {device}: sending {} MB", archive.len() / 1_000_000);
-                        let out = conn.run_for(&format!("tailscale-file {sum}"), &archive, VELLUM_WRITE).await.map_err(|e| match e {
-                            LinkError::Failed(m) => LinkError::Failed(format!("{m} while Tailscale's programs were sent to it; nothing on the tablet changed")),
+                        // sent while the tablet's answer is read: a refusal before it reads (its lock, its free space)
+                        // ends the send with what it said, and no byte moving for STALL ends it too; the step and the
+                        // bytes sent are in the log, on the row and in a failure, so a cut send is told from a cut setup
+                        let total = archive.len() as u64;
+                        let sent = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+                        self.sending.lock().insert(device.to_string(), (sent.clone(), total));
+                        tracing::info!(target: "audit", "tablet link: install-tailscale of device {device}: sending {} MB", total / 1_000_000);
+                        let out = conn.run_sending(&format!("tailscale-file {sum}"), archive.as_slice(), &sent, || {}, TAILSCALE_CHECKS, TAILSCALE_SEND).await;
+                        self.sending.lock().remove(device);
+                        let moved = sent.load(std::sync::atomic::Ordering::Relaxed);
+                        let mb = |n: u64| format!("{:.1}", n as f64 / 1_000_000.0);
+                        tracing::info!(target: "audit", "tablet link: install-tailscale of device {device}: sent {} of {} MB, {}", mb(moved), mb(total), match &out {
+                            Ok(o) => format!("the tablet said {:?}", o.code),
+                            Err(e) => e.to_string(),
+                        });
+                        let out = out.map_err(|e| match e {
+                            LinkError::Failed(m) => LinkError::Failed(format!("{m}, while Tailscale's programs were sent ({} of {} MB); nothing on the tablet changed", mb(moved), mb(total))),
                             other => other,
                         })?;
                         drop(archive);

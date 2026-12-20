@@ -17,7 +17,9 @@ import "./serverpackages.css";
 const RUNS = { install: "Installing", remove: "Removing", repair: "Repairing" };
 const runsWord = (running) => {
   const min = Math.max(0, Math.floor((Date.now() - Date.parse(running.since)) / 60000));
-  return `${RUNS[running.action.split("-")[0]] || "Running"} · ${min < 1 ? "under a minute" : `${min} min`}`;
+  const mb = (n) => (n / 1e6).toFixed(1);
+  const sent = running.total ? ` · ${mb(running.sent || 0)} of ${mb(running.total)} MB sent` : "";
+  return `${RUNS[running.action.split("-")[0]] || "Running"} · ${min < 1 ? "under a minute" : `${min} min`}${sent}`;
 };
 
 // a row's tone as the kit's mood

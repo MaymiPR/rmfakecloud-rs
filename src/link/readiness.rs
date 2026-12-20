@@ -185,6 +185,10 @@ async fn readiness(State(app): State<S>, admin: Admin, Path(device): Path<String
     if let (Some(busy), Some((action, since))) = (said["busy"].as_object_mut(), app.links.running_action(&device)) {
         busy.insert("action".into(), json!(action));
         busy.insert("since".into(), json!(since.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+        if let Some((sent, total)) = app.links.sent(&device) {
+            busy.insert("sent".into(), json!(sent));
+            busy.insert("total".into(), json!(total));
+        }
     }
     Json(said).into_response()
 }
