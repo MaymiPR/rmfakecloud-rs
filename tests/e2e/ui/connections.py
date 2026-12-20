@@ -123,15 +123,8 @@ if os.environ.get("E2E_OBSIDIAN_URI"):
     page.get_by_role("switch", name="Vault under Import files").click()
     page.wait_for_function("async () => !(await (await fetch('/ui/api/obsidian')).json()).importFiles", timeout=15000)
     check(True, "the vault leaves Import files with its switch")
-    menu = ob_open("ob-menu")
-    commands = menu.locator("pre[aria-label=Commands]").inner_text()
-    check("config.qml" in commands and "archive-server.svg" not in commands, "the menu entries are put on by hand with config.qml and the entry, and no icons")
-    with page.expect_download():
-        menu.get_by_role("button", name="Download the files").click()
-    menu.get_by_role("button", name="New config.qml").wait_for(timeout=15000)
-    menu.get_by_role("button", name="New config.qml").click()
-    check("stops working" in page.inner_text("dialog"), "making another config.qml asks first and says the old one stops working")
-    page.locator("dialog").get_by_role("button", name="Cancel").click()
+    check(page.locator("#ob-menu").count() == 0 and page.get_by_role("button", name="New config.qml").count() == 0,
+          "the page has no Menu entries group and no config.qml to download: the patches row is the one way")
     page.goto(base + "/connections/obsidian/vault")
     page.wait_for_selector("#ob-advanced .k-foldg-head[aria-expanded=true]", timeout=30000)
     check(True, "the old address of Advanced opens the page with Advanced open")
@@ -248,7 +241,7 @@ check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Needs y
 check(page.locator(".ob-folders").get_by_role("button", name="Choose folders").nth(1).is_visible() and page.get_by_role("switch", name="Vault under Import files").is_visible(),
       "the folders that sync are chosen on the page itself, not in a closed group")
 heads = [t.split("\n") for t in page.locator(".k-foldg-head").all_inner_texts()]
-check([h[0] for h in heads] == ["Notes on the reMarkable", "Notebooks in the vault", "Conflicts and removals", "Kept", "Advanced"]
+check([h[0] for h in heads] == ["reMarkable", "Obsidian Vault", "File management", "Advanced"]
       and page.locator(".k-foldg-head[aria-expanded=true]").count() == 0 and heads[0][1:] == ["Medium"] and heads[2][1:] == ["Ask · Trash"],
       "the rest is one list of groups, closed, each with one state word: %s" % heads)
 ob_open("ob-notes")
@@ -279,6 +272,12 @@ page.keyboard.press("Escape")
 page.locator(".k-row", has_text="Removals").get_by_role("button", name="Delete for good").click()
 check("no way back" in page.inner_text("dialog"), "deleting for good asks first and says there is no way back")
 page.locator("dialog").get_by_role("button", name="Cancel").click()
+rules = ob_open("ob-rules")
+check(not rules.get_by_role("switch", name="Keep handwriting").is_checked() and rules.locator(".k-row", has_text="Trash").count() >= 1 and rules.locator(".k-row", has_text="No longer synced").count() == 1,
+      "File management holds what was under Kept, and handwriting is not kept unless switched on")
+rules.get_by_role("switch", name="Keep handwriting").click()
+page.wait_for_timeout(300)
+check(actions and actions[-1] == {"type": "keepHandwriting", "target": "on"}, "Keep handwriting asks the server: %s" % actions[-1:])
 shot("obsidian-settings")
 page.set_viewport_size({"width": 375, "height": 800})
 wide = page.evaluate("() => document.documentElement.scrollWidth")
@@ -290,10 +289,9 @@ page.set_viewport_size({"width": 1280, "height": 800})
 # Update or Repair, as on the tablet's Tools
 vault["switch"] = {"token": False, "lastAsked": None}
 page.reload()
-menu = ob_open("ob-menu")
 patches = page.locator(".ob-now .k-row", has_text="rmObsidian patches")
-check("No linked tablet" in patches.inner_text() and patches.get_by_role("link", name="Devices").count() == 1 and menu.get_by_role("button", name="Download the files").count() == 1,
-      "with no linked tablet, the patches row says so and links Devices, and the menu entries are put on by hand")
+check("No linked tablet" in patches.inner_text() and patches.get_by_role("link", name="Devices").count() == 1 and page.get_by_role("button", name="Download the files").count() == 0,
+      "with no linked tablet, the patches row says so and links Devices, and nothing is put on by hand")
 check(page.locator(".ob-now .k-row").nth(1).inner_text().startswith("rmObsidian patches") and "Pause everything" in page.locator(".ob-now .k-row").nth(2).inner_text(),
       "the rmObsidian patches row is right above Pause everything")
 linked = {"device": "RM03B0000000000", "linked": True, "unpaired": False, "current": True, "version": "3.29.1.0", "product": "reMarkable Paper Pro Move", "tripletap": "", "obsidian": "", "paprika": "", "pairing": None, "pairExpired": False,
@@ -309,7 +307,6 @@ entries = page.locator(".ob-now .k-row", has_text="rmObsidian patches")
 entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
 check("Installed" in entries.inner_text() and "Version 7e2981fb" in entries.inner_text() and entries.get_by_role("button").count() == 1 and entries.get_by_role("link").count() == 0,
       "installed: the state, its version and the one button Repair")
-check(menu.locator(".k-row", has_text="Installed as an extra").count() == 0 and menu.locator(".k-row", has_text="rmObsidian patches").count() == 0, "the menu entries' fold no longer repeats the patches row")
 linked["configs"] = {"rmobsidian": {"state": "refused"}}
 page.reload()
 entries.get_by_role("button", name="Repair").wait_for(timeout=15000)

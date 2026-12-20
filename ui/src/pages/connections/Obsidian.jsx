@@ -1,7 +1,7 @@
-// Obsidian (layout A of the owner's pick): one page. On top how the sync is doing, the rmObsidian patches on each
-// linked tablet and Pause everything; then what needs you, then the folders that sync, shown open; everything else is
-// a list of groups that open one at a time, each closed group one row with one state word, as a tablet's Tools has
-// them. Every change but Import files is written to the plugin's settings file in the vault, so the plugin and this
+// Obsidian: one page. On top how the sync is doing, the rmObsidian patches on each linked tablet and Pause
+// everything; then what needs you, then the folders that sync, shown open; everything else is four groups that open
+// one at a time, as a tablet's Tools has them: reMarkable, Obsidian Vault, File management and Advanced. The menu
+// entries reach a tablet through the rmObsidian patches row only. Every change but Import files is written to the plugin's settings file in the vault, so the plugin and this
 // page agree. The old addresses of its sub-pages open it too, the Advanced one with Advanced open.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useHistory, useParams } from "react-router-dom";
@@ -13,10 +13,10 @@ import { toast, reason } from "../../ui/toast";
 import { ago } from "../../ui/time";
 import { useLiveReload } from "../../ui/live";
 import useWhileVisible from "../../ui/useWhileVisible";
-import { RMOBSIDIAN, copy, downloadAll, useTablet } from "../../ui/clientFiles";
-import { Button, Empty, Field, Fold, Folds, Group, LinkButton, Loading, Notice, PageHead, Row, Select, SetupSteps, Status, Switch } from "../../ui/kit";
+import { copy } from "../../ui/clientFiles";
+import { Button, Empty, Field, Folds, Group, LinkButton, Loading, Notice, PageHead, Row, Select, Status, Switch } from "../../ui/kit";
 import { obsidianState } from "./integrationStates";
-import { Back, Copy, NoTablet, Section, TabletPiece } from "./parts";
+import { Back, NoTablet, Section, TabletPiece } from "./parts";
 
 const CONFLICT_MODES = {
   ask: "Always ask me",
@@ -27,9 +27,6 @@ const CONFLICT_MODES = {
 const COPY_DELETED = { keep: "Keep the original, stop syncing", restore: "Bring the copy back", delete: "Delete the original too" };
 const TEXT_SIZES = { small: "Small", medium: "Medium", large: "Large" };
 const ROOT_NAME = "Root";
-const QMD = RMOBSIDIAN.file;
-const CONFIG_DIR = "/home/root/.config/rmobsidian";
-const QMD_DIR = "/home/root/xovi/exthome/qt-resource-rebuilder";
 const nameOf = (note) => note.split("/").pop().replace(/\.md$/, "");
 const when = (seconds) => ago(new Date(seconds * 1000).toISOString());
 // the rule for a note changed in both places, and how things are removed, in a word each
@@ -173,63 +170,6 @@ function FolderDialog({ heading, explain, rootHint, emptyHint, folders, current,
 }
 
 
-// config.qml (this server's address and a key) and the menu entry, downloaded together. A key that exists is only
-// replaced after a question: the menu entries on the tablet stop until they get the new file.
-function FilesAction({ has, label, onMade }) {
-  return (
-    <Action label={label} variant={has ? "quiet" : "primary"} small confirm={has} spec={{
-      title: "Make a new config.qml?", go: "Make a new file", steps: ["Making a key", "Fetching the menu entry"],
-      does: `config.qml downloads with a new key, and ${QMD} with it. The old key stops working at once.`,
-      tablet: "Its menu entries answer \"The server refused the token\" until the new config.qml is in place. Repair does that for a linked tablet.",
-      failed: (e) => reason(e),
-      run: async (report) => {
-        report(0);
-        const files = { "config.qml": (await apiService.obsidianToken()).configQml };
-        report(1);
-        let missing = false;
-        try {
-          const r = await fetch(RMOBSIDIAN.url);
-          if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
-          files[QMD] = await r.text();
-        } catch { missing = true; }
-        downloadAll(files);
-        onMade();
-        return missing
-          ? { done: "config.qml is downloaded", sub: `${QMD} could not be fetched from GitHub: save it from its link in step 1.` }
-          : { done: `config.qml and ${QMD} are downloaded` };
-      },
-    }} />
-  );
-}
-
-// The menu entries put on a tablet that is not linked, by hand.
-function ByHand({ sw, onMade }) {
-  const [tablet, setTablet, at] = useTablet();
-  // a file made here stays offered as made, with its result, after the page reads that a key exists
-  const [first] = useState(!sw.token);
-  const commands = [
-    `ssh ${at} "mkdir -p ${CONFIG_DIR} ${QMD_DIR}"`,
-    `scp config.qml ${QMD} ${at}:/tmp/`,
-    `ssh ${at} "cd /tmp && mv config.qml ${CONFIG_DIR}/ && chmod 600 ${CONFIG_DIR}/config.qml && mv ${QMD} ${QMD_DIR}/"`,
-  ].join("\n");
-  return (
-    <SetupSteps steps={[
-      { title: "Download the files", body: <>
-        <p className="muted">config.qml and <a href={RMOBSIDIAN.url} target="_blank" rel="noopener noreferrer">{QMD}</a> at <code>{RMOBSIDIAN.ref.slice(0, 8)}</code>, for software {RMOBSIDIAN.software} with xovi, qt-resource-rebuilder and the Home cloud patch.</p>
-        {sw.token && !first ? <p className="faint">Made already. Make a new config.qml below for a new file.</p> : <FilesAction has={false} label="Download the files" onMade={onMade} />}
-      </> },
-      { title: "Copy them to the tablet", body: <>
-        <Field label="The tablet's address" help="10.11.99.1 over USB. On Wi-Fi: Settings, Help, About, Copyrights and licenses." type="text" value={tablet} onChange={(e) => setTablet(e.target.value)} spellCheck="false" autoComplete="off" mono />
-        <p className="faint">In a terminal (PowerShell on Windows), in the folder of the downloads:</p>
-        <div className="cn-copy"><pre aria-label="Commands">{commands}</pre><Copy text={commands} /></div>
-      </> },
-      { title: "Restart xovi", body: <>
-        <p className="muted">Tripletap: the power button three times, rebuilding the hashtable when asked. Then hold a document and open More.</p>
-      </> },
-    ]} />
-  );
-}
-
 function HeartbeatDialog({ value, onClose, onSave }) {
   const [url, setUrl] = useState(value || "");
   return (
@@ -318,6 +258,8 @@ export default function Obsidian() {
   const vaultTrash = st ? st.trash.filter((t) => t.where === "vault") : [];
   const notSynced = st?.notSynced || [];
   const permanent = s && s.deletions.removal === "permanent" && s.deletions.agreed;
+  // off unless asked for: a removed note's notebook then follows Removals like the note
+  const keepInk = !!st?.keepHandwriting;
   const linked = links || [];
   const log = [...(st?.log || [])].reverse();
 
@@ -403,23 +345,16 @@ export default function Obsidian() {
 
         <Section>Settings</Section>
         <Folds open={shown} onOpen={setShown} items={[
-          { id: "ob-notes", icon: "tablet", title: "Notes on the reMarkable", word: TEXT_SIZES[s.pdf.textSize] || s.pdf.textSize, children: (<>
+          { id: "ob-notes", icon: "tablet", title: "reMarkable", word: TEXT_SIZES[s.pdf.textSize] || s.pdf.textSize, children: (<>
             {select("Text size", s.pdf.textSize, TEXT_SIZES, (v) => change({ pdf: { textSize: v } }))}
             {sw("Bring handwriting back", s.ink.bringBack, (v) => change({ ink: { bringBack: v } }))}
           </>) },
-          { id: "ob-notebooks", icon: "vault", title: "Notebooks in the vault", word: `${notebooksOn} on`, children: (<>
+          { id: "ob-notebooks", icon: "vault", title: "Obsidian Vault", word: `${notebooksOn} on`, children: (<>
             {sw("Vault edits change the reMarkable", s.notebooks.writeBack, (v) => change({ notebooks: { writeBack: v } }))}
             {sw("Page images for typed pages", s.notebooks.pageImages, (v) => change({ notebooks: { pageImages: v } }))}
             {sw("reMarkable list numbers", !!s.display?.remarkableNumbers, (v) => change({ display: { remarkableNumbers: v } }))}
           </>) },
-          ...(o.switch ? [{ id: "ob-menu", icon: "menu", title: "Menu entries", word: o.switch.lastAsked ? "Works" : null, mood: o.switch.lastAsked ? "ok" : undefined, children: (<>
-            {o.switch.lastAsked && <Row title="Last asked" sub={`${when(o.switch.lastAsked.at)}: ${o.switch.lastAsked.what}`} />}
-            {o.switch.token && <Row title="config.qml"><FilesAction has label="New config.qml" onMade={load} /></Row>}
-            <Fold title="By hand" meta={<Status>3 steps</Status>} open={linked.length === 0 && !o.switch.token}>
-              <ByHand sw={o.switch} onMade={load} />
-            </Fold>
-          </>) }] : []),
-          { id: "ob-rules", icon: "alert", title: "Conflicts and removals", word: `${CONFLICT_WORDS[s.conflicts.mode] || s.conflicts.mode} · ${permanent ? "Delete" : "Trash"}`, children: (<>
+          { id: "ob-rules", icon: "archive", title: "File management", word: `${CONFLICT_WORDS[s.conflicts.mode] || s.conflicts.mode} · ${permanent ? "Delete" : "Trash"}`, children: (<>
             {select("Changed in both places", s.conflicts.mode, CONFLICT_MODES, (v) => change({ conflicts: { mode: v } }))}
             {select("Synced copy deleted", s.deletions.copyDeleted, COPY_DELETED, (v) => change({ deletions: { copyDeleted: v } }))}
             <Row title="Removals" meta={<Status>{permanent ? "Delete for good" : `Trash, ${st?.trashDays || 30} days`}</Status>}>
@@ -431,15 +366,16 @@ export default function Obsidian() {
               ) : (
                 <Action label="Delete for good" variant="danger" small spec={{
                   title: "Delete for good?", go: "Delete for good", danger: true, steps: ["Saving"], failed: (e) => reason(e),
-                  does: "Anything removed is deleted at once, on the reMarkable and in the vault, with no trash and no way back. Documents with your handwriting are still kept. Large removals still wait for your OK.",
+                  does: `Anything removed is deleted at once, on the reMarkable and in the vault, with no trash and no way back. ${keepInk ? "Documents with your handwriting are still kept." : "Documents with your handwriting go too."} Large removals still wait for your OK.`,
                   tablet: "Nothing restarts. Documents removed later leave the tablet for good.",
                   run: async () => { await apiService.obsidianSettings({ deletions: { removal: "permanent", agreed: true } }); load(); return { done: "Removals delete for good" }; },
                 }} />
               )}
             </Row>
-          </>) },
-          { id: "ob-kept", icon: "archive", title: "Kept", word: trashCount ? `${trashCount} in trash` : null, children: (<>
-            <Row title="Handwriting" meta={<Status mood="ok">To Archive</Status>} />
+            <Row title="Keep handwriting" sub="A removed note's notebook moves to Archive instead">
+              <Switch label="Keep handwriting" checked={keepInk}
+                onChange={(v) => act({ type: "keepHandwriting", target: v ? "on" : "off" }).then(() => toast.success(v ? "A removed note's notebook moves to Archive" : "A removed note's notebook follows Removals")).catch((e) => toast.error(reason(e)))} />
+            </Row>
             <Row title="No longer synced" meta={<Status>{String(notSynced.length)}</Status>}>
               {notSynced.length > 0 && <Button small onClick={() => setDialog({ list: "notSynced" })}>Show</Button>}
             </Row>
