@@ -610,6 +610,7 @@ tab = folder("Tools")
 tools_text("By rmfakecloud-proxy-rs.")
 check(TOOLS_ROW("Cloud proxy").get_by_role("button").count() == 0 and "Version 1.0.0." in TOOLS_ROW("Cloud proxy").text_content() and TOOLS_ROW("Reconnect").get_by_role("button").count() == 0,
       "the Rust proxy shows its own version and no button that would replace it")
+check("By " not in TOOLS_ROW("rmTripletap").text_content(), "a server package's row is named after it, with no By line")
 check(TOOLS_ROW("rmTripletap").count() == 1 and TOOLS_ROW("rmTripletap").get_by_role("button").count() == 0 and TOOLS_ROW("rmConverter").count() == 1,
       "rmTripletap and rmConverter are Server packages on Tools, the Rust rmTripletap with no button that would replace it")
 mine["pieces"] = original
@@ -649,6 +650,9 @@ check(tmarks("Mods") == ["Not set up"] and setup.get_attribute("href").endswith(
 # the extras show their projects' own icons
 check(all(tab.locator(".k-row .ri.brand svg[data-brand=%s]" % b).count() == 1 for b in ["rmobsidian", "rmpaprika"]),
       "rmObsidian patches and the rmPaprika app show their repositories' own icons")
+for b, row in [("rmkeepawake", "rmKeepAwake"), ("tailscale", "Tailscale")]:
+    if TOOLS_ROW(row).count():
+        check(TOOLS_ROW(row).locator(".ri.brand svg[data-brand=%s]" % b).count() == 1, "%s shows its own icon" % row)
 check(icons_off() == [], "Server packages' icons are on one column at one size: %s" % icons_off())
 # Update all: one confirmation naming each installed extra with an update and its versions, one restart
 mine["pieces"]["paprika"] = {"state": "update", "installed": "0.3.0", "pinned": "0.4.0"}
