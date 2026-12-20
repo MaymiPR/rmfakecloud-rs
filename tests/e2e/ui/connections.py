@@ -341,7 +341,7 @@ entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
 repaired = []
 page.route("**/actions/repair-config*", lambda r: (repaired.append(r.request.url), r.fulfill(status=200, content_type="application/json", body="{}")))
 entries.get_by_role("button", name="Repair").click()
-check("restarts its interface" in page.inner_text("dialog"), "Repair asks first and says the tablet's interface restarts")
+check("restarts the reMarkable UI" in page.inner_text("dialog"), "Repair asks first and says the reMarkable UI restarts")
 page.locator("dialog").get_by_role("button", name="Repair").click()
 page.wait_for_timeout(500)
 check(len(repaired) == 1 and repaired[0].endswith("client=rmobsidian"), "Repair writes the menu entries' config.qml again: %s" % repaired)
@@ -369,7 +369,7 @@ page.route("**/actions/install-obsidian*", lambda r: (installs.append((r.request
 page.reload()
 entries.get_by_role("button", name="Install").wait_for(timeout=15000)
 entries.get_by_role("button", name="Install").click()
-check("restarts its interface" in page.inner_text("dialog[open]"), "Install asks first and says the tablet's interface restarts")
+check("restarts the reMarkable UI" in page.inner_text("dialog[open]"), "Install asks first and says the reMarkable UI restarts")
 page.locator("dialog[open]").get_by_role("button", name="Install").click()
 page.wait_for_timeout(500)
 check(len(installs) == 1 and installs[0][0] == "POST" and "/RM03B0000000000/actions/install-obsidian" in installs[0][1],
@@ -382,7 +382,7 @@ page.route("**/actions/install-obsidian*", lambda r: (installs.append(r.request.
 page.reload()
 entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
 entries.get_by_role("button", name="Repair").click()
-check("restarts its interface" in page.inner_text("dialog[open]") and "again" in page.inner_text("dialog[open]"), "Repair of a working install asks first and says it puts it on again")
+check("restarts the reMarkable UI" in page.inner_text("dialog[open]") and "again" in page.inner_text("dialog[open]"), "Repair of a working install asks first and says it puts it on again")
 page.locator("dialog[open]").get_by_role("button", name="Repair").click()
 page.wait_for_timeout(500)
 check(len(installs) == 1 and "install-obsidian?replace=true" in installs[0], "Repair of a working install runs install-obsidian with its files replaced: %s" % installs)
@@ -522,8 +522,22 @@ shot("paprika-app")
 page.goto(base + "/connections")
 page.wait_for_selector(".cn-list [data-kind=paprika]", timeout=15000)
 pk = page.locator(".cn-list [data-kind=paprika]")
-check("cook@example.com" in pk.inner_text() and pk.locator(".k-dot.ok").count() == 1 and "On" in pk.inner_text() and "running" not in pk.inner_text().lower(),
+check("cook@example.com" in pk.inner_text() and pk.locator(".k-dot.ok").count() == 1 and "Connected" in pk.inner_text() and "running" not in pk.inner_text().lower(),
       "Connections lists Paprika with its account and how it is doing, a dot and a word: " + pk.inner_text())
+check(pk.count() == 1 and page.locator(".k-pagehead p").count() == 0 and page.locator(".cn-list").get_by_text("On", exact=True).count() == 0,
+      "Connections has a name only, lists Paprika once and says Connected, never On")
+# a stored record of a kind this server no longer makes is listed, not hidden: its own row opens its page with Remove
+def with_leftover(route):
+    resp = route.fetch()
+    items = resp.json() + [{"ID": "leftover-1", "Name": "Old Paprika", "Provider": "paprika"}]
+    route.fulfill(response=resp, body=json.dumps(items))
+page.route("**/ui/api/integrations", with_leftover)
+page.reload()
+left = page.locator(".cn-list a[href='/connections/item/leftover-1']")
+left.wait_for(timeout=15000)
+check(left.count() == 1 and "Old Paprika" in left.inner_text() and page.locator(".cn-list [data-kind=paprika]").count() == 2,
+      "a leftover record of an old kind is listed as its own row, beside the Paprika connection")
+page.unroute("**/ui/api/integrations", with_leftover)
 pk.click()
 page.wait_for_url("**/connections/paprika", timeout=15000)
 page.locator("#pk-advanced .k-foldg-head").click()

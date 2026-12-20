@@ -22,7 +22,7 @@ export const Section = ({ children }) => <h2 className="cn-h2">{children}</h2>;
 
 // A server package on one linked tablet (the rmPaprika app, the rmObsidian patches): its name, its version, its state
 // in a word and the one button that state needs, as on the tablet's Tools: Install, Update, or Repair, which writes its
-// settings again when its key no longer works and puts it on again otherwise. Each restarts the tablet's interface, so
+// settings again when its key no longer works and puts it on again otherwise. Each restarts the reMarkable UI, so
 // it asks first, and waits for the tablet when it can not take it now. A tablet whose software it was not tested on
 // keeps the choice on its Tools.
 const PIECE = { none: ["", "Not installed"], current: ["ok", "Installed"], update: ["warn", "Update waits"], changed: ["warn", "Changed on the tablet"] };
@@ -40,15 +40,15 @@ export function TabletPiece({ l, count, field, client, title, onDone }) {
   const go = broken ? "Repair" : { none: "Install", update: "Update" }[piece?.state] || "Repair";
   const replace = go === "Repair";
   const sub = broken || (piece?.installed && piece.state !== "none" ? `Version ${piece.installed}` : "");
-  const restart = `${name} restarts its interface once, about a minute. The open document closes; nothing is lost.`;
+  const restart = `${name} restarts the reMarkable UI once, about a minute. The open document closes; nothing is lost.`;
   const spec = broken ? {
-    title: `Repair ${title} on ${name}?`, go, restart: true, steps: ["Writing its settings", "Restarting the interface"],
+    title: `Repair ${title} on ${name}?`, go, restart: true, steps: ["Writing its settings", "Restarting the reMarkable UI"],
     waitOn: { device: l.device, action: "repair-config", args: { client } },
     does: "Writes its config.qml again with a new key.", tablet: restart,
     failed: (e) => `Could not repair it: ${reason(e)}`,
     run: async (report) => { report(0); await apiService.repairTabletConfig(l.device, client); onDone(); return { done: "Repaired: it works again" }; },
   } : {
-    title: `${go} ${title} on ${name}?`, go, restart: true, steps: [go === "Update" ? "Updating it" : go === "Repair" ? "Putting it on again" : "Installing it", "Restarting the interface"],
+    title: `${go} ${title} on ${name}?`, go, restart: true, steps: [go === "Update" ? "Updating it" : go === "Repair" ? "Putting it on again" : "Installing it", "Restarting the reMarkable UI"],
     waitOn: { device: l.device, action, args: replace ? { replace: true } : {} },
     does: go === "Update" ? `Puts version ${piece.pinned} on the tablet, with this server's address and a key.`
       : go === "Repair" ? "Puts its files on the tablet again, with this server's address and a key." : "Puts it on the tablet, with this server's address and a key.",
