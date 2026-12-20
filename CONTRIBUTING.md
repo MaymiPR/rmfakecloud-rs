@@ -39,6 +39,9 @@ A change to what the server does comes with a test. A change to the web ui comes
    [`src/link/tests.rs`](src/link/tests.rs). A branch that merges `main` after another took that number takes the
    next one. What a new dispatcher adds is gated by its own number until a release sets `FLOOR_DISPATCHER` to its
    number and drops the gates below it: a tablet below the floor runs no action and is asked to Link again.
+   A change to a patch in `tablet/` (`*.qmd`) writes its new sha256 and the files it changes in
+   [`tablet/firmware.txt`](tablet/firmware.txt), and a new reMarkable software version follows
+   [docs/remarkable/firmware-update.md](docs/remarkable/firmware-update.md).
 3. `scripts/check.sh` passes.
 4. A change to what a reMarkable sees or loses runs on a device: say in the pull request which model and software.
 5. Open a pull request into `main`; CI runs on it. Squash merge when it passes, with the CHANGELOG line in a new file

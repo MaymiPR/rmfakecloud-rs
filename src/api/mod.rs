@@ -25,7 +25,8 @@ use futures::StreamExt;
 use serde_json::json;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use tokio::io::AsyncWriteExt;
 
 /// Largest upload the tablet is told it may send.
@@ -124,6 +125,7 @@ impl App {
         let paprika = crate::paprika::Manager::new(st.clone());
         crate::link::home::set_listed(cfg.home_networks.clone());
         let links = Arc::new(crate::link::Links::new(&cfg.data_dir));
+        links.note_interrupted();
         // backups no account owns yet: a record that named an account gets its key; the rest go to the one account
         // a server with only one has, and otherwise wait for the administrator's `backups assign`
         let accounts = st.get_users().map(|u| u.into_iter().map(|u| u.id).collect::<Vec<_>>()).unwrap_or_default();
@@ -431,13 +433,13 @@ impl FromRequestParts<S> for Device {
 /// Records that a device used the sync api, at most once a minute for each device, so the Devices page shows when
 /// it was last active and not only when it last renewed its token (every few hours). It never adds a device.
 fn seen(app: &S, uid: &str, device_id: &str, desc: &str) {
-    static LAST: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::LazyLock::new(Default::default);
+    static LAST: std::sync::LazyLock<crate::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::LazyLock::new(Default::default);
     if device_id.is_empty() {
         return;
     }
     let key = format!("{uid}/{device_id}");
     {
-        let mut last = LAST.lock().unwrap();
+        let mut last = LAST.lock();
         if last.get(&key).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) {
             return;
         }
@@ -679,7 +681,7 @@ struct ProxiedRequest(S, std::net::IpAddr);
 
 impl Drop for ProxiedRequest {
     fn drop(&mut self) {
-        let mut open = self.0.proxied.lock().unwrap();
+        let mut open = self.0.proxied.lock();
         if let Some(n) = open.get_mut(&self.1) {
             *n -= 1;
             if *n == 0 {
@@ -700,7 +702,7 @@ async fn per_proxied_client(State(app): State<S>, req: axum::extract::Request, n
     // an IPv6 client counts by its /64, as on the listener
     let client = crate::listen::address_key(ui::client_ip(&app, &peer, req.headers()).parse().unwrap_or(peer.ip()));
     {
-        let mut open = app.proxied.lock().unwrap();
+        let mut open = app.proxied.lock();
         let n = open.entry(client).or_insert(0);
         if *n >= app.cfg.max_connections_per_address {
             drop(open);
@@ -714,6 +716,17 @@ async fn per_proxied_client(State(app): State<S>, req: axum::extract::Request, n
 }
 
 pub fn router(app: S) -> axum::Router {
+    router_with(app, axum::Router::new())
+}
+
+/// A request whose handler panicked: answered 500, and the connection and every other request go on. The panic is in
+/// the log already ([`crate::supervise::log_panics`]).
+fn panicked(_: Box<dyn std::any::Any + Send + 'static>) -> Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+}
+
+/// The router, with `extra` routes beside the server's own (the tests' routes).
+fn router_with(app: S, extra: axum::Router<S>) -> axum::Router {
     let guard = axum::middleware::from_fn_with_state(app.clone(), request_origin);
     let per_client = axum::middleware::from_fn_with_state(app.clone(), per_proxied_client);
     axum::Router::new()
@@ -733,6 +746,7 @@ pub fn router(app: S) -> axum::Router {
         .merge(crate::updates::routes())
         .merge(crate::needs::routes())
         .merge(crate::find::routes())
+        .merge(extra)
         .fallback(fallback)
         .layer(DefaultBodyLimit::max(SMALL_BODY))
         // gzip for pages, scripts and json; document and blob downloads (octet-stream), PDFs (compressed already, and
@@ -744,6 +758,7 @@ pub fn router(app: S) -> axum::Router {
         ))
         .layer(guard)
         .layer(per_client)
+        .layer(tower_http::catch_panic::CatchPanicLayer::custom(panicked))
         .layer(axum::middleware::from_fn(access_log))
         .with_state(app)
 }
@@ -751,6 +766,35 @@ pub fn router(app: S) -> axum::Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A handler that panics while it holds a lock every request shares is answered 500; the server goes on serving,
+    /// and the lock is taken again by the next request instead of failing it.
+    #[tokio::test]
+    async fn a_panicking_handler_leaves_the_server_serving() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::for_tests();
+        cfg.data_dir = dir.path().to_path_buf();
+        let app = App::new(Arc::new(cfg)).unwrap();
+        let panics = axum::Router::new().route(
+            "/test/panic",
+            axum::routing::get(|State(app): State<S>| async move {
+                let _held = app.proxied.lock();
+                panic!("a handler that panics with a shared lock held");
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = router_with(app.clone(), panics).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let http = reqwest::Client::new();
+        for _ in 0..2 {
+            assert_eq!(http.get(format!("{base}/test/panic")).send().await.unwrap().status(), 500);
+        }
+        let health = http.get(format!("{base}/health")).send().await.unwrap();
+        assert_eq!(health.status(), 200);
+        assert!(health.text().await.unwrap().starts_with("Working"));
+        assert!(app.proxied.lock().is_empty(), "the lock the panic held is taken again as it was");
+    }
 
     /// A backup record by name belongs to the account of that name only when it was made before the record: a
     /// renamed account keeps it, an account deleted and made again under the name since gets nothing.
@@ -894,7 +938,7 @@ mod tests {
             open.push(c);
         }
         for _ in 0..100 {
-            if app.proxied.lock().unwrap().values().sum::<usize>() == 2 {
+            if app.proxied.lock().values().sum::<usize>() == 2 {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -910,7 +954,7 @@ mod tests {
         assert_eq!(health("198.51.100.2").await, "200", "another client behind the proxy");
         drop(open);
         for _ in 0..100 {
-            if app.proxied.lock().unwrap().is_empty() {
+            if app.proxied.lock().is_empty() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;

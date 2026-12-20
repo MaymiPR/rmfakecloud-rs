@@ -13,7 +13,8 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
+use crate::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub fn routes() -> Router<S> {
@@ -80,7 +81,7 @@ impl Links {
     /// What runs on the tablet now, in a few words: a job (a backup, a put back, a software install) or what holds it,
     /// as the hold says; a read of the tablet is not counted, it ends within seconds.
     pub fn running(&self, device: &str) -> Option<String> {
-        let job = self.jobs.lock().unwrap().get(device).filter(|j| j.ended.is_empty()).map(|j| match j.kind {
+        let job = self.jobs.lock().get(device).filter(|j| j.ended.is_empty()).map(|j| match j.kind {
             "backup" => "a backup",
             "restore" => "a restore",
             "os-install" => "a software install",
@@ -117,13 +118,13 @@ impl Links {
 
     /// The read kept from the last 20 seconds, or a new one.
     pub async fn ready_kept(&self, device: &str) -> Read {
-        if let Some((when, r)) = READS.lock().unwrap().get(device) {
+        if let Some((when, r)) = READS.lock().get(device) {
             if when.elapsed() < KEPT {
                 return r.clone();
             }
         }
         let r = self.ready_read(device).await;
-        READS.lock().unwrap().insert(device.to_string(), (Instant::now(), r.clone()));
+        READS.lock().insert(device.to_string(), (Instant::now(), r.clone()));
         r
     }
 }

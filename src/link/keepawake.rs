@@ -9,7 +9,7 @@
 
 use super::proxy::sha256;
 use serde::Serialize;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 /// The release of rmKeepAwake this server installs, without its `v`, and the sha256 of its aarch64 program. Both
@@ -48,7 +48,7 @@ static FETCHED: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 
 /// The pinned release's aarch64 program, checked against its pinned sha256.
 pub async fn fetch() -> Result<Vec<u8>, String> {
-    if let Some(data) = FETCHED.lock().unwrap().clone() {
+    if let Some(data) = FETCHED.lock().clone() {
         return Ok(data);
     }
     if !pinned() {
@@ -84,14 +84,14 @@ pub async fn fetch() -> Result<Vec<u8>, String> {
         tracing::warn!("rmkeepawake {VERSION}: the download does not match its pinned sha256");
         return Err("the downloaded Keep awake does not match its pinned checksum, so it was not used".into());
     }
-    *FETCHED.lock().unwrap() = Some(got.clone());
+    *FETCHED.lock() = Some(got.clone());
     Ok(got)
 }
 
 /// The program as if it had been fetched before: the tests, which reach no network.
 #[cfg(test)]
 pub fn preload(data: &[u8]) {
-    *FETCHED.lock().unwrap() = Some(data.to_vec());
+    *FETCHED.lock() = Some(data.to_vec());
 }
 
 /// What the tablet's `rmkeepawake status` line says, as the web page shows it: never what was asked.

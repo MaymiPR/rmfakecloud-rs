@@ -10,7 +10,8 @@ use rmapi::fonts::Fonts;
 use rmapi::lines::Page;
 use rmapi::templates::Templates;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, OnceLock};
+use crate::sync::RwLock;
 
 static TEMPLATES: OnceLock<Templates> = OnceLock::new();
 
@@ -96,7 +97,7 @@ fn fonts_set() -> &'static (PathBuf, RwLock<FontSet>) {
 
 /// The fonts typed text is set in: the free fonts, with the owner's own in their place.
 pub fn fonts() -> FontSet {
-    fonts_set().1.read().unwrap().clone()
+    fonts_set().1.read().clone()
 }
 
 /// The fonts folder.
@@ -107,7 +108,7 @@ pub fn fonts_dir() -> &'static Path {
 /// Reads the fonts folder again, after a font was added or removed.
 pub fn reload_fonts() {
     let (dir, set) = fonts_set();
-    *set.write().unwrap() = own_fonts(dir);
+    *set.write() = own_fonts(dir);
 }
 
 /// The file extensions of a font.

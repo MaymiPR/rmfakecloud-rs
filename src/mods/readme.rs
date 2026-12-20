@@ -15,7 +15,8 @@ use sha2::{Digest, Sha256};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 /// The one host READMEs, changelogs and their pictures come from.
@@ -314,7 +315,7 @@ impl Previews {
         if !allowed(url) {
             return Err("not an address the preview reads".into());
         }
-        let f = self.fetcher.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let f = self.fetcher.lock().clone();
         f(url.clone(), want).await
     }
 

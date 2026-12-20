@@ -31,6 +31,8 @@ mod smb;
 mod search;
 mod state;
 mod storage;
+mod supervise;
+mod sync;
 mod tablet;
 mod updates;
 mod user;
@@ -173,6 +175,7 @@ fn main() {
         return;
     }
     logging::init();
+    supervise::log_panics();
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let cfg = match config::Config::from_env() {

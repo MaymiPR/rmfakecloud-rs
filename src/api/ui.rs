@@ -74,7 +74,7 @@ pub fn routes() -> Router<S> {
 /// out. A good sign-in clears the account's count and its address's.
 #[derive(Default)]
 pub struct LoginLimits {
-    failed: std::sync::Mutex<HashMap<String, (u32, std::time::Instant)>>,
+    failed: crate::sync::Mutex<HashMap<String, (u32, std::time::Instant)>>,
 }
 
 const LOGIN_WINDOW: std::time::Duration = std::time::Duration::from_secs(15 * 60);
@@ -88,7 +88,7 @@ impl LoginLimits {
 
     /// How long until a new try is taken, when one of the two is used up.
     pub fn wait(&self, ip: &str, account: &str) -> Option<std::time::Duration> {
-        let failed = self.failed.lock().unwrap_or_else(|p| p.into_inner());
+        let failed = self.failed.lock();
         Self::keys(ip, account)
             .iter()
             .filter_map(|(k, most)| failed.get(k).filter(|(n, since)| n >= most && since.elapsed() < LOGIN_WINDOW).map(|(_, since)| LOGIN_WINDOW.saturating_sub(since.elapsed())))
@@ -96,7 +96,7 @@ impl LoginLimits {
     }
 
     pub fn failed(&self, ip: &str, account: &str) {
-        let mut failed = self.failed.lock().unwrap_or_else(|p| p.into_inner());
+        let mut failed = self.failed.lock();
         // a full table drops what is past its window first; past that, the oldest
         if failed.len() > 50_000 {
             failed.retain(|_, (_, since)| since.elapsed() < LOGIN_WINDOW);
@@ -111,7 +111,7 @@ impl LoginLimits {
     }
 
     pub fn succeeded(&self, ip: &str, account: &str) {
-        let mut failed = self.failed.lock().unwrap_or_else(|p| p.into_inner());
+        let mut failed = self.failed.lock();
         for (k, _) in Self::keys(ip, account) {
             failed.remove(&k);
         }
@@ -1410,7 +1410,7 @@ mod tests {
             t.docs.iter().map(|d| d.meta.document_name.clone()).collect()
         };
         let leftovers = || std::fs::read_dir(app.st.blob_dir("owner").unwrap()).map(|d| d.filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".tmp-")).count()).unwrap_or(0);
-        *app.st.fake_cap.lock().unwrap() = Some(2 << 20);
+        *app.st.fake_cap.lock() = Some(2 << 20);
         // each file is under the cap, both together are not
         let r = upload(&[3 << 19, 3 << 19]).await.unwrap();
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
@@ -1420,7 +1420,7 @@ mod tests {
         assert_eq!(upload(&[1 << 20]).await.unwrap().status(), StatusCode::OK);
         assert_eq!(names(), vec!["Doc 0".to_string()]);
         // the disk below its floor
-        *app.st.fake_free.lock().unwrap() = Some(0);
+        *app.st.fake_free.lock() = Some(0);
         let r = upload(&[1 << 10]).await.unwrap();
         assert_eq!(r.status(), StatusCode::INSUFFICIENT_STORAGE);
         assert!(r.json::<Value>().await.unwrap()["error"].as_str().unwrap().contains("free"));
@@ -1573,7 +1573,7 @@ mod tests {
         let (_dir, st) = crate::storage::testutil::storage();
         st.register_user(&User::new("owner", "the-right-password").unwrap()).unwrap();
         let app = crate::api::App::new(st.cfg.clone()).unwrap();
-        let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let said = std::sync::Arc::new(crate::sync::Mutex::new(Vec::<u8>::new()));
         let sink = said.clone();
         let subscriber = tracing_subscriber::fmt()
             .with_ansi(false)
@@ -1587,16 +1587,16 @@ mod tests {
         };
         assert_eq!(try_login("typed-password-in-name-field", "x").await.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(try_login("owner", "wrong").await.status(), StatusCode::UNAUTHORIZED);
-        let log = String::from_utf8(said.lock().unwrap().clone()).unwrap();
+        let log = String::from_utf8(said.lock().clone()).unwrap();
         assert!(log.contains("no such account, login failed ip: 192.0.2.7"), "{log}");
         assert!(log.contains("wrong password for: owner, login failed ip: 192.0.2.7"), "{log}");
         assert!(!log.contains("typed-password-in-name-field"), "{log}");
     }
 
-    struct Sink(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    struct Sink(std::sync::Arc<crate::sync::Mutex<Vec<u8>>>);
     impl std::io::Write for Sink {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
+            self.0.lock().extend_from_slice(buf);
             Ok(buf.len())
         }
         fn flush(&mut self) -> std::io::Result<()> {

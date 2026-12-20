@@ -32,7 +32,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::Duration;
 use tablet::{Runner, State as TabletState};
 
@@ -136,7 +137,7 @@ const QUEUE_SLACK: u64 = 0;
 struct Held<'a>(&'a Manager, String);
 impl Drop for Held<'_> {
     fn drop(&mut self) {
-        self.0.busy.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.1);
+        self.0.busy.lock().remove(&self.1);
     }
 }
 
@@ -170,11 +171,11 @@ impl Manager {
     }
 
     pub fn settings(&self) -> Settings {
-        self.settings.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        self.settings.lock().clone()
     }
 
     fn change(&self, f: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
-        let mut s = self.settings.lock().unwrap_or_else(|p| p.into_inner());
+        let mut s = self.settings.lock();
         f(&mut s);
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         crate::kept::save(&self.dir.join("settings.json"), &*s).map_err(|e| format!("cannot keep the settings: {e}"))?;
@@ -182,7 +183,7 @@ impl Manager {
     }
 
     fn hold(&self, device: &str) -> Option<Held<'_>> {
-        self.busy.lock().unwrap_or_else(|p| p.into_inner()).insert(device.to_string()).then(|| Held(self, device.to_string()))
+        self.busy.lock().insert(device.to_string()).then(|| Held(self, device.to_string()))
     }
 
     /// Whether the triple-tap offer was answered for a tablet; it is asked once.
@@ -196,7 +197,7 @@ impl Manager {
 
     /// Keeps the owner's answer to the triple-tap offer for a tablet.
     pub fn answer_offer(&self, device: &str, yes: bool) -> Result<(), String> {
-        let _guard = self.settings.lock().unwrap_or_else(|p| p.into_inner());
+        let _guard = self.settings.lock();
         let mut all = self.offers();
         all.insert(device.to_string(), yes);
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
@@ -231,14 +232,14 @@ impl Manager {
 
     /// The index of an architecture: in memory, or the copy kept here, verified again as it is read.
     pub fn packages(&self, arch: &str) -> Option<Arc<Vec<Package>>> {
-        if let Some(c) = self.index.lock().unwrap_or_else(|p| p.into_inner()).get(arch) {
+        if let Some(c) = self.index.lock().get(arch) {
             return Some(c.packages.clone());
         }
         let data = std::fs::read(self.index_file(arch)).ok()?;
         match index::verify(&data, &self.key.0, &self.key.1) {
             Ok(p) => {
                 let p = Arc::new(p);
-                self.index.lock().unwrap_or_else(|p| p.into_inner()).insert(arch.to_string(), Cached { packages: p.clone() });
+                self.index.lock().insert(arch.to_string(), Cached { packages: p.clone() });
                 Some(p)
             }
             Err(e) => {
@@ -325,7 +326,7 @@ impl Manager {
 
     /// Stars or unstars a package for an account; at most 500 stars an account.
     pub fn star(&self, uid: &str, name: &str, on: bool) -> Result<Vec<String>, String> {
-        let _guard = self.settings.lock().unwrap_or_else(|p| p.into_inner());
+        let _guard = self.settings.lock();
         let mut all = self.all_stars();
         let mine = all.entry(uid.to_string()).or_default();
         mine.retain(|n| n != name);
@@ -356,7 +357,7 @@ impl Manager {
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         crate::storage::write_atomic(&self.index_file(arch), &bytes).map_err(|e| e.to_string())?;
         let n = packages.len();
-        self.index.lock().unwrap_or_else(|p| p.into_inner()).insert(arch.to_string(), Cached { packages: Arc::new(packages) });
+        self.index.lock().insert(arch.to_string(), Cached { packages: Arc::new(packages) });
         Ok(n)
     }
 
@@ -720,19 +721,19 @@ impl Manager {
     /// The action waiting for a tablet's start guard, if one is.
     /// Sets what is asked before a queued action runs.
     pub fn set_checks(&self, checks: Checks) {
-        *self.gate.lock().unwrap_or_else(|p| p.into_inner()) = Some(checks.gate.clone());
-        *self.dispatcher.lock().unwrap_or_else(|p| p.into_inner()) = Some(checks.dispatcher);
+        *self.gate.lock() = Some(checks.gate.clone());
+        *self.dispatcher.lock() = Some(checks.dispatcher);
     }
 
     /// Whether an action held back on this tablet may wait for its start guard: a dispatcher whose guard it can
     /// trust.
     pub fn queueable(&self, device: &str) -> bool {
-        self.dispatcher.lock().unwrap_or_else(|p| p.into_inner()).as_ref().zip(QUEUE_DISPATCHER).is_some_and(|(d, first)| d(device) >= first)
+        self.dispatcher.lock().as_ref().zip(QUEUE_DISPATCHER).is_some_and(|(d, first)| d(device) >= first)
     }
 
     /// Why `by` may no longer run a queued action on `device`, if so.
     fn refused(&self, by: &str, device: &str) -> Option<String> {
-        let gate = self.gate.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let gate = self.gate.lock().clone();
         match gate {
             Some(g) => g(by, device),
             None => Some("this server cannot check who asked".into()),
@@ -740,12 +741,12 @@ impl Manager {
     }
 
     pub fn queued(&self, device: &str) -> Option<Queued> {
-        self.queued.lock().unwrap_or_else(|p| p.into_inner()).get(device).cloned()
+        self.queued.lock().get(device).cloned()
     }
 
     /// How the last queued action of a tablet ended, once: taken when read.
     pub fn take_queue_result(&self, device: &str) -> Option<Value> {
-        self.queue_results.lock().unwrap_or_else(|p| p.into_inner()).remove(device)
+        self.queue_results.lock().remove(device)
     }
 
     /// Runs an action once `seconds` have passed (and a little more): the one queued action of the tablet, replacing
@@ -780,7 +781,7 @@ impl Manager {
             running: false,
         };
         {
-            let mut queued = self.queued.lock().unwrap_or_else(|p| p.into_inner());
+            let mut queued = self.queued.lock();
             if let Some(before) = after {
                 if queued.get(device).map(|e| e.id) != Some(before) {
                     return None;
@@ -800,7 +801,7 @@ impl Manager {
     async fn run_queued(self: &Arc<Self>, device: &str, id: u64) {
         // one cancelled or replaced since is not run; the one that runs stays listed, as running
         let q = {
-            let mut queued = self.queued.lock().unwrap_or_else(|p| p.into_inner());
+            let mut queued = self.queued.lock();
             match queued.get_mut(device) {
                 Some(q) if q.id == id => {
                     q.running = true;
@@ -811,7 +812,7 @@ impl Manager {
         };
         let what = format!("{} {} (queued)", q.verb, q.names.join(","));
         let drop_mine = || {
-            let mut queued = self.queued.lock().unwrap_or_else(|p| p.into_inner());
+            let mut queued = self.queued.lock();
             if queued.get(device).map(|e| e.id) == Some(id) {
                 queued.remove(device);
                 true
@@ -848,13 +849,13 @@ impl Manager {
         let mut result = result;
         result["verb"] = json!(q.verb);
         result["names"] = json!(q.names);
-        self.queue_results.lock().unwrap_or_else(|p| p.into_inner()).insert(device.to_string(), result);
+        self.queue_results.lock().insert(device.to_string(), result);
     }
 
     /// Drops the action waiting for a tablet's start guard: `None` when there was none, else whether its try runs
     /// now (it finishes, and nothing comes after it).
     pub fn unqueue(&self, device: &str) -> Option<bool> {
-        self.queued.lock().unwrap_or_else(|p| p.into_inner()).remove(device).map(|q| q.running)
+        self.queued.lock().remove(device).map(|q| q.running)
     }
 
     /// Reads the index again once a day while the integration is added and the check is on.
@@ -866,9 +867,10 @@ impl Manager {
                 let s = me.settings();
                 let due = chrono::DateTime::parse_from_rfc3339(&s.checked_at).map_or(true, |t| chrono::Utc::now().signed_duration_since(t).to_std().unwrap_or_default() >= EVERY);
                 if s.added && s.auto_check && due {
-                    match me.check().await {
-                        Ok(n) => tracing::info!("package manager: Vellum's index read, {n} package versions"),
-                        Err(e) => tracing::warn!("package manager: the daily check failed: {e}"),
+                    match crate::supervise::pass("mods check", me.check()).await {
+                        Some(Ok(n)) => tracing::info!("package manager: Vellum's index read, {n} package versions"),
+                        Some(Err(e)) => tracing::warn!("package manager: the daily check failed: {e}"),
+                        None => {}
                     }
                 }
             }
@@ -1070,7 +1072,7 @@ async fn tablet_view(State(app): State<S>, admin: Admin, Path(device): Path<Stri
     rows.extend(items::rows(&pieces_of(&app, &device)));
     Json(json!({
         "device": device, "model": device_name, "os": s.os, "osver": s.osver, "vellum": s.present, "reenable": s.reenable,
-        "readAt": s.read_at, "error": error, "busy": app.mods.busy.lock().unwrap_or_else(|p| p.into_inner()).contains(&device),
+        "readAt": s.read_at, "error": error, "busy": app.mods.busy.lock().contains(&device),
         "rows": rows,
         "offerAnswered": app.mods.offer_answered(&device),
         "startsClearAt": s.starts_clear_at,
