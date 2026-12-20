@@ -5,7 +5,8 @@ import { toast, reason } from "../../ui/toast";
 import { NameDialog } from "../documents/dialogs";
 import { tabletWork } from "../../ui/tabletBusy";
 import { Action } from "../../ui/action";
-import { Button, Facts, Fold, Group, Label, Row, What } from "../../ui/kit";
+import { Button, Facts, Fold, Group, Label, Row, Status, What } from "../../ui/kit";
+import { OPTIONAL } from "./shared";
 
 // Forget's Unpair it too: whether the tick starts ticked each time its dialog opens (the owner's choice: ticked).
 // Unticked, a forgotten tablet keeps a device token that works, so whoever has it can still read and change the
@@ -49,6 +50,23 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
       onLinks();
       if (tailnet) return { done: "Not reached over Tailscale any more" };
       return { done: `Reached at ${r.address}`, sub: r.tssh === "no" ? "For your own SSH at its Tailscale address, turn Tailscale SSH on, on the tablet." : undefined };
+    },
+  };
+
+  // a tablet with no Tailscale at all: the row installs this server's own first, as Server packages does, and waits
+  // for the tablet when it can not take it now; updating, repairing and removing it stay on Server packages
+  const noTailscale = !tailnet && link?.system?.tailscale === "none" && (link?.pieces?.tailscale?.state || "none") === "none";
+  const installTailscale = {
+    title: "Install Tailscale?",
+    does: OPTIONAL.find((p) => p.field === "tailscale").does,
+    tablet: "No restart. The tablet's app keeps running.",
+    go: "Install",
+    steps: ["Installing Tailscale"],
+    waitOn: { device: device.id, action: "install-tailscale", args: {} },
+    run: async () => {
+      await tabletWork(apiService.runTabletAction(device.id, "install-tailscale"));
+      onLinks();
+      return { done: "Tailscale installed" };
     },
   };
 
@@ -172,13 +190,23 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
         </Fold>
         {linked && link.current && (
           // a new switch state, read back from the server, gives the row its other button again
-          <Action key={tailnet ? "tailnet-on" : "tailnet-off"} spec={switchTailnet} label={tailnet ? "Turn off" : "Turn on"} confirm={!tailnet}>
-            {(press) => (
-              <Row icon="link" title="Over Tailscale" sub={tailnet ? "Also reached at its Tailscale address, at home or away." : "Reach the tablet at its Tailscale address too, at home or away."}>
-                <Button small disabled={busy} onClick={press}>{tailnet ? "Turn off" : "Turn on"}</Button>
-              </Row>
-            )}
-          </Action>
+          noTailscale ? (
+            <Action key="tailscale-install" spec={installTailscale} label="Install">
+              {(press) => (
+                <Row icon="link" title="Over Tailscale" sub="Reach the tablet at its Tailscale address too, at home or away." meta={<Status>Not installed</Status>}>
+                  <Button small disabled={busy} onClick={press}>Install</Button>
+                </Row>
+              )}
+            </Action>
+          ) : (
+            <Action key={tailnet ? "tailnet-on" : "tailnet-off"} spec={switchTailnet} label={tailnet ? "Turn off" : "Turn on"} confirm={!tailnet}>
+              {(press) => (
+                <Row icon="link" title="Over Tailscale" sub={tailnet ? "Also reached at its Tailscale address, at home or away." : "Reach the tablet at its Tailscale address too, at home or away."}>
+                  <Button small disabled={busy} onClick={press}>{tailnet ? "Turn off" : "Turn on"}</Button>
+                </Row>
+              )}
+            </Action>
+          )
         )}
         {linked && others > 0 && (
           <Action spec={dropOthers} label="Remove">
