@@ -240,7 +240,7 @@ pub fn now_ms() -> i64 {
 impl Timers {
     pub fn load(dir: &Path) -> Timers {
         let file = dir.join("timers.json");
-        let kept = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let kept = crate::kept::load_or_default(&file);
         Timers { file, kept, version: 1 }
     }
 

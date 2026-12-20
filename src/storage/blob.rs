@@ -240,14 +240,14 @@ impl Storage {
     /// Current generation of the root, 0 when nothing was ever stored.
     pub fn root_generation(&self, uid: &str) -> Result<i64> {
         let lock = self.root_lock(uid);
-        let _g = lock.lock().unwrap();
+        let _g = lock.lock();
         self.history_generation(uid)
     }
 
     /// The root hash and its generation, read together; an empty hash when there is no root yet.
     pub fn read_root(&self, uid: &str) -> Result<(String, i64)> {
         let lock = self.root_lock(uid);
-        let _g = lock.lock().unwrap();
+        let _g = lock.lock();
         let generation = self.history_generation(uid)?;
         match self.read_blob(uid, ROOT_BLOB) {
             Ok(b) => Ok((String::from_utf8_lossy(&b).trim().to_string(), generation)),
@@ -506,7 +506,7 @@ impl Storage {
             bail!("the root index {hash} is not stored");
         }
         let lock = self.root_lock(uid);
-        let _g = lock.lock().unwrap();
+        let _g = lock.lock();
         let dir = self.blob_dir(uid)?;
         std::fs::create_dir_all(&dir)?;
         let history_path = dir.join(HISTORY_FILE);
@@ -601,7 +601,7 @@ impl Storage {
         let cache = self.tree_cache_path(uid)?;
         // one refresh at a time per user: after a commit every reader finds the cache behind and would save it
         let lock = self.tree_lock(uid);
-        let mut kept = lock.lock().unwrap();
+        let mut kept = lock.lock();
         let stamp = file_stamp(&cache);
         let mut t = match kept.take() {
             Some((s, t)) if Some(s) == stamp => t,

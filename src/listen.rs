@@ -14,7 +14,8 @@ use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -78,7 +79,7 @@ pub(crate) fn address_key(ip: IpAddr) -> IpAddr {
 
 /// Takes one of `cap` in `map` for `key`, or says none is left.
 fn take(map: &Mutex<HashMap<IpAddr, usize>>, key: IpAddr, cap: usize) -> bool {
-    let mut map = map.lock().unwrap();
+    let mut map = map.lock();
     let n = map.entry(key).or_insert(0);
     if *n >= cap {
         return false;
@@ -89,7 +90,7 @@ fn take(map: &Mutex<HashMap<IpAddr, usize>>, key: IpAddr, cap: usize) -> bool {
 
 /// Gives back one taken with [`take`].
 fn give(map: &Mutex<HashMap<IpAddr, usize>>, key: IpAddr) {
-    let mut map = map.lock().unwrap();
+    let mut map = map.lock();
     if let Some(n) = map.get_mut(&key) {
         *n -= 1;
         if *n == 0 {
@@ -200,7 +201,7 @@ impl Conn {
         if self.upgraded.load(Ordering::Relaxed) || self.active.load(Ordering::Relaxed) > 0 {
             return None;
         }
-        Some(*self.idle_since.lock().unwrap() + idle)
+        Some(*self.idle_since.lock() + idle)
     }
 }
 
@@ -226,7 +227,7 @@ impl Drop for Active {
             give(&slots.requests, *key);
         }
         if self.0.active.fetch_sub(1, Ordering::Relaxed) == 1 {
-            *self.0.idle_since.lock().unwrap() = Instant::now();
+            *self.0.idle_since.lock() = Instant::now();
         }
     }
 }
@@ -540,7 +541,7 @@ mod tests {
         drop(waiting.0);
         assert_eq!(two.call(get("/")).await.unwrap().status(), http::StatusCode::OK);
         drop(waiting.1);
-        assert!(slots.requests.lock().unwrap().is_empty());
+        assert!(slots.requests.lock().is_empty());
         // loopback is not counted
         let local = slots.admit("127.0.0.1".parse().unwrap()).unwrap();
         let mut here = tracked(&local);
@@ -564,6 +565,6 @@ mod tests {
         let tight = Slots::new("HTTP", &limits(2, 100, 1), no_proxies());
         let _one = tight.admit("198.51.100.1".parse().unwrap()).unwrap();
         assert!(tight.admit("198.51.100.2".parse().unwrap()).is_err());
-        assert!(tight.per.lock().unwrap().get(&"198.51.100.2".parse::<IpAddr>().unwrap()).is_none());
+        assert!(tight.per.lock().get(&"198.51.100.2".parse::<IpAddr>().unwrap()).is_none());
     }
 }

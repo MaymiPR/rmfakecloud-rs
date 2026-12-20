@@ -3,13 +3,14 @@
 # server: rmapi, the web ui in headless Chrome, and the MQTT signaling of screen share (end to end), runs the
 # server's integrations against real servers and its Obsidian vault code against Self-hosted LiveSync's own
 # (services), checks the Rust and web ui dependencies against the advisory databases and the licence list
-# (deny.toml), and runs the tablet link's tests with BusyBox as the shell, as on the tablet. The converter's code and
+# (deny.toml), runs the tablet link's tests with BusyBox as the shell, as on the tablet, and builds each tool the image
+# holds for the tablet (tablet/*.pin) at its pinned commit to prove it gives the pinned bytes. The converter's code and
 # its fuzzing live in rmConverter.
 # Trigger: push to main, pull requests, by hand, and once a week for the two dependency jobs alone
 # (an advisory can be published without a change here). A push to main skips those two: the pull request ran them
 # on the same files, and the image is published from a green run on main, which a new advisory must not hold back. On main, documents and docs/ do not trigger it; on a pull
 # request the jobs skip themselves when only those change, so they can be required checks.
-# Runners: ubuntu-24.04, eight jobs. The services job pulls public images; it gets no secrets.
+# Runners: ubuntu-24.04, nine jobs. The services job pulls public images; it gets no secrets.
 # Does not: build or publish the image (release.yml does, after this workflow passed on main), or lint documents
 # (lint.yml does).
 name: CI
@@ -206,6 +207,21 @@ jobs:
 
       - name: The client files the web ui offers can be fetched
         run: scripts/check_client_pins.sh
+
+  tools:
+    name: Tablet tools at their pins
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      # each tool's own scripts/build.sh installs the toolchain it pins
+      - name: Every pinned tool builds the files its pin names
+        run: scripts/check_tablet_tools.sh
 
   parity:
     name: Parity with the Go server

@@ -1,0 +1,21 @@
+# The reMarkable software this server is made for, and the interface patches it ships for each one.
+# Checked by the unit test `the_firmware_manifest_matches_the_patches` (src/tablet_firmware_tests.rs), which CI's
+# test job and scripts/check.sh run: every tablet/**/*.qmd is listed under a firmware, each sum is the file's sha256
+# (`sha256sum` on the LF file), the targets are the files its AFFECT lines name, and `supported` and `sidebar-from`
+# are SUPPORTED and SIDEBAR_FROM in src/link/mod.rs. docs/remarkable/firmware-update.md says how a new firmware is
+# added. Supported: the reMarkable Paper Pro Move on 3.29; other models are built for, not tested.
+#
+# firmware <version>                     starts a firmware's section
+# supported <prefix>                     its entry in SUPPORTED (IMG_VERSION of /etc/os-release starts with it)
+# sidebar-from <version>                 SIDEBAR_FROM, when it falls in this firmware
+# patch <file> <sha256> <target>...      a patch this repository ships, and the interface files it changes
+# elsewhere <name> <repository>          a patch another repository ships for this firmware; not checked here
+
+firmware 3.29
+supported 3.29.
+sidebar-from 3.29.1
+patch tablet/homecloud-3.29.qmd 28470f07730ab35a22ccaae928f4ba525a37708cedc1a2d86d25b7e248e0843e /qml/device/view/navigator/ActionHeader.qml /qml/device/view/navigator/MyFilesMoreFoldout.qml /qml/device/view/settings/Cloud.qml
+patch tablet/pairing-3.29.qmd ae9c3e91912920d0075202ca11c55be9a52d0c9f1aea54f850935437b7b4aebb /qt/qml/xofm/modules/userfrontend/qml/OneTimeCodeSetupPageBase.qml
+elsewhere rmobsidian-3.29.qmd MaymiPR/rmObsidian
+elsewhere rmpaprika-sidebar-3.29.qmd MaymiPR/rmPaprika
+elsewhere rmkeepawake-3.29.qmd MaymiPR/rmKeepAwake

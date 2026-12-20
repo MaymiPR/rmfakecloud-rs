@@ -8,13 +8,14 @@ use super::{clients, keepawake, proxy, tailscale, tripletap, CURRENT_DISPATCHER}
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-/// Each Home cloud patch this server shipped before the one it has now, by its sha256.
+/// Each rmfakecloud-rs patch (the tablet's Settings panel) this server shipped before the one it has now, by its sha256.
 const HOMECLOUD_OLDER: &[&str] = &[
     "ad574728ed12d62ec89cea7ac74b31c6a3dcac187c236103b256ef386b55159a",
     "087ee682e23feb3e5a1f1e6a8ac184598653f47c172a821a45c9c65a76892831",
     "1249d00988f76ad6aa335f203161ad077fff77d7327e174b85f6a42cbb49636d",
     "60186598114ae3003e4a16e5be5c72aba88f39e4fdb2fc78b57aa3b726394289",
     "d1ba04de566a751dc1a68cf2d2ed8df07b3f7f4061eba2e223c221c7f0d6236e",
+    "66f8b58bdc0f2155dfe3ad5adb30ec6e75e9b377b3c6605d7e0fa0c8336cc699",
 ];
 /// rmObsidian's menu entries this server pinned before, by sha256, with their commit.
 const RMOBSIDIAN_OLDER: &[(&str, &str)] = &[
@@ -146,7 +147,7 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
     if let Some(sum) = get("rmobsidian") {
         out.insert("obsidian", by_sum(Some(sum), &[clients::RMOBSIDIAN_SHA256], short(clients::RMOBSIDIAN_REF), RMOBSIDIAN_OLDER));
     }
-    // rmConverter: the program's sum against the pinned release's, either board's; any other is an update, since only
+    // rmConverter: the program's sum against the pinned build's, either board's; any other is an update, since only
     // this server installs it
     // rmKeepAwake, by its own status line's version: unavailable where it has no build (rM1, rM2) or this server has no
     // pinned release yet and it is not there; an update only to a newer pin; its repair as the line says it
@@ -181,22 +182,18 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
         out.insert("tailscale", piece);
     }
     if let Some(sum) = get("converter") {
-        let pin = super::converter::release().version;
-        let ours = super::converter::sums();
+        let pin = super::converter::version();
+        let ours = super::converter::program_sums();
         match sum {
-            // a server with no pinned release yet offers nothing to a tablet without it
-            "none" if ours.is_empty() => {}
+            // a server run outside its image has nothing to offer a tablet without it
+            "none" if !super::converter::available() => {}
             "none" => {
                 out.insert("converter", Piece::new("none", "", pin));
             }
             s if ours.contains(&s) => {
                 out.insert("converter", Piece::new("current", pin, pin));
             }
-            // one this server never pinned, such as the build an older server's image held: kept as it is until a
-            // release is pinned, then an update to it
-            s if ours.is_empty() => {
-                out.insert("converter", Piece::new("current", short(s), short(s)));
-            }
+            // another build, such as the one an older server's image held: an update to this server's
             s => {
                 out.insert("converter", Piece::new("update", short(s), pin));
             }

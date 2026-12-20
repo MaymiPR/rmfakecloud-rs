@@ -1,5 +1,6 @@
 ### Improved
 
-- The converter on the tablet is [rmConverter](https://github.com/MaymiPR/rmConverter), a repository of its own: the
-  tablet's page installs it from rmConverter's release, each file checked against the sha256 this server pins, and the
-  image no longer holds it. Its files, unit and paths on the tablet stay the same, so a tablet that has it keeps it.
+- The converter on the tablet is [rmConverter](https://github.com/MaymiPR/rmConverter), a repository of its own. The
+  image builds it at a pinned commit and refuses the build unless each file has its pinned sha256, and the tablet's
+  page installs those files. Its files, unit and paths on the tablet stay the same, so a tablet that has it keeps
+  running it.

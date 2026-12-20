@@ -446,7 +446,7 @@ impl Engine {
                 info.text.hash(&mut h);
                 h.finish()
             };
-            if !info.force && !rev.is_empty() && self.seen.lock().unwrap().pages.get(&path).is_some_and(|(r, d)| *r == rev && *d == digest) {
+            if !info.force && !rev.is_empty() && self.seen.lock().pages.get(&path).is_some_and(|(r, d)| *r == rev && *d == digest) {
                 info.format_after = None;
                 known.pages.insert(pid, info);
                 continue;
@@ -455,7 +455,7 @@ impl Engine {
             let mut md = note_text(&String::from_utf8_lossy(&raw));
             if md == info.text && !info.force {
                 if !rev.is_empty() {
-                    self.seen.lock().unwrap().pages.insert(path.clone(), (rev, digest));
+                    self.seen.lock().pages.insert(path.clone(), (rev, digest));
                 }
                 info.format_after = None;
                 known.pages.insert(pid, info);

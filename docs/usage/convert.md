@@ -11,7 +11,7 @@ extension.
 
 Hold a document in the file list, tap **More**, then **Convert to notebook** (on a PDF) or **Convert to PDF** (on a
 notebook). With several documents selected the entry shows when all are of one kind, and converts them one after the
-other in one go; reading a selection of several needs the server's Home cloud patch.
+other in one go; reading a selection of several needs the server's rmfakecloud-rs patch.
 
 - **Convert to notebook** makes a notebook with one page for each PDF page, holding that page's text as typed
   text. A page without text, as a scan has, is blank. The handwriting of each PDF page is on its notebook page, in a
@@ -55,10 +55,9 @@ nothing is written to the system partition; after a boot it runs again once xovi
 `state.json` (which document is which form) and `kept/` (the replaced forms). An owner who has their own copies of
 the reMarkable's fonts can put them in `/home/root/rm-convert/fonts`; typed text in a PDF is then set in them.
 
-The three files come from the [rmConverter](https://github.com/MaymiPR/rmConverter) release this server pins, which
-also holds the program's source; the tablet's page downloads them and checks each against its pinned sha256. A
-tablet with the converter an older server installed keeps it as it is until a release is pinned, and then shows an
-update. To remove the add-on, delete the three
+The three files are built into the server's image from [rmConverter](https://github.com/MaymiPR/rmConverter), which
+holds the program's source, at the commit `tablet/rmconverter.pin` names, and each is checked against the sha256 the
+pin gives. A tablet with the converter an older server installed keeps running it, and its page shows an update. To remove the add-on, delete the three
 files, run `systemctl stop rm-convert` and restart xovi. `kept/` holds the documents that were replaced; delete it
 only when none of them is wanted back.
 

@@ -1,0 +1,20 @@
+[package]
+name = "rmconvert"
+version = "1.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "A reMarkable PDF and notebook, each made from the other: the code the server and the tablet's converter share"
+repository = "https://github.com/MaymiPR/rmfakecloud-rs"
+
+[dependencies]
+anyhow = "1"
+lopdf = "0.48"
+regex = "1"
+rmapi = { workspace = true }
+tracing = "0.1"
+serde_json = { version = "1", features = ["preserve_order"] }
+uuid = { version = "1", features = ["v4"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+hex = "0.4"

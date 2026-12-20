@@ -9,6 +9,10 @@ repository = "https://github.com/MaymiPR/rmfakecloud-rs"
 [workspace]
 members = ["."]
 
+# Pinned once for every member, so the server and the converters never build two rmapi versions
+[workspace.dependencies]
+rmapi = { git = "https://github.com/MaymiPR/rmapi-rs", rev = "1d61d4cefcab82ecdcaf47fb3456fc4c894d1e20", default-features = false }
+
 [[bin]]
 name = "rmfakecloud"
 path = "src/main.rs"
@@ -49,9 +53,9 @@ regex = "1"
 ring = "0.17"
 # a PDF and a notebook, each made from the other: rmConverter's library, which its program on the tablet uses too;
 # it pins rmapi at the same commit as below, so one rmapi is built
-rmconvert = { git = "https://github.com/MaymiPR/rmConverter", rev = "c4433fbe3d095f9d1d079d4d23cb779768a04cfe", package = "rmconvert" }
+rmconvert = { git = "https://github.com/MaymiPR/rmConverter", rev = "700bc0aaed70fd0402559c874d4e7e59bcec1996", package = "rmconvert" }
 # the sync 1.5 formats and library model shared with the rmapi command line (formats only, no HTTP client)
-rmapi = { git = "https://github.com/MaymiPR/rmapi-rs", rev = "1d61d4cefcab82ecdcaf47fb3456fc4c894d1e20", default-features = false }
+rmapi = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "multipart", "stream", "json"] }
 rrule = "0.13"
 rust-embed = { version = "8", features = ["include-exclude"] }
@@ -69,8 +73,8 @@ unicode-normalization = "0.1"
 webpki-roots = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-tokio-util = { version = "0.7", features = ["io"] }
-tower-http = { version = "0.6", features = ["compression-gzip"] }
+tokio-util = { version = "0.7", features = ["io", "io-util"] }
+tower-http = { version = "0.6", features = ["compression-gzip", "catch-panic"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 urlencoding = "2"
@@ -82,6 +86,7 @@ ruzstd = "0.9"
 fs4 = "1.1.1"
 # S3's checksum (ETag) of a downloaded OS image
 md5 = { package = "md-5", version = "0.10" }
+age = { version = "0.13", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

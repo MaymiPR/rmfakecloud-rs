@@ -8,8 +8,13 @@ import { ago } from "../../ui/time";
 // only, and Vellum's packages are Mods' too. `client`: the piece's config.qml, which Repair writes again; `remove`: the action that takes it off;
 // `does` and `removeDoes`: what its dialogs say it does, and `calm`: it never restarts the tablet's app.
 export const OPTIONAL = [
+  { field: "tripletap", name: "rmTripletap", action: "install-tripletap", desc: "Brings the mods back after a restart: press the power button three times.", rust: "xovi-tripletap repair" },
+  { field: "converter", name: "rmConverter", action: "install-converter", remove: "remove-converter", desc: "Turns a PDF into a notebook, and back, from a document's More menu.", tried: true },
   { field: "obsidian", name: "rmObsidian patches", action: "install-obsidian", client: "rmobsidian", desc: "The Obsidian entry in a document's menu. Needs the Obsidian connection.", tried: true },
   { field: "paprika", name: "rmPaprika app", action: "install-paprika", client: "rmpaprika", desc: "Recipes, pantry and groceries from Paprika. Needs the Paprika connection.", tried: true },
+  { field: "keepawake", name: "rmKeepAwake", action: "install-keepawake", remove: "remove-keepawake", repairAs: "repair-keepawake", calm: true, desc: "Keeps the tablet from locking and sleeping, for a while or until it is turned off.",
+    does: "rmKeepAwake goes on the tablet, the release this server pins. Its switch is on this tab, under On the tablet.",
+    removeDoes: "rmKeepAwake leaves the tablet; the tablet locks and sleeps as it did before." },
   { field: "tailscale", name: "Tailscale", action: "install-tailscale", remove: "remove-tailscale", calm: true, desc: "Reaches the tablet over your tailnet, with the sign-in it has.",
     does: "Tailscale's own programs, the release this server pins, go in a folder of this server's on the tablet and run on the sign-in the tablet has. The Tailscale that runs now stops once, and a link over Tailscale drops for a moment. Once it holds, it starts at each boot by itself; if it does not hold, the Tailscale that ran before runs again.",
     removeDoes: "Its programs go and the tablet leaves your tailnet; its sign-in stays on the tablet for a later install." },
@@ -23,7 +28,7 @@ export const CONFIG = {
   lately: ["bad", "Token refused", "The tablet still sends an older token."],
 };
 
-// What the tablet's interface runs, as the last read found it: the mods and what they need, each a word with its
+// What reMarkable UI runs, as the last read found it: the mods and what they need, each a word with its
 // colour. A row shows only what the tablet has.
 export function interfaceRows(link) {
   const sys = link.system || {};
@@ -39,14 +44,14 @@ export function interfaceRows(link) {
   const rows = [];
   if (sys.mods) {
     rows.push(sys.mods === "none"
-      ? { name: "reMarkable UI", desc: "Restart it to bring it back.", tone: "bad", word: "Stopped", brief: "Interface stopped" }
+      ? { name: "reMarkable UI", desc: "Restart it to bring it back.", tone: "bad", word: "Stopped", brief: "reMarkable UI stopped" }
       : { name: "reMarkable UI", desc: "", tone: "good", word: "Running" });
   }
   if (sys.xovi === "yes") {
     rows.push({
       name: "Mods",
       desc: sys.mods === "yes" ? `xovi ${v("xovi")}`.trim() : "Restart to load them.",
-      ...(sys.mods === "yes" ? { tone: "good", word: "Running" } : sys.mods === "no" ? { tone: "bad", word: "Not running", brief: "Mods not running" } : { tone: "unknown", word: "UI stopped" }),
+      ...(sys.mods === "yes" ? { tone: "good", word: "Running" } : sys.mods === "no" ? { tone: "bad", word: "Not running", brief: "Mods not running" } : { tone: "unknown", word: "reMarkable UI stopped" }),
     });
   }
   if (sys.qrr === "yes") {
@@ -101,7 +106,7 @@ export const rustTool = (piece, repair) => !piece?.tool ? "" : `By ${piece.tool}
 export const asSummary = (rows) => rows.map((r) => [r.tone, r.word, r.name, r.brief]);
 
 // After a software update the patches may not fit: the link's actions wait for a server made for that software.
-export const misfit = (link) => `The interface patches are tested on ${link.patchesFor}.`;
+export const misfit = (link) => `The reMarkable UI patches are tested on ${link.patchesFor}.`;
 
 // A device is shown green while it is connected (its notification socket is open, as the tablet keeps it while
 // awake), or when it used the sync api in the last 15 minutes (an app without the socket).
@@ -117,10 +122,10 @@ export const nameOf = (d) => (d.named ? d.description : d.product || d.descripti
 // The folders of a tablet's page, each a page of its own, as the integrations' settings are.
 export const SECTIONS = {
   cloud: { name: "Cloud", icon: "sync", desc: "Sync, patches, repairs" },
-  interface: { name: "Interface", icon: "screen", desc: "The reMarkable UI and its mods" },
+  interface: { name: "reMarkable UI", icon: "screen", desc: "reMarkable UI and its mods" },
   os: { name: "reMarkable OS", icon: "tablet", desc: "Partition A and B, updates" },
   tools: { name: "Tools", icon: "gear", desc: "Settings, files" },
-  manage: { name: "Manage", icon: "user", desc: "Rename, unlink, unpair" },
+  manage: { name: "Manage", icon: "tablet", desc: "Rename, remove" },
 };
 
 // The rows of each folder and their states, read from the link as the last read found it.

@@ -195,30 +195,36 @@ docker compose pull && docker compose up -d
 ```
 
 [`docker compose pull`](https://docs.docker.com/reference/cli/docker/compose/pull/) fetches the newest image; `up -d`
-restarts the server with it. `latest` is the newest build of `main` that passed every test. To stay on a release,
-replace `latest` in `compose.yml` with its version.
+restarts the server with it. The image in `compose.yml` names what it fetches: a release's tag (`v1.2.0`) stays on
+that release, and `latest` is always the newest release. `edge` is the newest build of `main` that passed every test,
+for development: its tablet scripts may not have run on a reMarkable yet.
 
 The server says when there is something to update: **Settings**, **Users and server**, **Updates** shows the version that runs, a
 newer one when there is one with these two commands and **Copy**, and **Check for updates**; the server's dot at
-the foot of the rail is blue until it is installed. A release image looks for a newer release, a `latest` image also for a
-newer commit on `main`. With **Check automatically** on (the default) it checks about once a day. It reads two
-public pages of this repository (where its latest release redirects to, and the branch heads git lists), sends
-nothing about the server, its accounts or its devices, keeps the answer in `update-check.json` in the data folder,
-and never downloads or installs anything itself.
+the foot of the rail is blue until it is installed. Every image, an `edge` image included, looks for a newer release
+only. With **Check automatically** on (the default) it checks about once a day. It reads one public page of this
+repository (where its latest release redirects to), sends nothing about the server, its accounts or its devices,
+keeps the answer in `update-check.json` in the data folder, and never downloads or installs anything itself.
 
 ## Backups
 
 Everything the server keeps is in `~/rmfakecloud/data`. Copy that folder and `.env` while the server is stopped
-(`docker compose stop`), or let the server copy every change to an S3-compatible bucket as it happens:
-[CONFIGURATION.md](CONFIGURATION.md#backup-to-s3-compatible-storage).
+(`docker compose stop`), or let the server keep a copy in an S3-compatible bucket as it runs:
+[CONFIGURATION.md](CONFIGURATION.md#backup-to-s3-compatible-storage). The bucket holds the whole folder, encrypted,
+only with `RM_S3_PASSPHRASE` set; without it, it holds the documents and the accounts but not the tablets' links and
+backups or the integrations, and the accounts' profiles keep the passwords of their connected storage in clear. Keep the
+passphrase somewhere other than the server: without it the bucket gives back only the documents. A restore brings back
+only what the bucket's last manifest lists. Whoever can write to
+the bucket can put an older backup back, and a versioned bucket keeps the old plain profiles: what to look for is in
+[CONFIGURATION.md](CONFIGURATION.md#what-the-buckets-owner-can-see-and-do).
 
 ## Moving from the original Go server
 
 The data folder, the settings and the tokens are the same, so paired reMarkables keep working:
 
 1. Stop the old server.
-2. In its compose file, replace the image `ddvk/rmfakecloud` with `ghcr.io/maymipr/rmfakecloud-rs:latest`. Keep the
-   volume and the same `JWT_SECRET_KEY`.
+2. In its compose file, replace the image `ddvk/rmfakecloud` with `ghcr.io/maymipr/rmfakecloud-rs` and a release's
+   tag, for example `ghcr.io/maymipr/rmfakecloud-rs:v1.2.0`. Keep the volume and the same `JWT_SECRET_KEY`.
 3. `docker compose up -d`.
 4. In your own scripts and notes, replace `/rmfakecloud-docker` with `/rmfakecloud-rs`: commands such as
    `docker exec rmfakecloud /rmfakecloud-rs listusers` use the program's new name.

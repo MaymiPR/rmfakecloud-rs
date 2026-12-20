@@ -2,134 +2,128 @@
 //! its program `rm-convert`, xovi's start hook that runs it as a transient unit, and the Convert entry's patch.
 //! Everything it writes on the tablet is under /home/root.
 //!
-//! The three files are fetched from the pinned release when they are needed, never kept in this repository or the
-//! image, and each is checked against the sha256 pinned here before it reaches a tablet; the dispatcher checks the
-//! sum it is given again before it keeps a file. The pin is filled in on the day rmConverter publishes the release:
-//! until then nothing is fetched or sent, and a tablet that already has the converter keeps it as it is.
+//! The image builds rmConverter at the commit `tablet/rmconverter.pin` names, and its build fails unless every file has
+//! the sha256 the pin gives (rmConverter's builds are reproducible). The files sit in the image at `/tablet/rmconverter`;
+//! this server checks each against the same pin again before it sends it, and the dispatcher checks the sum it is given
+//! before it keeps a file. Nothing is downloaded.
 
 use super::proxy::sha256;
-use std::sync::Mutex;
-use std::time::Duration;
-
-/// A release of rmConverter: its version, without its `v`, and the sha256 of its program for the Paper Pro family
-/// (aarch64) and for reMarkable 1 and 2 (armv7), of its start hook and of its patch, as its SHA256SUMS lists them.
-#[derive(Clone, Copy)]
-pub struct Release {
-    pub version: &'static str,
-    pub aarch64: &'static str,
-    pub armv7: &'static str,
-    pub hook: &'static str,
-    pub patch: &'static str,
-}
-
-/// The release this server installs. Empty until rmConverter publishes it. Kept on one line: scripts/check_client_pins.sh
-/// reads it.
-pub const RELEASE: Release = Release { version: "", aarch64: "", armv7: "", hook: "", patch: "" };
-
-/// Another release in its place, for the tests.
 #[cfg(test)]
-static TESTED: Mutex<Option<Release>> = Mutex::new(None);
+use crate::sync::Mutex;
+use std::path::PathBuf;
 
-#[cfg(test)]
-pub fn set_release(r: Option<Release>) {
-    *TESTED.lock().unwrap_or_else(|p| p.into_inner()) = r;
-}
-
-/// The release in use: RELEASE, or the tests' own.
-pub fn release() -> Release {
-    #[cfg(test)]
-    if let Some(r) = *TESTED.lock().unwrap_or_else(|p| p.into_inner()) {
-        return r;
-    }
-    RELEASE
-}
-
+/// The pin: `# commit <hash>`, then one `<sha256>  <file>` line for each file, as rmConverter's SHA256SUMS lists them.
+pub const PIN: &str = include_str!("../../tablet/rmconverter.pin");
+/// Where the image holds the files.
+pub const DIR: &str = "/tablet/rmconverter";
 /// Where they go on the tablet.
 pub const TABLET_PROGRAM: &str = "/home/root/rm-convert/rm-convert";
 pub const TABLET_HOOK: &str = "/home/root/xovi/scripts/post-start/rm-convert.sh";
 pub const TABLET_PATCH: &str = "/home/root/xovi/exthome/qt-resource-rebuilder/rm-convert-3.29.qmd";
 /// The largest file this server sends: the dispatcher takes a program of at most 32 MB.
-const LARGEST: usize = 32 << 20;
+const LARGEST: u64 = 32 << 20;
 
-/// Whether this server has a release to install: the pin is filled in.
-pub fn pinned() -> bool {
-    let r = release();
-    !r.version.is_empty() && [r.aarch64, r.armv7, r.hook, r.patch].iter().all(|s| s.len() == 64)
+/// Another pin and another folder in their place, for the tests.
+#[cfg(test)]
+static TESTED: Mutex<Option<(&'static str, PathBuf)>> = Mutex::new(None);
+
+#[cfg(test)]
+pub fn set_for_test(t: Option<(&'static str, PathBuf)>) {
+    *TESTED.lock() = t;
 }
 
-/// The pinned program's sums, either board's: a tablet that runs one of them runs this server's release.
-pub fn sums() -> Vec<&'static str> {
-    if pinned() {
-        vec![release().aarch64, release().armv7]
-    } else {
-        Vec::new()
+fn pin() -> &'static str {
+    #[cfg(test)]
+    if let Some((p, _)) = &*TESTED.lock() {
+        return p;
     }
+    PIN
 }
 
-/// The release's files for a board, as (asset, sha256): the program, the hook, the patch. None for a board it has no
-/// build for.
-pub fn files(board: &str) -> Option<[(String, &'static str); 3]> {
-    let r = release();
+fn dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some((_, d)) = &*TESTED.lock() {
+        return d.clone();
+    }
+    PathBuf::from(DIR)
+}
+
+/// The commit of rmConverter the files are built from.
+pub fn commit() -> &'static str {
+    pin().lines().find_map(|l| l.strip_prefix("# commit ")).map(str::trim).unwrap_or("")
+}
+
+/// The commit, short, as the tablet's page shows it.
+pub fn version() -> &'static str {
+    let c = commit();
+    &c[..8.min(c.len())]
+}
+
+/// A file's pinned sha256.
+pub fn sum(name: &str) -> Option<&'static str> {
+    pin().lines().filter(|l| !l.starts_with('#')).find_map(|l| {
+        let (s, n) = l.split_once("  ")?;
+        (n.trim() == name).then_some(s.trim())
+    })
+}
+
+/// The program's pinned sums, either board's: a tablet that runs one of them runs this server's build.
+pub fn program_sums() -> Vec<&'static str> {
+    ["rm-convert-aarch64", "rm-convert-armv7"].into_iter().filter_map(sum).collect()
+}
+
+/// Whether this server's image holds the build: a server run outside its image has nothing to install.
+pub fn available() -> bool {
+    ["rm-convert-aarch64", "rm-convert-armv7"].iter().any(|n| dir().join(n).is_file())
+}
+
+/// The files for a board, as they are named in the image: the program, the hook, the patch. None for a board there is
+/// no build for.
+pub fn files(board: &str) -> Option<[&'static str; 3]> {
     let program = match board.trim() {
-        "reMarkable Ferrari" | "reMarkable Chiappa" | "reMarkable Tatsu" => ("aarch64", r.aarch64),
-        "reMarkable 1.0" | "reMarkable Prototype 1" | "reMarkable 2.0" => ("armv7", r.armv7),
+        "reMarkable Ferrari" | "reMarkable Chiappa" | "reMarkable Tatsu" => "rm-convert-aarch64",
+        "reMarkable 1.0" | "reMarkable Prototype 1" | "reMarkable 2.0" => "rm-convert-armv7",
         _ => return None,
     };
-    Some([
-        (format!("rm-convert-{}-{}", r.version, program.0), program.1),
-        ("rm-convert.sh".to_string(), r.hook),
-        ("rm-convert-3.29.qmd".to_string(), r.patch),
-    ])
+    Some([program, "rm-convert.sh", "rm-convert-3.29.qmd"])
 }
 
-/// Files fetched before, by sum: each is fetched once.
-static FETCHED: Mutex<Vec<(&'static str, Vec<u8>)>> = Mutex::new(Vec::new());
-
-/// The pinned release's file `asset`, checked against `sum`.
-pub async fn fetch(asset: &str, sum: &'static str) -> Result<Vec<u8>, String> {
-    if let Some((_, data)) = FETCHED.lock().unwrap().iter().find(|(s, _)| *s == sum) {
-        return Ok(data.clone());
+/// A file from the image, checked against its pin.
+pub fn file(name: &str) -> Result<Vec<u8>, String> {
+    let want = sum(name).ok_or_else(|| format!("rmConverter's pin names no {name}"))?;
+    let at = dir().join(name);
+    let size = std::fs::metadata(&at).map(|m| m.len()).map_err(|_| "this server's image has no rmConverter build".to_string())?;
+    if size > LARGEST {
+        return Err(format!("rmConverter's {name} in this server's image is larger than any build of it, so it was not used"));
     }
-    if !pinned() {
-        return Err("rmConverter is not released yet".into());
+    let data = std::fs::read(&at).map_err(|e| format!("rmConverter's {name} could not be read: {e}"))?;
+    if sha256(&data) != want {
+        tracing::warn!("rmconverter {}: {name} in the image does not match its pinned sha256", version());
+        return Err(format!("rmConverter's {name} in this server's image does not match its pinned checksum, so it was not used"));
     }
-    let version = release().version;
-    let url = format!("https://github.com/MaymiPR/rmConverter/releases/download/v{version}/{asset}");
-    // read at most LARGEST bytes: a larger answer is refused as it comes, never held whole
-    let got = async {
-        let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(10)).timeout(Duration::from_secs(120)).build()?;
-        let mut answer = http.get(&url).send().await?.error_for_status()?;
-        if answer.content_length().is_some_and(|n| n > LARGEST as u64) {
-            return Ok(None);
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = answer.chunk().await? {
-            if body.len() + chunk.len() > LARGEST {
-                return Ok(None);
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok::<_, reqwest::Error>(Some(body))
-    }
-    .await
-    .map_err(|e| {
-        tracing::warn!("rmconverter {version} {asset}: {e}");
-        "this server could not download rmConverter from github.com: try again later".to_string()
-    })?;
-    let Some(got) = got else {
-        tracing::warn!("rmconverter {version} {asset}: the download is larger than {LARGEST} bytes");
-        return Err("the downloaded rmConverter is larger than any release of it, so it was not used".into());
-    };
-    if sha256(&got) != sum {
-        tracing::warn!("rmconverter {version} {asset}: the download does not match its pinned sha256");
-        return Err("the downloaded rmConverter does not match its pinned checksum, so it was not used".into());
-    }
-    FETCHED.lock().unwrap().push((sum, got.clone()));
-    Ok(got)
+    Ok(data)
 }
 
-/// A file as if it had been fetched before: the tests, which reach no network.
 #[cfg(test)]
-pub fn preload(sum: &'static str, data: &[u8]) {
-    FETCHED.lock().unwrap().push((sum, data.to_vec()));
+mod tests {
+    use super::*;
+
+    /// The pin as the image build and the CI job read it: a commit and the four files, each once.
+    #[test]
+    fn the_pin_names_a_commit_and_the_four_files() {
+        assert_eq!(PIN.lines().find_map(|l| l.strip_prefix("# commit ")).map(str::len), Some(40), "{PIN}");
+        let lines: Vec<_> = PIN.lines().filter(|l| !l.starts_with('#')).map(|l| l.split_once("  ").unwrap()).collect();
+        assert!(lines.iter().all(|(s, _)| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())), "{PIN}");
+        let files: Vec<_> = lines.iter().map(|(_, n)| *n).collect();
+        assert_eq!(files, ["rm-convert-aarch64", "rm-convert-armv7", "rm-convert.sh", "rm-convert-3.29.qmd"]);
+    }
+
+    /// The library this server compiles with is the same commit of rmConverter as the files it installs.
+    #[test]
+    fn the_library_is_the_pinned_commit() {
+        let cargo = include_str!("../../Cargo.toml");
+        let line = cargo.lines().find(|l| l.starts_with("rmconvert = ")).unwrap();
+        let commit = PIN.lines().find_map(|l| l.strip_prefix("# commit ")).unwrap().trim();
+        assert!(line.contains(&format!("rev = \"{commit}\"")), "{line}");
+    }
 }

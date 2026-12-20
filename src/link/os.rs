@@ -311,7 +311,7 @@ impl Links {
             "heldBy": holder,
             // the tablet's own battery, as an install and a restart into the other slot check it (dispatcher 74)
             "battery": f.get("battery").and_then(|b| b.split_once('/')).and_then(|(p, c)| Some(json!({"percent": p.parse::<u8>().ok()?, "charging": c == "1"}))),
-            "job": self.jobs.lock().unwrap().get(device).filter(|j| j.kind == "os-install").cloned().map(|mut j| {
+            "job": self.jobs.lock().get(device).filter(|j| j.kind == "os-install").cloned().map(|mut j| {
                 j.done = j.bytes.load(Ordering::Relaxed);
                 j
             }),
@@ -343,7 +343,7 @@ impl Links {
 
     /// Whether an OS install runs for the tablet: downloading, sending, or not yet read as ended.
     fn installing(&self, device: &str) -> bool {
-        self.jobs.lock().unwrap().get(device).is_some_and(|j| j.kind == "os-install" && j.ended.is_empty())
+        self.jobs.lock().get(device).is_some_and(|j| j.kind == "os-install" && j.ended.is_empty())
     }
 
     /// The tablet restarted to boot `slot`, the one an install or a switch made next, through the crash guard: only
@@ -419,7 +419,7 @@ impl Links {
         let (held, version) = self.os_install_hold(device, name, upload.clone(), downgrade)?;
         let job = Job::new("os-install");
         let bytes = job.bytes.clone();
-        self.jobs.lock().unwrap().insert(device.to_string(), job);
+        self.jobs.lock().insert(device.to_string(), job);
         let (links, device, version_sent) = (self.clone(), device.to_string(), version.clone());
         tokio::spawn(async move {
             let ended = links.os_send(&device, &upload, &bytes, (!downgrade).then_some(version_sent)).await;
@@ -432,7 +432,7 @@ impl Links {
     /// How a send ended, noted in its job and the audit log: only that job's own entry.
     pub(super) fn os_install_ended(&self, device: &str, bytes: &Arc<AtomicU64>, ended: Result<String, LinkError>) {
         tracing::info!(target: "audit", "tablet link: os-install of device {device}: {}", if ended.is_ok() { "started" } else { "failed" });
-        if let Some(j) = self.jobs.lock().unwrap().get_mut(device).filter(|j| Arc::ptr_eq(&j.bytes, bytes)) {
+        if let Some(j) = self.jobs.lock().get_mut(device).filter(|j| Arc::ptr_eq(&j.bytes, bytes)) {
             j.cancellable = false;
             match ended {
                 Ok(said) => j.ended = said,
@@ -475,7 +475,7 @@ impl Links {
     /// tablet has all of it, the send is no longer cancellable: the tablet checks it whole and starts its updater.
     pub(super) async fn os_send(&self, device: &str, upload: &Path, bytes: &AtomicU64, not_older: Option<String>) -> Result<String, LinkError> {
         let (size, sum) = super::file_sum(upload).await.map_err(|e| LinkError::Failed(format!("the image could not be read: {e}")))?;
-        if let Some(j) = self.jobs.lock().unwrap().get_mut(device) {
+        if let Some(j) = self.jobs.lock().get_mut(device) {
             j.total = size;
         }
         let mut conn = self.os_conn_at(device, OS_IMAGE_DISPATCHER).await?;
@@ -506,7 +506,7 @@ impl Links {
             let file = tokio::fs::File::open(upload).await.map_err(|e| LinkError::Failed(e.to_string()))?;
             bytes.store(0, Ordering::Relaxed);
             let sent = || {
-                if let Some(j) = self.jobs.lock().unwrap().get_mut(device) {
+                if let Some(j) = self.jobs.lock().get_mut(device) {
                     j.cancellable = false;
                 }
             };
