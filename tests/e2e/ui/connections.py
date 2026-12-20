@@ -82,6 +82,14 @@ try:
     check(True, "a wrong setup URI says what is wrong")
 except Exception:
     check(False, "a wrong setup URI says what is wrong: " + " | ".join(page.locator(".k-result").all_inner_texts()))
+# the Obsidian page's groups open one at a time: open the one named, if it is closed
+def ob_open(fid):
+    head = page.locator("#%s .k-foldg-head" % fid)
+    if head.get_attribute("aria-expanded") != "true":
+        head.click()
+    return page.locator("#" + fid)
+
+
 if os.environ.get("E2E_OBSIDIAN_URI"):
     # with a vault to connect to (tests/livesync): the whole page
     page.locator("textarea[name=setupuri]").fill(os.environ["E2E_OBSIDIAN_URI"])
@@ -95,7 +103,7 @@ if os.environ.get("E2E_OBSIDIAN_URI"):
     shot("obsidian")
     gone = page.evaluate("async () => (await fetch('/ui/api/obsidian/fold')).status")
     check(gone == 404, "there is no fold to offer: the one-time move of the old layout is gone (" + str(gone) + ")")
-    check(page.get_by_role("switch", name="Show the vault under Import files").is_checked(), "a vault just connected shows under Import files")
+    check(page.get_by_role("switch", name="Vault under Import files").is_checked(), "a vault just connected shows under Import files")
     listed = "async () => (await (await fetch('/ui/api/integrations')).json()).filter((i) => i.Provider === 'obsidianfiles').length"
     check(page.evaluate(listed) == 1, "a vault just connected is one storage integration for the reMarkable")
     page.get_by_role("switch", name="Pause everything").check()
@@ -112,11 +120,10 @@ if os.environ.get("E2E_OBSIDIAN_URI"):
     conn("Obsidian").click()
     page.wait_for_url("**/connections/obsidian", timeout=15000)
     check(True, "the Obsidian row in Connections opens its settings")
-    page.get_by_role("switch", name="Show the vault under Import files").click()
+    page.get_by_role("switch", name="Vault under Import files").click()
     page.wait_for_function("async () => !(await (await fetch('/ui/api/obsidian')).json()).importFiles", timeout=15000)
     check(True, "the vault leaves Import files with its switch")
-    menu = page.locator("details.k-fold", has_text="Menu entries on the tablet")
-    menu.locator("summary").click()
+    menu = ob_open("ob-menu")
     commands = menu.locator("pre[aria-label=Commands]").inner_text()
     check("config.qml" in commands and "archive-server.svg" not in commands, "the menu entries are put on by hand with config.qml and the entry, and no icons")
     with page.expect_download():
@@ -126,8 +133,8 @@ if os.environ.get("E2E_OBSIDIAN_URI"):
     check("stops working" in page.inner_text("dialog"), "making another config.qml asks first and says the old one stops working")
     page.locator("dialog").get_by_role("button", name="Cancel").click()
     page.goto(base + "/connections/obsidian/vault")
-    page.wait_for_selector("text=Disconnect the vault", timeout=30000)
-    check(True, "the old address of Advanced opens the page")
+    page.wait_for_selector("#ob-advanced .k-foldg-head[aria-expanded=true]", timeout=30000)
+    check(True, "the old address of Advanced opens the page with Advanced open")
     page.get_by_role("button", name="Disconnect").click()
     page.locator("dialog").get_by_role("button", name="Disconnect").click()
     page.wait_for_url("**/connections", timeout=15000)
@@ -237,7 +244,16 @@ vault["status"]["log"] = ["09:00:01 Sent: Garden plan.md", "09:00:02 Brought in:
 vault["status"]["waiting"] = {"id": "w1", "count": 12, "items": ["Notes/Note 01.md", "Notes/Note 02.md"]}
 page.goto(base + "/connections/obsidian")
 page.wait_for_selector(".ob-now", timeout=15000)
-check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Needs you", "What syncs", "When things disagree", "Kept for you", "Advanced"], "the Obsidian page is one page in sections")
+check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Needs you", "Folders", "Settings"], "the Obsidian page: the sync on top, then what needs you, the folders and the settings")
+check(page.locator(".ob-folders").get_by_role("button", name="Choose folders").nth(1).is_visible() and page.get_by_role("switch", name="Vault under Import files").is_visible(),
+      "the folders that sync are chosen on the page itself, not in a closed group")
+heads = [t.split("\n") for t in page.locator(".k-foldg-head").all_inner_texts()]
+check([h[0] for h in heads] == ["Notes on the reMarkable", "Notebooks in the vault", "Conflicts and removals", "Kept", "Advanced"]
+      and page.locator(".k-foldg-head[aria-expanded=true]").count() == 0 and heads[0][1:] == ["Medium"] and heads[2][1:] == ["Ask · Trash"],
+      "the rest is one list of groups, closed, each with one state word: %s" % heads)
+ob_open("ob-notes")
+ob_open("ob-rules")
+check(page.locator(".k-foldg-head[aria-expanded=true]").count() == 1 and page.get_by_role("switch", name="Bring handwriting back").is_hidden(), "one group is open at a time")
 shot("obsidian-page")
 page.get_by_role("button", name="Look").click()
 check([t.strip() for t in page.locator("dialog .k-row .t").all_inner_texts()] == ["Notes/Note 01.md", "Notes/Note 02.md", "and 10 more"], "the waiting removals are listed in a dialog")
@@ -247,19 +263,19 @@ check("12 removals" in page.inner_text("dialog") and page.evaluate("() => docume
 page.locator("dialog").get_by_role("button", name="Allow these removals").click()
 page.wait_for_timeout(500)
 check(actions and actions[-1] == {"type": "allow", "target": "w1"}, "allowing sends the removals' id: %s" % actions[-1:])
-page.locator(".k-row", has_text="Recent activity").get_by_role("button", name="Show").click()
+ob_open("ob-advanced").locator(".k-row", has_text="Recent activity").get_by_role("button", name="Show").click()
 check([t.strip() for t in page.locator("dialog .k-row .t").all_inner_texts()] == ["09:00:02 Brought in: Meeting, 1 page", "09:00:01 Sent: Garden plan.md"], "Recent activity opens the log, newest first")
 page.locator("dialog").get_by_role("button", name="Close").click()
 vault["status"]["log"] = []
 del vault["status"]["waiting"]
-page.get_by_role("switch", name="Show the vault under Import files").click()
+page.get_by_role("switch", name="Vault under Import files").click()
 page.wait_for_timeout(300)
 check(actions and actions[-1] == {"on": True}, "the vault under Import files is a switch on the Obsidian page")
 check(page.get_by_role("heading", name="Sent notes").count() == 0 and page.get_by_role("searchbox", name="Find a note").count() == 0, "the web ui lists no sent notes: sending happens on the reMarkable and in Obsidian")
-page.locator("button[name='When a note changes in both places']").click()
+ob_open("ob-rules").locator("button[name='Changed in both places']").click()
 check(page.locator("[role=listbox] [role=option]").count() == 4, "a note changed in both places: four ways, in the one select")
 page.keyboard.press("Escape")
-page.locator(".k-row", has_text="How things are removed").get_by_role("button", name="Delete for good").click()
+page.locator(".k-row", has_text="Removals").get_by_role("button", name="Delete for good").click()
 check("no way back" in page.inner_text("dialog"), "deleting for good asks first and says there is no way back")
 page.locator("dialog").get_by_role("button", name="Cancel").click()
 shot("obsidian-settings")
@@ -273,8 +289,7 @@ page.set_viewport_size({"width": 1280, "height": 800})
 # Update or Repair, as on the tablet's Tools
 vault["switch"] = {"token": False, "lastAsked": None}
 page.reload()
-menu = page.locator("details.k-fold", has_text="Menu entries on the tablet")
-menu.locator("summary").click()
+menu = ob_open("ob-menu")
 patches = page.locator(".ob-now .k-row", has_text="rmObsidian patches")
 check("No linked tablet" in patches.inner_text() and patches.get_by_role("link", name="Devices").count() == 1 and menu.get_by_role("button", name="Download the files").count() == 1,
       "with no linked tablet, the patches row says so and links Devices, and the menu entries are put on by hand")
@@ -407,8 +422,8 @@ commands = page.inner_text("pre[aria-label=Commands]")
 check(commands.startswith("tar -xf "), "the Paprika commands start with the command itself")
 check("Paprika in the sidebar" in fold.inner_text(), "both ways to open the app are named: AppLoad and the sidebar entry")
 check("scp config.qml root@10.11.99.1:/home/root/.config/rmpaprika/config.qml" in commands and "scp -r rmpaprika root@10.11.99.1:/home/root/xovi/exthome/appload/" in commands, "the page gives the commands that put the app and its config.qml on the reMarkable")
-page.get_by_role("button", name="New key").wait_for(timeout=15000)
-check(True, "once a key is made, a new key is offered in its own row")
+check(page.get_by_role("button", name="New key").count() == 0 and "Make a new key" not in page.inner_text("body"),
+      "once a key is made, the page offers no row to make a new one: disconnecting and connecting again does")
 state = page.request.get(base + "/paprika/api/state", headers={"Authorization": "Bearer " + token})
 check(state.ok and [s["key"] for s in state.json()["sections"]] == ["pantry", "L1"], "the app's token opens the app's api")
 check(page.request.get(base + "/paprika/api/state", headers={"Authorization": "Bearer " + "x" * 40}).status == 401, "another token does not")
@@ -421,9 +436,9 @@ page.wait_for_selector("text=Saved", timeout=15000)
 page.reload()
 page.wait_for_selector("button[name='While the app is closed']", timeout=30000)
 check("Never" in page.inner_text("button[name='While the app is closed']"), "the pace is kept")
-# a new key asks first, and says what the app on the tablet does meanwhile
-page.get_by_role("button", name="New key").click()
-check("stops showing the lists" in page.inner_text("dialog"), "making a new key asks first and says the app stops until it gets the new file")
+# disconnecting asks first, and says the app on the tablet stops until it gets a new key
+page.get_by_role("button", name="Disconnect", exact=True).click()
+check("Install or Repair gives it a new key" in page.inner_text("dialog"), "disconnecting asks first and says the app stops until Install or Repair gives it a new key")
 page.locator("dialog").get_by_role("button", name="Cancel").click()
 page.set_viewport_size({"width": 375, "height": 800})
 wide = page.evaluate("() => document.documentElement.scrollWidth")

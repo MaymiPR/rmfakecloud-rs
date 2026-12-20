@@ -992,10 +992,17 @@ async fn connect(State(app): State<S>, web: Web, body: Bytes) -> Response {
     let cfg = Config {
         email: email.to_string(),
         password: c.password,
-        // the token of before, or the one kept while disconnected: the tablet's config.qml goes on working
+        // the token of before when the login only changes; connected again after a disconnect there is none, so the
+        // app's old config.qml stays refused until Install, Repair or a download makes a new one (a hash a server
+        // before this kept while disconnected is dropped too)
         token_sha256: match old.as_ref() {
             Some(o) => o.token_sha256.clone(),
-            None => m.dir(&web.uid).map(|d| crate::link::take_token_sum(&d)).unwrap_or_default(),
+            None => {
+                if let Ok(d) = m.dir(&web.uid) {
+                    crate::link::take_token_sum(&d);
+                }
+                String::new()
+            }
         },
         interval: old.as_ref().map_or(default_interval(), |o| o.interval),
         idle: old.as_ref().map_or(default_idle(), |o| o.idle),
@@ -1037,17 +1044,14 @@ async fn disconnect(State(app): State<S>, web: Web) -> Response {
         }
     }
     m.stop(&web.uid);
-    let sum = m.config(&web.uid).map(|c| c.token_sha256).unwrap_or_default();
+    // the app's token is forgotten for good: connecting again makes no use of it, and the tablet's config.qml is
+    // refused until Install, Repair or a download gives it a new one
     if let Ok(dir) = m.dir(&web.uid) {
-        for f in ["config.json", "state.json", "session", "recipes.json", "timers.json"] {
+        for f in ["config.json", "state.json", "session", "recipes.json", "timers.json", crate::link::KEPT_TOKEN] {
             let _ = std::fs::remove_file(dir.join(f));
         }
         let _ = std::fs::remove_dir_all(dir.join("photos"));
-        // the tablet's token stays known, so connecting again does not refuse the app's config.qml
-        crate::link::keep_token_sum(&dir, &sum);
-        if sum.is_empty() {
-            let _ = std::fs::remove_dir(dir);
-        }
+        let _ = std::fs::remove_dir(dir);
     }
     app.events.publish(&web.uid, "paprika.disconnected", json!({}));
     Json(json!({"ok": true})).into_response()
