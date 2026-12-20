@@ -211,7 +211,10 @@ check(w is not None and w.status == 200 and "javascript" in w.headers.get("conte
       "the reader loads pdf.js's worker from a bundled file: %s" % workers[:1])
 shot("reader")
 check(page.locator(".reader-head .k-back").count() == 1 and page.locator(".reader-head h1").inner_text() == "renamed in the browser"
-      and page.locator(".reader-head").bounding_box()["height"] < 60 and not page.locator(".doc-tabs").is_visible(),
+      and page.evaluate("""() => { const mid = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.top + r.height / 2; };
+          const m = [mid('.reader-head .k-back'), mid('.reader-head h1'), mid('.reader-head .docs-bar-acts .btn')];
+          return Math.max(...m) - Math.min(...m) < 6 && document.querySelector('.reader-head').getBoundingClientRect().height < 72; }""")
+      and not page.locator(".doc-tabs").is_visible(),
       "the reader puts the way back, the name and its tools on one line, and the Documents tabs give way to it")
 tools = page.locator(".reader-head .docs-bar-acts > .btn, .reader-head .docs-bar-acts > .menu-wrap > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim())")
 check(tools == ["Download", "Rename", "Move", "Share", "Archive", "Trash"] and page.get_by_role("button", name="More actions").count() == 0,
