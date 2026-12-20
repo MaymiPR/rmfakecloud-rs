@@ -74,6 +74,8 @@ ts_settle=5
 # file of it outside /home/root. An OS update takes it away with the system partition; until it is written again the
 # hook starts the daemon at xovi's start
 tsunit=homecloud-tailscaled.service
+# where the Paper Pro keeps /etc's overlay: its upper folder and its work folder
+tswork=/var/volatile
 vtime=600
 vmem=256M
 vtotal=7200
@@ -1155,7 +1157,7 @@ case $action in
         # it runs. Nothing restarts the interface or the tablet.
         said_state() {
             v=$(tr -dc '0-9.' <"$ts/version" 2>/dev/null)
-            echo "homecloud-link tailscale-setup state version=${v:-none} active=$(systemctl is-active homecloud-tailscaled 2>/dev/null || true) boot=$(if [ -f "$etc_units/$tsunit" ]; then echo yes; else echo no; fi) last=$(tr -dc '[:lower:]' <"$ts/result" 2>/dev/null)"
+            echo "homecloud-link tailscale-setup state version=${v:-none} active=$(systemctl is-active homecloud-tailscaled 2>/dev/null || true) boot=$(if [ -f "$etc_units/$tsunit" ]; then echo yes; else echo no; fi) last=$(tr -dc '[:lower:]' <"$ts/result" 2>/dev/null) left=$(tr -dc 'a-z,' <"$ts/left" 2>/dev/null)"
         }
         case $arg in
             state)
@@ -1251,7 +1253,7 @@ Type=notify
 WantedBy=multi-user.target
 UNIT
         fi
-        rm -f "$ts/result"
+        rm -f "$ts/result" "$ts/left"
         # whether Tailscale was up before: then the new daemon has to be up again, not only started. An install asks
         # the running daemon with the new tailscale program, as a tablet may have no tailscale program of its own left
         if [ "$arg" = install ] && timeout 10 "$ts/new/tailscale.prog" status --json 2>/dev/null | grep -q '"BackendState"[[:space:]]*:[[:space:]]*"Running"'; then
@@ -1269,7 +1271,7 @@ UNIT
         # restored (it did not hold, and what ran before runs again), down (nor did that) or uninstalled.
         systemd-run --unit=homecloud-tailscale-setup --collect --wait --quiet -p StandardInput=null \
             --setenv=TS="$ts" --setenv=HOOK="$tshook" --setenv=VERB="$arg" --setenv=BEFORE="$before" --setenv=STATE="$tsstate/tailscaled.state" \
-            --setenv=WAIT="$ts_wait" --setenv=SETTLE="$ts_settle" --setenv=UNITS="$etc_units" --setenv=UNIT="$tsunit" \
+            --setenv=WAIT="$ts_wait" --setenv=SETTLE="$ts_settle" --setenv=UNITS="$etc_units" --setenv=UNIT="$tsunit" --setenv=WORK="$tswork" \
             /bin/sh -c '
                 active() {
                     n=0
@@ -1287,17 +1289,37 @@ UNIT
                     case ,$(awk "\$2 == \"/\" { o = \$4 } END { print o }" "/proc/mounts"), in
                         *,ro,*) mount -o remount,rw / || return 1; wasro=1 ;;
                     esac
-                    if [ -d /var/volatile/.etc-work ] && awk "\$2 == \"/etc\" && \$3 == \"overlay\" { f = 1 } END { exit !f }" "/proc/mounts"; then
+                    # the overlay as it is mounted now, to mount it again the same; the Vellum options where its line
+                    # does not name its three folders
+                    overopts=$(awk "\$2 == \"/etc\" && \$3 == \"overlay\" { o = \$4 } END { print o }" "/proc/mounts")
+                    case $overopts in
+                        *lowerdir=*upperdir=*workdir=*) ;;
+                        ?*) overopts=rw,relatime,lowerdir=/etc,upperdir=$WORK/etc,workdir=$WORK/.etc-work ;;
+                    esac
+                    if [ -d "$WORK/.etc-work" ] && [ -n "$overopts" ]; then
                         umount -R /etc || return 1
                         wasover=1
                     fi
                 }
+                # both put back as they were, each checked: what was not is noted in left (etc, root), and the result
+                # says so whatever became of Tailscale
                 asitwas() {
+                    left=
                     if [ -n "$wasover" ]; then
-                        rm -rf /var/volatile/.etc-work/*
-                        mount -t overlay overlay -o rw,relatime,lowerdir=/etc,upperdir=/var/volatile/etc,workdir=/var/volatile/.etc-work /etc
+                        rm -rf "${WORK:?}/.etc-work/"*
+                        mount -t overlay overlay -o "$overopts" /etc &&
+                            awk "\$2 == \"/etc\" && \$3 == \"overlay\" { f = 1 } END { exit !f }" "/proc/mounts" || left=etc
                     fi
-                    if [ -n "$wasro" ]; then sync; mount -o remount,ro /; fi
+                    if [ -n "$wasro" ]; then
+                        sync
+                        { mount -o remount,ro / &&
+                            case ,$(awk "\$2 == \"/\" { o = \$4 } END { print o }" "/proc/mounts"), in *,ro,*) true ;; *) false ;; esac; } ||
+                            left="${left:+$left,}root"
+                    fi
+                    wasro=
+                    wasover=
+                    [ -z "$left" ] || echo "$left" >"$TS/left"
+                    [ -z "$left" ]
                 }
                 # the boot unit in place and wanted at boot, where the Vellum unit no longer is; nothing restarts
                 persist() {
@@ -1403,6 +1425,10 @@ UNIT
                 sync
             ' >/dev/null 2>&1
         said_state
+        if [ -s "$ts/left" ]; then
+            echo "homecloud-link: the system partition or /etc was not put back as it was ($(cat "$ts/left")); a restart of the tablet puts it back" >&2
+            exit 1
+        fi
         case $(cat "$ts/result" 2>/dev/null) in
             running | uninstalled) ;;
             unbooted) echo "homecloud-link: Tailscale runs, but its boot unit could not be written" >&2; exit 1 ;;

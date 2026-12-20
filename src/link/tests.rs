@@ -5031,7 +5031,7 @@ impl VellumTablet {
         t.script("bin/tailscale", "exit 1");
         std::fs::create_dir_all(t.at("etc/systemd/system")).unwrap();
         // mount and umount note what they were asked, and fail where asked to
-        t.script("bin/mount", &format!("echo \"mount $*\" >> \"{r}/log\"\n[ ! -f \"{r}/mountfails\" ]"));
+        t.script("bin/mount", &format!("echo \"mount $*\" >> \"{r}/log\"\n[ ! -f \"{r}/mountfails\" ] || exit 1\ncase \"$*\" in *remount,ro*) [ ! -f \"{r}/rofails\" ] ;; -t\\ overlay*) [ ! -f \"{r}/overlayfails\" ] ;; esac"));
         t.script("bin/umount", &format!("echo \"umount $*\" >> \"{r}/log\""));
         // the journal's starts of the interface: one line each, as many as the file journal holds
         t.script("bin/journalctl", &format!("echo \"journalctl $*\" >> \"{r}/log\"\ncat \"{r}/journal\" 2>/dev/null"));
@@ -5071,6 +5071,7 @@ impl VellumTablet {
             .replace("\"/proc/", &format!("\"{r}/proc/"))
             .replace("settle_for=15", "settle_for=1")
             .replace("etc_units=/etc/systemd/system", &format!("etc_units={r}/etc/systemd/system"))
+            .replace("tswork=/var/volatile", &format!("tswork={r}/var/volatile"))
             .replace("ts_wait=60", "ts_wait=2")
             .replace("ts_settle=5", "ts_settle=1");
         std::fs::write(t.at("link.sh"), dispatcher).unwrap();
@@ -6128,7 +6129,7 @@ fn tailscale_goes_on_only_once_its_programs_run_and_keeps_its_state() {
     assert!(said.ends_with("/home/root/.homecloud/tailscale/new version=1.104.5"), "{said}");
     let (code, said, log) = t.run("tailscale-setup install");
     assert_eq!(code, Some(0), "{said}\n{log}");
-    assert_eq!(said.lines().last().unwrap(), "homecloud-link tailscale-setup state version=1.104.5 active=active boot=yes last=running");
+    assert_eq!(said.lines().last().unwrap(), "homecloud-link tailscale-setup state version=1.104.5 active=active boot=yes last=running left=");
     assert!(log.contains("systemd-run --unit=homecloud-tailscale-setup") && log.contains("systemctl stop tailscaled.service"), "{log}");
     assert!(log.contains("systemd-run --unit=homecloud-tailscaled") && log.contains(&format!("tailscaled --state={r}/home/root/.local/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=41642 --tun userspace-networking")), "{log}");
     assert_eq!(t.read("home/root/.homecloud/tailscale/flags"), "PORT=41642\nFLAGS=\"--tun userspace-networking\"\n");
@@ -6142,13 +6143,13 @@ fn tailscale_goes_on_only_once_its_programs_run_and_keeps_its_state() {
     std::fs::write(t.at("log"), "").unwrap();
     let (code, said, log) = t.run("tailscale-setup repair");
     assert_eq!(code, Some(0), "{said}\n{log}");
-    assert!(said.ends_with("boot=yes last=running") && t.at("etc/systemd/system/homecloud-tailscaled.service").exists(), "{said}");
+    assert!(said.ends_with("boot=yes last=running left=") && t.at("etc/systemd/system/homecloud-tailscaled.service").exists(), "{said}");
     assert!(!log.lines().any(|l| l.starts_with("systemctl stop")), "a repair stops nothing: {log}");
     assert!(t.run("pieces").1.contains(" tailscale=1.104.5 ") || t.run("pieces").1.ends_with(" tailscale=1.104.5"));
     // removed: its programs, its hook and its flags go; Tailscale's state, with the sign-in, stays
     let (code, said, log) = t.run("tailscale-setup uninstall");
     assert_eq!(code, Some(0), "{said}\n{log}");
-    assert!(said.ends_with("last=uninstalled"), "{said}");
+    assert!(said.ends_with("last=uninstalled left="), "{said}");
     assert!(!t.at("home/root/.homecloud/tailscale/bin").exists() && !t.at("home/root/xovi/scripts/post-start/homecloud-tailscale.sh").exists());
     assert!(!t.at("etc/systemd/system/homecloud-tailscaled.service").exists() && !t.at("etc/systemd/system/multi-user.target.wants/homecloud-tailscaled.service").exists());
     assert_eq!(t.read("home/root/.local/var/lib/tailscale/tailscaled.state"), "signed in\n");
@@ -6199,7 +6200,7 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     // over Vellum's: a daemon that never comes up; the link's own is taken away and Vellum's unit started again
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "never", &format!("rm -f \"{}/tsrunning\"", t.root)));
     assert_eq!(code, Some(1), "{said}\n{log}");
-    assert!(said.ends_with("last=restored"), "{said}");
+    assert!(said.ends_with("last=restored left="), "{said}");
     let ran: Vec<&str> = log.lines().collect();
     let back = ran.iter().rposition(|l| *l == "systemctl start tailscaled.service").expect(&log);
     assert!(back > ran.iter().rposition(|l| *l == "systemctl stop tailscaled.service").unwrap(), "Vellum's unit started after it was stopped: {log}");
@@ -6212,7 +6213,7 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     std::fs::write(t.at("log"), "").unwrap();
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "gone", &format!("rm -f \"{}/tsrunning\"", t.root)));
     assert_eq!(code, Some(1), "{said}\n{log}");
-    assert!(said.ends_with("active=active boot=no last=restored"), "{said}");
+    assert!(said.ends_with("active=active boot=no last=restored left="), "{said}");
     assert!(log.contains(&format!("tailscaled-was --state={}/home/root/.local/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=41642", t.root)), "{log}");
     assert!(!log.lines().any(|l| l == "systemctl start tailscaled.service") && !t.at(hook).exists() && t.at("home/root/.homecloud/tailscale/was/tailscaled").exists(), "{log}");
     std::fs::remove_file(t.at("proc/123/exe")).unwrap();
@@ -6220,15 +6221,15 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     std::fs::write(t.at("up"), "").unwrap();
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "offline", &format!("rm -f \"{}/up\"", t.root)));
     assert_eq!(code, Some(1), "{said}\n{log}");
-    assert!(said.ends_with("last=restored") && log.contains("--setenv=BEFORE=up"), "{said}\n{log}");
+    assert!(said.ends_with("last=restored left=") && log.contains("--setenv=BEFORE=up"), "{said}\n{log}");
     // over Vellum's: a daemon that starts and dies after a moment is not called running
     let (code, said, _) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "dies", &format!("(sleep 0.3; rm -f \"{}/tsrunning\") &", t.root)));
     assert_eq!(code, Some(1), "{said}");
-    assert!(said.ends_with("last=restored") && !t.at(hook).exists(), "{said}");
+    assert!(said.ends_with("last=restored left=") && !t.at(hook).exists(), "{said}");
     // one that systemd restarted under Restart=on-failure is not called running either
     let (code, said, _) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "restarted", &format!("echo 1 > \"{}/restarts\"", t.root)));
     assert_eq!(code, Some(1), "{said}");
-    assert!(said.ends_with("last=restored"), "{said}");
+    assert!(said.ends_with("last=restored left="), "{said}");
     std::fs::remove_file(t.at("restarts")).unwrap();
     // one that holds, and comes up again where it was up, is kept, with its boot unit in place of Vellum's: the system
     // partition, read-only, is made writable for it and read-only again
@@ -6239,7 +6240,7 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     std::fs::write(t.at("up"), "").unwrap();
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "holds", &format!(": > \"{}/up\"", t.root)));
     assert_eq!(code, Some(0), "{said}\n{log}");
-    assert!(said.ends_with("last=running") && t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# holds"), "{said}");
+    assert!(said.ends_with("last=running left=") && t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# holds"), "{said}");
     assert!(!t.at("home/root/.homecloud/tailscale/bin.old").exists() && !t.at("home/root/.homecloud/tailscale/was").exists());
     let unit = t.read("etc/systemd/system/homecloud-tailscaled.service");
     assert!(unit.contains(&format!("ExecStart={}/home/root/.homecloud/tailscale/bin/tailscaled --state={}/home/root/.local/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=${{PORT}} $FLAGS\n", t.root, t.root)), "{unit}");
@@ -6252,23 +6253,44 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     std::fs::write(t.at("log"), "").unwrap();
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "update", &format!("rm -f \"{}/tsrunning\"", t.root)));
     assert_eq!(code, Some(1), "{said}\n{log}");
-    assert!(said.ends_with("version=1.104.5 active=active boot=yes last=restored"), "{said}");
+    assert!(said.ends_with("version=1.104.5 active=active boot=yes last=restored left="), "{said}");
     assert!(t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# holds") && t.at(hook).exists(), "the earlier programs run again: {log}");
     let tail = &log[log.find("tailscaled-update").expect(&log)..];
     assert!(tail.contains("tailscaled-holds --state=") && !tail.lines().any(|l| l == "systemctl start tailscaled.service"), "{log}");
     assert!(!t.at("home/root/.homecloud/tailscale/bin.old").exists());
+    // on a Paper Pro, /etc's overlay is taken off for the write and mounted again with the options it had
+    std::fs::create_dir_all(t.at("var/volatile/.etc-work")).unwrap();
+    std::fs::write(t.at("proc/mounts"), "/dev/root / ext4 ro,relatime 0 0\noverlay /etc overlay rw,relatime,lowerdir=/etc,upperdir=/var/volatile/etc,workdir=/var/volatile/.etc-work,xino=off 0 0\n").unwrap();
+    std::fs::remove_file(t.at("etc/systemd/system/homecloud-tailscaled.service")).unwrap();
+    std::fs::write(t.at("log"), "").unwrap();
+    let (code, said, log) = t.run("tailscale-setup repair");
+    assert_eq!(code, Some(0), "{said}\n{log}");
+    assert!(said.ends_with("boot=yes last=running left="), "{said}");
+    let off = log.find("umount -R /etc").expect(&log);
+    assert!(log[off..].contains("mount -t overlay overlay -o rw,relatime,lowerdir=/etc,upperdir=/var/volatile/etc,workdir=/var/volatile/.etc-work,xino=off /etc") && log[off..].contains("mount -o remount,ro /"), "{log}");
+    // an overlay or a read-only remount that does not take is said, by name, and the daemon runs on
+    for (fails, word) in [("overlayfails", "left=etc"), ("rofails", "left=root")] {
+        std::fs::remove_file(t.at("etc/systemd/system/homecloud-tailscaled.service")).unwrap();
+        std::fs::write(t.at(fails), "").unwrap();
+        let (code, said, log) = t.run("tailscale-setup repair");
+        assert_eq!(code, Some(1), "{said}\n{log}");
+        assert!(said.ends_with(&format!("active=active boot=yes last=running {word}")), "{said}");
+        std::fs::remove_file(t.at(fails)).unwrap();
+    }
+    std::fs::remove_dir_all(t.at("var/volatile")).unwrap();
+    std::fs::write(t.at("proc/mounts"), "/dev/root / ext4 ro,relatime 0 0\n").unwrap();
     // a boot unit that cannot be written leaves the daemon that holds running, started by the hook, and says so
     std::fs::remove_file(t.at("etc/systemd/system/homecloud-tailscaled.service")).unwrap();
     std::fs::write(t.at("mountfails"), "").unwrap();
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "unbooted", ""));
     assert_eq!(code, Some(1), "{said}\n{log}");
-    assert!(said.ends_with("active=active boot=no last=unbooted"), "{said}");
+    assert!(said.ends_with("active=active boot=no last=unbooted left="), "{said}");
     assert!(t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# unbooted") && t.at(hook).exists());
 }
 
 #[test]
 fn tailscale_that_did_not_hold_is_said_as_it_was() {
-    let now = |last: &str| super::tailscale::Status { version: "1.104.5".into(), running: true, boot: true, last: last.into() };
+    let now = |last: &str| super::tailscale::Status { version: "1.104.5".into(), running: true, boot: true, last: last.into(), left: String::new() };
     match super::tailscale_done("install", now("restored")) {
         Err(LinkError::Failed(m)) => assert!(m.contains("what ran before runs again, as it was"), "{m}"),
         other => panic!("{other:?}"),
@@ -6278,4 +6300,9 @@ fn tailscale_that_did_not_hold_is_said_as_it_was() {
         other => panic!("{other:?}"),
     }
     assert!(super::tailscale_done("install", now("running")).is_ok());
+    let left = super::tailscale::Status { left: "etc,root".into(), ..now("running") };
+    match super::tailscale_done("repair", left) {
+        Err(LinkError::Failed(m)) => assert!(m.contains("Tailscale 1.104.5 runs, but the tablet was not put back as it was: /etc is without its overlay, and the system partition is still writable. Restart the tablet once"), "{m}"),
+        other => panic!("{other:?}"),
+    }
 }

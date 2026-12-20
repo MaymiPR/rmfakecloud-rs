@@ -2750,7 +2750,7 @@ impl Links {
             _ => {}
         }
         match out.stdout.lines().rev().find_map(tailscale::Status::parse) {
-            Some(now) if out.code == Some(0) || matches!(now.last.as_str(), "down" | "restored" | "unbooted") => tailscale_done(verb, now),
+            Some(now) if out.code == Some(0) || !now.left.is_empty() || matches!(now.last.as_str(), "down" | "restored" | "unbooted") => tailscale_done(verb, now),
             _ => Err(LinkError::Failed(format!("Tailscale's {verb} did not finish, and Tailscale runs as it did: {}", said_err(&out)))),
         }
     }
@@ -3709,6 +3709,26 @@ async fn keepawake_setup(conn: &mut Conn, verb: &str) -> Result<serde_json::Valu
 
 /// What Tailscale's install or removal ended in, as its state line says.
 fn tailscale_done(verb: &str, now: tailscale::Status) -> Result<serde_json::Value, LinkError> {
+    if !now.left.is_empty() {
+        let what: Vec<&str> = now
+            .left
+            .split(',')
+            .filter_map(|w| match w {
+                "etc" => Some("/etc is without its overlay"),
+                "root" => Some("the system partition is still writable"),
+                _ => None,
+            })
+            .collect();
+        let tailscale = match now.last.as_str() {
+            "running" => format!("Tailscale {} runs", now.version),
+            "uninstalled" => "Tailscale is removed".to_string(),
+            _ => "Tailscale did not change as asked".to_string(),
+        };
+        return Err(LinkError::Failed(format!(
+            "{tailscale}, but the tablet was not put back as it was: {}. Restart the tablet once to put it back",
+            if what.is_empty() { "the tablet did not say what".to_string() } else { what.join(", and ") }
+        )));
+    }
     match (verb, now.last.as_str()) {
         ("install" | "repair", "running") | ("uninstall", "uninstalled") => Ok(serde_json::json!({ "tailscale": now })),
         ("install" | "repair", "unbooted") => Err(LinkError::Failed(format!("Tailscale {} runs on the tablet, but its boot unit could not be written in /etc/systemd/system: it starts with xovi's start until an install writes it", now.version))),

@@ -103,6 +103,9 @@ pub struct Status {
     /// written), restored (the new daemon did not hold and what ran
     /// before runs again), down, uninstalled, or empty.
     pub last: String,
+    /// What writing or removing its boot unit did not put back as it was: `etc` (/etc without its overlay) and
+    /// `root` (the system partition still writable), joined by commas; empty when both are as they were.
+    pub left: String,
 }
 
 impl Status {
@@ -111,7 +114,7 @@ impl Status {
         let rest = line.strip_prefix("homecloud-link tailscale-setup state ")?;
         let word = |k: &str| rest.split_whitespace().find_map(|w| w.strip_prefix(&format!("{k}="))).unwrap_or("").to_string();
         let version = word("version");
-        Some(Status { version: if version == "none" { String::new() } else { version }, running: word("active") == "active", boot: word("boot") == "yes", last: word("last") })
+        Some(Status { version: if version == "none" { String::new() } else { version }, running: word("active") == "active", boot: word("boot") == "yes", last: word("last"), left: word("left") })
     }
 }
 
@@ -131,9 +134,11 @@ mod tests {
     #[test]
     fn its_state_line_is_read_as_it_says() {
         let s = Status::parse("homecloud-link tailscale-setup state version=1.104.5 active=active boot=yes last=running").unwrap();
-        assert_eq!(s, Status { version: "1.104.5".into(), running: true, boot: true, last: "running".into() });
+        assert_eq!(s, Status { version: "1.104.5".into(), running: true, boot: true, last: "running".into(), left: String::new() });
+        let left = Status::parse("homecloud-link tailscale-setup state version=1.104.5 active=active boot=yes last=running left=etc,root").unwrap();
+        assert_eq!(left.left, "etc,root");
         let none = Status::parse("homecloud-link tailscale-setup state version=none active=inactive boot=no last=").unwrap();
-        assert_eq!(none, Status { version: String::new(), running: false, boot: false, last: String::new() });
+        assert_eq!(none, Status { version: String::new(), running: false, boot: false, last: String::new(), left: String::new() });
         assert!(Status::parse("homecloud-link something else").is_none());
     }
 }

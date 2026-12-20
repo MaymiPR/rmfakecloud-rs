@@ -473,7 +473,9 @@ itself, from a unit file of its own, whether or not xovi starts.
   link in `multi-user.target.wants`, where Vellum's `tailscaled.service` link is taken away. It is the one file of
   Tailscale outside `/home/root`. To write it, the system partition is made writable and, on a Paper Pro, `/etc`'s
   overlay is taken off, as Vellum's `mount-rw` does; then both are put back as they were, as its `mount-restore`
-  does. Nothing restarts: the daemon that holds runs on, and the file starts it from the next boot. Where the file
+  does, the overlay with the options `/proc/mounts` gave it. Each is checked in `/proc/mounts` afterwards; what was not
+  put back (`left=etc`, `left=root`) is said in `tailscale-setup state`, and the server says it in words with the
+  way back: a restart of the tablet mounts both as at every boot. Nothing restarts: the daemon that holds runs on, and the file starts it from the next boot. Where the file
   cannot be written, the daemon runs on, the hook starts it at xovi's start, and the result is `unbooted`, which the
   server says.
 - The new daemon counts as running only once it holds: where Tailscale was up before, it has to be up again
