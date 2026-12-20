@@ -1596,6 +1596,37 @@ page.get_by_text("2 link keys removed").first.wait_for(timeout=15000)
 check(drops == ["POST"], "Remove runs once confirmed: %s" % drops)
 managerow("Other link keys").wait_for(state="detached", timeout=15000)
 page.unroute("**/ui/api/tablets/*/other-keys/drop")
+# a tablet with no Tailscale at all: Over Tailscale installs this server's own first, asked first with the words of
+# Server packages, and offers nothing else (no Remove: that stays on Server packages)
+ts_ran = []
+def answer_ts(r):
+    ts_ran.append(r.request.method + " " + r.request.url.rsplit("/", 1)[1])
+    mine["system"] = dict(mine.get("system") or {}, tailscale="up")
+    mine["pieces"]["tailscale"] = {"state": "current", "installed": "1.90.0", "pinned": "1.90.0"}
+    r.fulfill(status=200, content_type="application/json", body="{}")
+page.route("**/ui/api/tablets/*/actions/install-tailscale*", answer_ts)
+had_system = dict(mine.get("system") or {})
+mine["system"] = dict(had_system, tailscale="none")
+mine["pieces"]["tailscale"] = {"state": "none", "pinned": "1.90.0"}
+manage = folder("Manage")
+managerow("Over Tailscale").get_by_role("button", name="Install").wait_for(timeout=15000)
+ts_row = managerow("Over Tailscale").inner_text()
+check("Not installed" in ts_row and managerow("Over Tailscale").get_by_role("button").all_inner_texts() == ["Install"],
+      "with no Tailscale on the tablet, Over Tailscale says Not installed and offers Install only: %r" % ts_row)
+managerow("Over Tailscale").get_by_role("button", name="Install").click()
+asked = page.locator("dialog[open]").inner_text()
+check("the release this server pins" in asked and "No restart. The tablet's app keeps running." in asked and ts_ran == [],
+      "Install asks first, with Server packages' words, and sends nothing yet: %s" % asked)
+page.locator("dialog[open]").get_by_role("button", name="Install").click()
+page.get_by_text("Tailscale installed").first.wait_for(timeout=15000)
+check(ts_ran == ["POST install-tailscale"], "Install runs install-tailscale once: %s" % ts_ran)
+manage = folder("Manage")
+managerow("Over Tailscale").get_by_role("button", name="Turn on").wait_for(timeout=15000)
+check(True, "once Tailscale runs, Over Tailscale offers Turn on again")
+page.unroute("**/ui/api/tablets/*/actions/install-tailscale*")
+mine["system"] = had_system
+mine["pieces"].pop("tailscale", None)
+manage = folder("Manage")
 managerow("Over Tailscale").get_by_role("button", name="Turn on").click()
 confirm_text = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Turn on").click()
