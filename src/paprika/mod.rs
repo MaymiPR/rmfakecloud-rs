@@ -466,7 +466,7 @@ impl Manager {
     }
 
     fn config(&self, uid: &str) -> Option<Config> {
-        serde_json::from_slice(&std::fs::read(self.dir(uid).ok()?.join("config.json")).ok()?).ok()
+        crate::kept::load(&self.dir(uid).ok()?.join("config.json")).ok().flatten()
     }
 
     /// Whether the user set up Paprika.
@@ -526,13 +526,20 @@ impl Manager {
 
     fn launch(self: &Arc<Self>, uid: &str, cfg: Config) {
         let dir = self.dir(uid).unwrap_or_default();
+        let core = match Core::load(dir.join("state.json")) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::error!("paprika ({uid}): not started, so that the edits not yet sent are kept: {e}");
+                return;
+            }
+        };
         let reach = self.reach(uid);
         let client = Client::new(&self.api.lock().unwrap(), &cfg.email, &cfg.password, Some(dir.join("session")), reach);
         let r = Arc::new(Runner {
             uid: uid.to_string(),
             reach,
             client,
-            core: Mutex::new(Core::load(dir.join("state.json"))),
+            core: Mutex::new(core),
             cfg: Mutex::new(cfg),
             net: tokio::sync::Mutex::new(()),
             changed: tokio::sync::watch::channel(0).0,

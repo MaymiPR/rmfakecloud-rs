@@ -319,7 +319,7 @@ impl Links {
 
     /// Whose the backup `name` is, as recorded beside it.
     pub fn backup_owner(&self, device: &str, name: &str) -> Option<BackupOwner> {
-        serde_json::from_slice(&std::fs::read(self.owner_file(device, name)).ok()?).ok()
+        crate::kept::load(&self.owner_file(device, name)).ok().flatten()
     }
 
     /// Records the backup `name` as the account's whose key is `account`, from the tablet linked now (its pinned host

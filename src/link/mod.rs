@@ -492,7 +492,7 @@ pub struct Input {
 pub const CLOUD_CONFIG: &str = "/home/root/.config/homecloud/config.qml";
 
 fn cloud_config_step() -> Step {
-    Step::Write { path: CLOUD_CONFIG.into(), what: "this server's address and a new token for the Home cloud page and Archive to server; the token before stops working".into() }
+    Step::Write { path: CLOUD_CONFIG.into(), what: "this server's address and a new token for the rmfakecloud-rs panel and Archive to server; the token before stops working".into() }
 }
 
 /// A new token for the cloud patches, and the config.qml that carries it.
@@ -1815,14 +1815,14 @@ impl Links {
         self.dir.join(device)
     }
 
+    /// The link record of `device`; none when there is none, or when it cannot be read ([`crate::kept`] logs that,
+    /// and keeps a record whose words do not parse aside, where health lists it).
     pub fn info(&self, device: &str) -> Option<LinkInfo> {
-        let data = std::fs::read(self.folder(device).join("link.json")).ok()?;
-        serde_json::from_slice(&data).ok()
+        crate::kept::load(&self.folder(device).join("link.json")).ok().flatten()
     }
 
     pub(crate) fn save(&self, device: &str, info: &LinkInfo) -> Result<(), LinkError> {
-        let data = serde_json::to_vec_pretty(info).map_err(|e| LinkError::Failed(e.to_string()))?;
-        crate::storage::write_atomic(&self.folder(device).join("link.json"), &data).map_err(|e| LinkError::Failed(format!("cannot keep the link: {e}")))
+        crate::kept::save(&self.folder(device).join("link.json"), info).map_err(|e| LinkError::Failed(format!("cannot keep the link: {e}")))
     }
 
     /// A link for a tablet that is not paired yet, made by `owner`: its id, `new-` and 12 hex digits.
@@ -2644,7 +2644,7 @@ impl Links {
         }
         // the cloud patches go with their config.qml: refused before anything is written without what it says
         if matches!(action, Action::InstallPatches | Action::Pair) && (input.cloud_url.is_empty() || input.uid.is_empty()) {
-            return Err(LinkError::Refused("this server has no address for the tablet's Home cloud page".into()));
+            return Err(LinkError::Refused("this server has no address for the tablet's rmfakecloud-rs panel".into()));
         }
         let key = self.key(device)?;
         let mut conn = Self::reach(&info).await?;
@@ -2819,7 +2819,7 @@ impl Links {
                     steady(&mut conn).await?;
                     // the menu entry runs on the Home cloud patch's pieces: this server's own must be there first
                     if pieces(&mut conn).await?.get("homecloud").map(String::as_str) != Some(homecloud_sum().as_str()) {
-                        return Err(LinkError::Refused("Send to vault needs this server's Home cloud patch: Install patches on the tablet's page first".into()));
+                        return Err(LinkError::Refused("Send to vault needs this server's rmfakecloud-rs patch: Install patches on the tablet's page first".into()));
                     }
                     let entry = clients::rmobsidian().await.map_err(LinkError::Failed)?;
                     if trying.is_some() {
@@ -3111,6 +3111,15 @@ impl Links {
                     }
                     let input = if action == Action::VellumInstall { clients::vellum_bootstrap().await.map_err(LinkError::Failed)? } else { Vec::new() };
                     let out = conn.run_for(command, &input, VELLUM_WRITE).await?;
+                    // Vellum came or went, or was there already: the tablet's record says so at once, not at the next check
+                    if matches!(out.code, Some(0) | Some(6)) {
+                        if let (Some(sys), Some(mut now)) = (conn.run("system", b"").await.ok().and_then(|o| system_of(&o.stdout)), self.info(device)) {
+                            now.system = sys;
+                            if let Err(e) = self.save(device, &now) {
+                                tracing::warn!("tablet link: device {device}: the system read after {command} was not kept: {e}");
+                            }
+                        }
+                    }
                     match out.code {
                         Some(0) => {
                             let (output, last) = split_last(&out.stdout);
@@ -3217,7 +3226,7 @@ impl Links {
         info.cloud_token = proxy::sha256(token.as_bytes());
         info.cloud_uid = input.uid.clone();
         self.save(device, info)?;
-        tracing::info!(target: "audit", "tablet link: device {device}: a new token for the Home cloud page; the one before no longer works");
+        tracing::info!(target: "audit", "tablet link: device {device}: a new token for the rmfakecloud-rs panel; the one before no longer works");
         Ok(CLOUD_CONFIG.into())
     }
 
@@ -3243,7 +3252,7 @@ impl Links {
             info.cloud_token.clear();
             info.cloud_uid.clear();
             if self.save(device, &info).is_ok() {
-                tracing::info!(target: "audit", "tablet link: device {device} is unpaired: its Home cloud token no longer works");
+                tracing::info!(target: "audit", "tablet link: device {device} is unpaired: its rmfakecloud-rs panel token no longer works");
             }
         }
     }

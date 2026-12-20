@@ -1,10 +1,11 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useHistory } from "react-router-dom";
 import apiService from "../../services/api.service";
 import { toast, reason } from "../../ui/toast";
 import { NameDialog } from "../documents/dialogs";
 import { tabletWork } from "../../ui/tabletBusy";
 import { Action } from "../../ui/action";
+import { Dialog } from "../../ui/Dialog";
 import { Button, Facts, Fold, Group, Label, Row, Status, What } from "../../ui/kit";
 import { OPTIONAL } from "./shared";
 
@@ -13,10 +14,16 @@ import { OPTIONAL } from "./shared";
 // account's documents; the dialog says so next to the tick.
 const FORGET_UNPAIRS_FIRST = true;
 
-// The Manage tab, as docs/design/spec.html draws "This tablet": the name, its details folded (model, software, id,
-// address, the tablet's key), Over Tailscale, the other link keys, Unlink, Forget (for a tablet that does not answer)
-// and Unpair. Every change goes through the action pattern; Unlink, Forget and Unpair run only on a press, each with its
-// own dialog.
+// Opens an action's own dialog once, as if its button were pressed: Remove tablet's choice hands over to it
+function PressOnce({ press, onPressed }) {
+  useEffect(() => { press(); onPressed(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+// The Manage page, as docs/design/spec.html draws "This tablet": the name, its details folded (model, reMarkable OS,
+// id, address, the tablet's key), Over Tailscale, the other link keys, Link again and Remove tablet. Every change goes
+// through the action pattern. Remove tablet asks what to remove (owner, 2026-12-20): Unlink, and under Advanced Unpair
+// and Forget (for a tablet that does not answer); each then runs only on a press, with its own dialog and guards.
 // inFolder: its rows alone, for a group of the Tools tab that already has the title and the frame
 export function Manage({ device, admin, link, busy, name, onLinks, onChanged, onUnpaired, onRelink, inFolder }) {
   const history = useHistory();
@@ -27,6 +34,11 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
   // Forget does the same, and its own tick, Unpair it too, starts as FORGET_UNPAIRS_FIRST each time its dialog opens
   const [forgotten, setForgotten] = useState(null);
   const [alsoUnpair, setAlsoUnpair] = useState(FORGET_UNPAIRS_FIRST);
+  // Remove tablet's question open, and the removal chosen in it, whose own dialog opens next
+  const [choosing, setChoosing] = useState(false);
+  const [chosen, setChosen] = useState(null);
+  const choose = (what) => { if (what === "forget") setAlsoUnpair(FORGET_UNPAIRS_FIRST); setChoosing(false); setChosen(what); };
+  const handOver = (what) => (press) => (chosen === what ? <PressOnce press={press} onPressed={() => setChosen(null)} /> : null);
   const rename = (n) => apiService.renameDevice(device.id, n)
     .then(() => { setRenameFailed(""); toast.success(n ? `Renamed to "${n}"` : `Name removed, it shows as "${device.product}" again`); })
     .catch((e) => setRenameFailed(`Could not rename: ${reason(e)}`))
@@ -40,7 +52,7 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
 
   const tailnet = !!link?.tailnet;
   const switchTailnet = {
-    title: "Reach it over Tailscale?",
+    title: "Turn on Over Tailscale?",
     does: "Starts a second SSH server on the tablet's Tailscale address, port 2222, that takes this server's key and no passwords. Tailscale must run on the tablet. Your own SSH to the tablet stays as it is.",
     tablet: "No restart · a second SSH server on port 2222",
     go: "Turn on",
@@ -59,7 +71,7 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
   const installTailscale = {
     title: "Install Tailscale?",
     does: OPTIONAL.find((p) => p.field === "tailscale").does,
-    tablet: "No restart. The tablet's app keeps running.",
+    tablet: "No restart. reMarkable UI keeps running.",
     go: "Install",
     steps: ["Installing Tailscale"],
     waitOn: { device: device.id, action: "install-tailscale", args: {} },
@@ -71,7 +83,7 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
   };
 
   const dropOthers = {
-    title: "Remove the other link keys?",
+    title: "Remove other link keys?",
     does: `Takes ${others === 1 ? "the link key" : `the ${others} link keys`} this server does not know off the tablet. This server's own key and every other key stay.`,
     tablet: "No restart · a server still linked to this tablet with one loses its link and must link it again",
     danger: true,
@@ -109,7 +121,7 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
   const away = linked && link.reach === "unreachable";
   const forget = {
     kind: "forget",
-    title: `Forget ${name} here?`,
+    title: `Forget ${name}?`,
     does: "For a tablet that does not answer: lost, sold or wiped. This server drops its link. Its backups and its timeline stay here.",
     tablet: "Nothing is sent to the tablet · it keeps this server's key and the cloud patches until it is reset or linked again",
     danger: true,
@@ -148,7 +160,7 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
     title: `Unpair ${name}?`,
     does: tells ? "It stops syncing until it is paired again. The tablet is told now; its link and backups stay."
       : "It stops syncing until it is paired again. On the tablet it will show as disconnected at its next sync.",
-    tablet: tells ? "Its interface restarts once · it signs out of this cloud" : "Nothing is sent to the tablet",
+    tablet: tells ? "reMarkable UI restarts once · it signs out of this cloud" : "Nothing is sent to the tablet",
     danger: true,
     go: "Unpair",
     blocked: tells && busy ? busyNow : undefined,
@@ -178,8 +190,7 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
     <Outer {...(inFolder ? {} : { className: "manage" })}>
       {!inFolder && <Label>This tablet</Label>}
       <Frame>
-        <Row title="Name" sub={renameFailed || (device.named ? `Shown here instead of "${device.product}".` : "Shown as its model.")}
-          meta={device.named ? device.description : undefined}>
+        <Row title="Name" sub={renameFailed} meta={device.named ? device.description : device.product}>
           <Button small variant="quiet" onClick={() => setRenaming(true)}>Rename</Button>
         </Row>
         <Fold title="Details" sub={linked && link.fingerprint ? "Model, id, address, key" : "Model and id"}>
@@ -193,7 +204,7 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
           noTailscale ? (
             <Action key="tailscale-install" spec={installTailscale} label="Install">
               {(press) => (
-                <Row icon="link" title="Over Tailscale" sub="Reach the tablet at its Tailscale address too, at home or away." meta={<Status>Not installed</Status>}>
+                <Row icon="link" title="Over Tailscale" meta={<Status>Not installed</Status>}>
                   <Button small disabled={busy} onClick={press}>Install</Button>
                 </Row>
               )}
@@ -201,7 +212,7 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
           ) : (
             <Action key={tailnet ? "tailnet-on" : "tailnet-off"} spec={switchTailnet} label={tailnet ? "Turn off" : "Turn on"} confirm={!tailnet}>
               {(press) => (
-                <Row icon="link" title="Over Tailscale" sub={tailnet ? "Also reached at its Tailscale address, at home or away." : "Reach the tablet at its Tailscale address too, at home or away."}>
+                <Row icon="link" title="Over Tailscale" meta={<Status mood={tailnet ? "ok" : "none"}>{tailnet ? "On" : "Off"}</Status>}>
                   <Button small disabled={busy} onClick={press}>{tailnet ? "Turn off" : "Turn on"}</Button>
                 </Row>
               )}
@@ -211,45 +222,49 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
         {linked && others > 0 && (
           <Action spec={dropOthers} label="Remove">
             {(press) => (
-              <Row icon="alert" title="Other link keys" sub={`The tablet holds ${others === 1 ? "a link key" : `${others} link keys`} this server does not know, from an old link or another server.`}>
+              <Row icon="alert" title="Other link keys" meta={<Status mood="warn">{others === 1 ? "1 unknown" : `${others} unknown`}</Status>}>
                 <Button small variant="danger" onClick={press}>Remove</Button>
               </Row>
             )}
           </Action>
         )}
         {linked && onRelink && (
-          <Row title="Link again" sub="Sets up the link with this server's key again, as after a reset or a newer link here.">
+          <Row title="Link again">
             <Button small disabled={busy} onClick={onRelink}>Link again</Button>
           </Row>
         )}
-        {(linked || unlinked) && (
-          <Action spec={unlink} label="Unlink">
-            {(press) => (
-              <Row title="Unlink" sub="Stop setting it up from here. Syncing goes on.">
-                <Button small onClick={press}>Unlink</Button>
-              </Row>
-            )}
-          </Action>
-        )}
-        {(away || forgotten) && (
-          <Action spec={forget} label="Forget">
-            {(press) => (
-              <Row title="Forget this tablet" sub="It does not answer. Forget it here if it is lost, sold or wiped.">
-                <Button small variant="quiet" onClick={() => { setAlsoUnpair(FORGET_UNPAIRS_FIRST); press(); }}>Forget</Button>
-              </Row>
-            )}
-          </Action>
-        )}
-        <Action spec={unpair} label="Unpair">
-          {(press) => (
-            <Row title="Unpair" sub="Stop syncing. Its documents and backups stay here.">
-              <Button small variant="danger" onClick={press}>Unpair</Button>
-            </Row>
-          )}
-        </Action>
+        <Row title="Remove tablet">
+          <Button small variant="danger" onClick={() => setChoosing(true)}>Remove tablet</Button>
+        </Row>
+        {/* each removal keeps its own dialog, guards and result line; Remove tablet's choice opens it */}
+        {(linked || unlinked) && <Action spec={unlink} label="Unlink">{handOver("unlink")}</Action>}
+        {(away || forgotten) && <Action spec={forget} label="Forget">{handOver("forget")}</Action>}
+        <Action spec={unpair} label="Unpair">{handOver("unpair")}</Action>
       </Frame>
+      {choosing && (
+        <Dialog title="Remove tablet" onClose={() => setChoosing(false)}
+          footer={<Button onClick={() => setChoosing(false)} data-autofocus="">Cancel</Button>}>
+          <div className="manage-remove">
+            {linked && (
+              <Row title="Unlink" sub="Syncing goes on.">
+                <Button small variant="danger" onClick={() => choose("unlink")}>Unlink</Button>
+              </Row>
+            )}
+            <Fold title="Advanced" open={!linked}>
+              <Row title="Unpair" sub="Syncing stops.">
+                <Button small variant="danger" onClick={() => choose("unpair")}>Unpair</Button>
+              </Row>
+              {away && (
+                <Row title="Forget" sub="It does not answer.">
+                  <Button small variant="danger" onClick={() => choose("forget")}>Forget</Button>
+                </Row>
+              )}
+            </Fold>
+          </div>
+        </Dialog>
+      )}
       {renaming && (
-        <NameDialog title="Rename the tablet" label="Name" action="Save" allowEmpty initial={device.named ? device.description : ""}
+        <NameDialog title="Rename" label="Name" action="Save" allowEmpty initial={device.named ? device.description : ""}
           hint={`Empty shows its model, "${device.product}".`} onClose={() => setRenaming(false)} onSave={rename} />
       )}
     </Outer>

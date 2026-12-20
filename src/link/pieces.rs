@@ -8,13 +8,14 @@ use super::{clients, keepawake, proxy, tailscale, tripletap, CURRENT_DISPATCHER}
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-/// Each Home cloud patch this server shipped before the one it has now, by its sha256.
+/// Each rmfakecloud-rs patch (the tablet's Settings panel) this server shipped before the one it has now, by its sha256.
 const HOMECLOUD_OLDER: &[&str] = &[
     "ad574728ed12d62ec89cea7ac74b31c6a3dcac187c236103b256ef386b55159a",
     "087ee682e23feb3e5a1f1e6a8ac184598653f47c172a821a45c9c65a76892831",
     "1249d00988f76ad6aa335f203161ad077fff77d7327e174b85f6a42cbb49636d",
     "60186598114ae3003e4a16e5be5c72aba88f39e4fdb2fc78b57aa3b726394289",
     "d1ba04de566a751dc1a68cf2d2ed8df07b3f7f4061eba2e223c221c7f0d6236e",
+    "66f8b58bdc0f2155dfe3ad5adb30ec6e75e9b377b3c6605d7e0fa0c8336cc699",
 ];
 /// rmObsidian's menu entries this server pinned before, by sha256, with their commit.
 const RMOBSIDIAN_OLDER: &[(&str, &str)] = &[

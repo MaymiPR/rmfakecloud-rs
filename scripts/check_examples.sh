@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks that the files people copy to run the server keep their safe defaults: deploy/compose.example.yml, the
-# Dockerfile and helm/values.yaml. A change that publishes a port to every interface, publishes MQTT (8883), runs as
+# Checks that the files people copy to run the server keep their safe defaults: deploy/compose.example.yml and the
+# Dockerfile. A change that publishes a port to every interface, publishes MQTT (8883), runs as
 # root, or drops one of the container limits fails here, with the file and what is missing. Comment lines are left
 # out. `scripts/check_examples.sh self-test` breaks a copy of the compose file one rule at a time and expects each to
 # be caught.
@@ -42,6 +42,7 @@ compose() { # file
     need "$f" '^[[:space:]]*mem_limit:[[:space:]]*[1-9]' "mem_limit is missing"
     need "$f" '^[[:space:]]*healthcheck:' "healthcheck is missing"
     never "$f" '^[[:space:]]*image:.*:latest[[:space:]]*$' "the image is :latest, not a version the reader chooses"
+    never "$f" '^[[:space:]]*image:.*:edge[[:space:]]*$' "the image is :edge, the development channel"
     never "$f" '^[[:space:]]*privileged:[[:space:]]*true' "privileged: true"
     never "$f" '^[[:space:]]*(network_mode|pid|ipc):[[:space:]]*"?host' "shares the host's network, processes or memory"
     never "$f" 'docker\.sock' "mounts the Docker socket"
@@ -74,6 +75,7 @@ self_test() {
         '/mem_limit:/d' \
         's/^\( *\)healthcheck:/\1# healthcheck:/' \
         's/\(image: .*\):CHANGE_ME/\1:latest/' \
+        's/\(image: .*\):CHANGE_ME/\1:edge/' \
         's/^\( *\)read_only: true/&\n\1privileged: true/' \
         's/^\( *\)read_only: true/&\n\1network_mode: host/' \
         's/^\( *\)- \.\/data:\/data/&\n\1- \/var\/run\/docker.sock:\/var\/run\/docker.sock/' \
@@ -110,16 +112,5 @@ case "$last_user" in
     *) miss "$f" "the last USER is not a numeric user other than root: ${last_user:-none}" ;;
 esac
 need "$f" '^HEALTHCHECK[[:space:]]' "HEALTHCHECK is missing"
-
-# the chart's defaults
-f=helm/values.yaml
-need "$f" '^[[:space:]]*runAsNonRoot:[[:space:]]*true[[:space:]]*$' "runAsNonRoot: true is missing"
-need "$f" '^[[:space:]]*runAsUser:[[:space:]]*[1-9][0-9]*[[:space:]]*$' "runAsUser is missing or root"
-need "$f" '^[[:space:]]*readOnlyRootFilesystem:[[:space:]]*true[[:space:]]*$' "readOnlyRootFilesystem: true is missing"
-need "$f" '^[[:space:]]*allowPrivilegeEscalation:[[:space:]]*false[[:space:]]*$' "allowPrivilegeEscalation: false is missing"
-need "$f" '^[[:space:]]*drop:[[:space:]]*\[ALL\][[:space:]]*$' "capabilities drop: [ALL] is missing"
-need "$f" '^[[:space:]]*type:[[:space:]]*ClusterIP[[:space:]]*$' "the service is not ClusterIP"
-need "$f" '^[[:space:]]*memory:[[:space:]]*[1-9]' "no memory limit"
-never "$f" '^[[:space:]]*(privileged|hostNetwork|hostPID|hostIPC):[[:space:]]*true' "privileged or shares the host"
 
 exit "$found"

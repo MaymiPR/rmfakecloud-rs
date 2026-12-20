@@ -20,6 +20,7 @@ page.goto(base + "/")
 page.wait_for_selector("input[type=password]", timeout=15000)
 check(page.locator("text=Make the first account").count() == 0 and page.locator("input[type=password]").count() == 1, "with an account the page signs in")
 check(True, "unauthenticated visit lands on the sign-in form")
+check(page.locator(".login .si-brand").inner_text().strip() == "rmfakecloud-rs", "the sign-in page names rmfakecloud-rs")
 check(page.locator(".login .si-brand svg.logo").count() == 1 and page.locator(".login h1").inner_text() == "Sign in" and page.get_by_text("Forgot it?").count() == 1,
       "the sign-in page shows the logo next to the name, then Sign in, and who can set a new password")
 shot("login")
@@ -42,6 +43,7 @@ check(page.evaluate("() => !!localStorage.getItem('currentUser')") and "eyJ" not
 check("/documents" in page.url, "Documents in the rail opens the documents")
 page.wait_for_selector(".rail .brand svg.logo", timeout=15000)
 check(page.locator(".rail .brand svg.logo").is_visible(), "the logo is next to the name at the top of the rail")
+check(page.locator(".rail .brand-name").inner_text() == "rmfakecloud-rs" and page.title() == "rmfakecloud-rs", "the product is called rmfakecloud-rs, in the rail and the tab: %s" % page.title())
 check(page.locator(".rail .places a").all_inner_texts() == ["Tablet", "Documents", "Connections", "Settings"] and page.locator(".places a.on").inner_text() == "Documents",
       "the rail has the four places, with Documents open: %s" % page.locator(".rail .places a").all_inner_texts())
 check(page.locator(".doc-tabs a").all_inner_texts() == ["My files", "Archive", "Trash", "Activity"], "the documents have their own tabs at the top of the page")

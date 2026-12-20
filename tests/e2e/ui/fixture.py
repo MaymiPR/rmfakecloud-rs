@@ -15,6 +15,20 @@ def shot(name):
         page.wait_for_timeout(300)
         page.screenshot(path="%s/%s.png" % (shots, name))
 
+def remove_pick(what, where=None):
+    # Manage's Remove tablet: its question lists Unlink, and Unpair and Forget under Advanced; picking one opens that
+    # removal's own dialog, which this returns
+    (where or page).get_by_role("button", name="Remove tablet", exact=True).click()
+    choice = page.locator("dialog[open]", has=page.locator("h2", has_text=re.compile("^Remove tablet$")))
+    choice.wait_for(timeout=5000)
+    button = choice.get_by_role("button", name=what, exact=True)
+    if not button.is_visible():
+        choice.locator("details.k-fold summary", has_text="Advanced").click()
+    button.click()
+    asked = page.locator("dialog[open]", has=page.locator("h2", has_text=re.compile("^%s " % what)))
+    asked.wait_for(timeout=5000)
+    return asked
+
 def icons_off():
     # the row icons of each visible list (a kit group of rows), brand tiles and plain icons alike: all on one column
     # at one size, or the rows whose icon is not
@@ -50,7 +64,7 @@ def bar_action(name, action):
     for box in page.locator(".doc-row .lead input[type=checkbox]:checked").all():
         box.uncheck()
     row(name).locator(".lead input[type=checkbox]").check()
-    bar.get_by_text("1 chosen").wait_for(timeout=5000)
+    page.locator(".docs-foot").get_by_text("1 chosen").wait_for(timeout=5000)
     button = bar.locator(".docs-bar-acts").get_by_role("button", name=action, exact=True)
     if button.count():
         button.click()

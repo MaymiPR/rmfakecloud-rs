@@ -11,6 +11,7 @@ mod events;
 mod hub;
 mod hwr;
 mod integrations;
+mod kept;
 mod link;
 mod product;
 mod logging;
