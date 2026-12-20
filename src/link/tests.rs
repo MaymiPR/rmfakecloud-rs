@@ -3801,7 +3801,7 @@ const ACTION_WORDS: &[(&str, u8, u8, &str)] = &[
     ("patch", 1, 2, "homecloud-3.29.qmd"), ("code", 1, 1, "abcdefgh"),
     ("installer", 1, 1, "837fef38dacebf196b0ff012b59c10440f3ff23a2270d7c70b4f01aa6a608535"), ("token", 0, 0, ""),
     ("installed", 0, 0, ""), ("proxy", 1, 1, "http://192.0.2.10:3000"), ("rs-proxy", 1, 2, "install"), ("tripletap-file", 2, 2, "main.sh"),
-    ("tripletap", 1, 1, "v1.1.1"), ("tripletap-version", 0, 0, ""), ("client-file", 1, 2, "rmpaprika/config.qml"),
+    ("tripletap", 1, 1, "v1.1.1"), ("tripletap-version", 0, 0, ""), ("tripletap-remove", 0, 0, ""), ("client-file", 1, 2, "rmpaprika/config.qml"),
     ("client-remove", 1, 1, "rmobsidian/archive-cloud.svg"), ("converter-remove", 0, 0, ""), ("updates", 1, 1, "on"),
     ("tailnet-ssh", 1, 1, "state"), ("os-state", 0, 0, ""), ("os-check", 1, 1, "2"), ("os-install", 1, 2, "1024"),
     ("os-done", 0, 0, ""), ("os-reboot", 2, 2, "2"), ("os-switch", 1, 2, "2"), ("files-list", 0, 0, ""), ("files-get", 0, 0, ""),
