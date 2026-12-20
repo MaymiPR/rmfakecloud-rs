@@ -58,7 +58,7 @@ export default function KeepAwake({ device, link, busy, name }) {
   if (failed) {
     return (
       <Row icon="sun" title="Keep awake" sub={`Could not read it: ${failed}`}>
-        <Button small variant="quiet" disabled={busy} onClick={read}>Try again</Button>
+        <Button small disabled={busy} onClick={read}>Try again</Button>
       </Row>
     );
   }
@@ -92,14 +92,15 @@ export default function KeepAwake({ device, link, busy, name }) {
   }
   return (
     <Row icon="sun" title="Keep awake" sub={`${holdWords(s)} ${BATTERY}`} meta={<Status mood={s.holding ? "ok" : "none"}>{s.holding ? "Awake" : "Off"}</Status>}>
-      <Switch label="Keep awake" checked={s.switch === "on"} disabled={busy || asking} onChange={flip} />
       <Action spec={{
         title: `Remove Keep awake from ${name}?`, does: "Takes the mod off the tablet, its switch with it. The tablet sleeps as it did before.",
         tablet: "No restart. Its switch in Settings, Battery goes after its app next starts.", danger: true, go: "Remove", steps: ["Removing Keep awake"],
         run: () => removeKeepAwake(id).then(read).then(() => ({ done: "Keep awake removed" })),
       }}>
-        {(press) => <Button small variant="quiet" disabled={busy || asking} onClick={press}>Remove</Button>}
+        {(press) => <Button small disabled={busy || asking} onClick={press}>Remove</Button>}
       </Action>
+      {/* the switch last, so it sits where the other rows' buttons end */}
+      <Switch label="Keep awake" checked={s.switch === "on"} disabled={busy || asking} onChange={flip} />
     </Row>
   );
 }
