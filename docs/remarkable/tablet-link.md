@@ -407,7 +407,8 @@ once they are set up again, or when the tablet runs from the slot it came from.
 **Convert** (on **Tools**, **Server packages**) installs [rmConverter](../usage/convert.md), the converter that runs on the
 tablet itself, from the [rmConverter](https://github.com/MaymiPR/rmConverter) release this server pins: each file is
 downloaded when it is needed and checked against its sha256 pinned in
-[`src/link/converter.rs`](../../src/link/converter.rs) before it reaches the tablet. Its program goes into `/home/root/rm-convert/rm-convert`, xovi's start hook into
+[`src/link/converter.rs`](../../src/link/converter.rs) before it reaches the tablet. So the server reaches github.com
+when **Install** or **Update** is pressed for it, as it reaches pkgs.tailscale.com for Tailscale. Its program goes into `/home/root/rm-convert/rm-convert`, xovi's start hook into
 `/home/root/xovi/scripts/post-start/rm-convert.sh`, which runs it as a unit that is gone at the next boot, and the
 Convert entry into the qt-resource-rebuilder folder. The interface then restarts through xovi's start, which starts it.
 **Remove** deletes the three files, stops the unit and restarts the interface; the forms it kept stay. It needs the
