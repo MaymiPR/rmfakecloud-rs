@@ -5980,8 +5980,13 @@ async fn tailscale_is_a_piece_of_the_link_s_own_installed_and_removed_as_the_tab
     assert_eq!((piece.state, piece.installed.as_str(), piece.pinned.as_str()), ("changed", "Vellum's", super::tailscale::VERSION));
     super::tailscale::preload(b"made up archive");
     let restarted = state.lock().unwrap().restarted;
+    // Vellum's own Tailscale packages, the tun one too, go once the link's own runs, through Vellum's own removal
+    state.lock().unwrap().vellum_state_extra = "installed tailscale 1.104.5-r1\ninstalled tailscale-tun 1.104.5-r1\n";
     let done = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap();
     assert_eq!((done["tailscale"]["version"].as_str(), done["tailscale"]["running"].as_bool()), (Some(super::tailscale::VERSION), Some(true)), "{done}");
+    assert_eq!(done["replaced"], serde_json::json!(["tailscale-tun", "tailscale"]), "{done}");
+    assert_eq!(state.lock().unwrap().vellum, ["vellum-del tailscale-tun,tailscale"], "after the install, in one Vellum action");
+    state.lock().unwrap().vellum_state_extra = "";
     let installed = links.check(DEVICE).await.unwrap().installed;
     let piece = super::pieces::states(&installed, CURRENT_DISPATCHER)["tailscale"].clone();
     assert_eq!((piece.state, piece.installed.as_str(), piece.repair), ("current", super::tailscale::VERSION, false));
@@ -5994,6 +5999,12 @@ async fn tailscale_is_a_piece_of_the_link_s_own_installed_and_removed_as_the_tab
     state.lock().unwrap().drops_tailscale = true;
     let done = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap();
     assert_eq!((done["tailscale"]["last"].as_str(), done["tailscale"]["running"].as_bool()), (Some("running"), Some(true)), "{done}");
+    assert_eq!(done["replaced"], serde_json::json!([]), "nothing of Vellum's is left to remove");
+    // what Vellum has, unread, is said rather than taken for nothing
+    state.lock().unwrap().vellum_state_fails = true;
+    let e = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap_err().to_string();
+    assert!(e.contains("what Vellum has could not be read"), "{e}");
+    state.lock().unwrap().vellum_state_fails = false;
     // removed, and then there is nothing to remove
     let removed = links.run(DEVICE, Action::RemoveTailscale, &none).await.unwrap();
     assert_eq!(removed["tailscale"]["last"].as_str(), Some("uninstalled"), "{removed}");

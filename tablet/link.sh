@@ -190,6 +190,15 @@ receive() {
         exit 4
     fi
 }
+# Tailscale as the system read says it (from dispatcher 79): up while its daemon answers as running, which it does
+# only when signed in; down where a tailscale program is there but not up; none without one
+ts_up() {
+    cli=$ts/bin/tailscale
+    [ -x "$cli" ] || cli=$(command -v tailscale 2>/dev/null)
+    [ -n "$cli" ] || { [ -x /home/root/.vellum/bin/tailscale ] && cli=/home/root/.vellum/bin/tailscale; }
+    if [ -z "$cli" ]; then echo none; return; fi
+    if timeout 10 "$cli" status --json 2>/dev/null | grep -q '"BackendState"[[:space:]]*:[[:space:]]*"Running"'; then echo up; else echo down; fi
+}
 # the Vellum unit's files, moved once from Vellum's own folder, where dispatchers up to 77 kept them
 vmoved() {
     for f in homecloud-vellum.log homecloud-vellum.code homecloud-before.state homecloud-before.world homecloud-before.installed; do
@@ -2042,7 +2051,8 @@ HOOK
             "apploadversion=$(ver appload) hashtab=$(has "$xovi/hashtab") vellum=$(has /home/root/.vellum/bin/vellum)" \
             "vellumversion=$(ver vellum) vellumos=${vellumos:-} hashtabhead=$head" \
             "converter=$(systemctl is-active rm-convert 2>/dev/null || true) webui=$(sed -n 's/^WebInterfaceEnabled=//p' "$conf" 2>/dev/null | head -n 1)" \
-            "sleepscreen=$(if grep -q '^SleepScreenPath=.' "$conf" 2>/dev/null; then echo custom; else echo default; fi)"
+            "sleepscreen=$(if grep -q '^SleepScreenPath=.' "$conf" 2>/dev/null; then echo custom; else echo default; fi)" \
+            "tailscale=$(ts_up)"
         ;;
     pieces)
         # Tailscale: the link's own by its version (+repair where the hook that starts it at boot is gone), Vellum's

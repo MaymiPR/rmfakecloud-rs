@@ -42,6 +42,8 @@ const LINK_ACTIONS: &[(&str, &str, bool, bool)] = &[
     ("vellum-uninstall", "Uninstall Vellum", true, true),
     ("vellum-uninstall-all", "Uninstall Vellum and its mods", true, true),
     ("vellum-install", "Install Vellum", false, true),
+    ("install-tailscale", "Install Tailscale", false, false),
+    ("remove-tailscale", "Remove Tailscale", false, true),
 ];
 
 /// Whether `by` may still run an action on `device`: an administrator, and the tablet paired to them and linked.

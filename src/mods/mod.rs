@@ -421,6 +421,8 @@ impl Manager {
         names.extend(w.installed.keys().map(String::as_str));
         names.sort_unstable();
         names.dedup();
+        // Vellum's packages a Server package replaces are not in the list, installed or not
+        names.retain(|n| !resolve::REPLACED.contains(n));
         names
             .into_iter()
             .map(|name| {

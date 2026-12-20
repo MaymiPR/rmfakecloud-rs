@@ -194,7 +194,10 @@ switch writes it, and stops or starts `update-engine`), whether `update-engine` 
 is loaded into the running interface, which of xovi, qt-resource-rebuilder, AppLoad, the hash table and Vellum are
 there, their versions from Vellum's package list, the software Vellum was last set up on, the first 128 bytes
 of the hash table, and from dispatcher 78 whether `xochitl.conf` names a sleep screen of its own (`SleepScreenPath`,
-`sleepscreen=custom` or `default`). It runs none of the updater's scripts and changes nothing.
+`sleepscreen=custom` or `default`), and from dispatcher 79 Tailscale's state (`tailscale=up` while
+[`tailscale status`](https://tailscale.com/kb/1080/cli#status) says it runs, which it does only signed in, `down`
+where a `tailscale` program is there but not up, `none` without one). It runs none of the updater's scripts and
+changes nothing.
 
 The hash table (`/home/root/xovi/exthome/qt-resource-rebuilder/hashtab`) is a run of entries, each an 8-byte key, a
 4-byte length and its bytes; one key holds the software the table was built for. **Hashtable** says **Matches**
@@ -443,7 +446,6 @@ answers the line the program says once its service took the change. Both run bes
 tablet without the mod answers `installed: false` to the `GET`, and its `PUT` is refused; a dispatcher before 77 is
 told to update.
 
-
 ## Tailscale
 
 Tailscale is a Server package of the link's own: Tailscale's official
@@ -465,6 +467,11 @@ signed in. Nothing of it lives in Vellum's folder, so removing Vellum takes none
   which starts `tailscaled` with `--state`, `--socket`, `--port` and the tun mode
   ([tailscaled's flags](https://tailscale.com/kb/1278/tailscaled)) as the unit `homecloud-tailscaled`. An update is
   the same install of a newer pin, and an install again writes the hook again.
+- Once the link's own runs, Vellum's own `tailscale` and `tailscale-tun` packages, where Vellum lists them, go
+  through Vellum's own removal (`vellum-del`), which keeps what Vellum had for a take back. Their unit is stopped
+  already, so nothing restarts again; the tun mode they ran with is the one the link's own keeps. The package
+  manager never offers either: they are not in its list, Update all leaves them, and an install or update of them by
+  name is refused.
 - A link over Tailscale drops while the daemon restarts; the unit goes on and notes how it went, and the server reads
   `tailscale-setup state` again over a new connection, every 5 seconds for 2 minutes.
 - **Remove** (`remove-tailscale`) deletes the hook, stops `homecloud-tailscaled` and deletes the programs and the flags.
@@ -475,6 +482,7 @@ signed in. Nothing of it lives in Vellum's folder, so removing Vellum takes none
 Its piece in `pieces` is the version it has (`tailscale=1.104.5`, with `+repair` while its hook is gone), `vellum`
 while Vellum's `tailscaled.service` runs a program in Vellum's folder, `none` without either, and `nobuild` on a board
 without a pinned archive. Vellum's is shown as changed: an install puts the link's own in its place on the same state.
+
 ## Safe to do now
 
 `GET /ui/api/tablets/<device>/readiness` says whether now is a good time for changes on one of the caller's tablets,

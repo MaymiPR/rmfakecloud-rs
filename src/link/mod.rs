@@ -2746,6 +2746,32 @@ impl Links {
         }
     }
 
+    /// Vellum's own Tailscale packages, where Vellum lists them installed, removed by Vellum's own action over a new
+    /// connection (the link may have dropped with the daemon's restart): the names removed, none where Vellum has none.
+    /// Their state is Tailscale's, and stays.
+    async fn replace_vellum_tailscale(info: &LinkInfo, key: &PrivateKey) -> Result<Vec<&'static str>, LinkError> {
+        let mut c = Self::reach(info).await?;
+        c.key(key).await?;
+        let state = c.run_for("vellum-state", b"", VELLUM_READ).await?;
+        let head = state.stdout.lines().next().unwrap_or("");
+        if state.code != Some(0) || !head.starts_with("homecloud-link vellum-state present=") {
+            return Err(LinkError::Failed(format!("Tailscale {} runs, but what Vellum has could not be read, so Vellum's own Tailscale may still be installed: install again to finish", tailscale::VERSION)));
+        }
+        // the subpackage first: it needs the other
+        let names: Vec<&'static str> = ["tailscale-tun", "tailscale"].into_iter().filter(|n| state.stdout.lines().any(|l| l.starts_with(&format!("installed {n} ")))).collect();
+        if names.is_empty() {
+            return Ok(names);
+        }
+        let out = c.run_for(&format!("vellum-del {}", names.join(",")), b"", VELLUM_WRITE).await?;
+        let code = out.stdout.lines().rev().find(|l| l.starts_with("homecloud-link vellum ")).and_then(|l| l.split_whitespace().find_map(|w| w.strip_prefix("code="))).and_then(|c| c.parse::<i64>().ok());
+        c.close().await;
+        if out.code != Some(0) || code != Some(0) {
+            return Err(LinkError::Failed(format!("Tailscale {} runs, but Vellum did not remove its own Tailscale: {}", tailscale::VERSION, said_err(&out))));
+        }
+        tracing::info!(target: "audit", "tablet link: install-tailscale: Vellum's {} removed", names.join(", "));
+        Ok(names)
+    }
+
     pub async fn run(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
         let _held = self.hold_after_reads(device, &format!("another action ({})", action.name())).await?;
         let mut info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
@@ -3147,7 +3173,11 @@ impl Links {
                     if out.code != Some(0) || !out.stdout.starts_with("homecloud-link written") {
                         return Err(LinkError::Failed(format!("the tablet did not keep Tailscale's programs, and Tailscale runs as it did: {}", said_err(&out))));
                     }
-                    Self::tailscale_setup(&mut conn, &info, &key, "install").await
+                    let mut done = Self::tailscale_setup(&mut conn, &info, &key, "install").await?;
+                    // once the link's own runs, Vellum's own Tailscale packages go, as Vellum's action takes them, with
+                    // what Vellum had kept for a take back; their unit is stopped already, so nothing restarts again
+                    done["replaced"] = serde_json::json!(Self::replace_vellum_tailscale(&info, &key).await?);
+                    Ok(done)
                 }
                 Action::RemoveTailscale => Self::tailscale_setup(&mut conn, &info, &key, "uninstall").await,
                 Action::Unpair => {
