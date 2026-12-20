@@ -4,7 +4,12 @@
 .mods-page .mods-gap { margin-bottom: var(--s-3); }
 .mods-page .k-notice { margin-bottom: var(--s-3); }
 
-/* search, the order and Settings; then the views; then what narrows the list: kind, developer, fit, kept up */
+/* search and Settings; then the views as underlined tabs (Discover, Installed with its count, Upgrades); then the
+   categories with their counts; then what narrows the list: the order, the developer, compatible, unmaintained */
+.mods-views { display: flex; gap: var(--s-1); border-bottom: 1px solid var(--c-line); margin-bottom: var(--s-3); overflow-x: auto; }
+.mods-views button { border: 0; background: none; font: inherit; padding: var(--s-2) var(--s-3); color: var(--c-muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.mods-views button.on { color: var(--c-text); font-weight: var(--fw-strong); border-bottom-color: var(--c-accent); }
+.mods-views .n { margin-left: var(--s-2); padding: 0 6px; border-radius: var(--r-sm); background: var(--c-raised); font-size: var(--fs-sm); color: var(--c-muted); }
 .mods-tools { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; margin-bottom: var(--s-3); }
 .mods-find { flex: 1; min-width: 180px; }
 .mods-find input { width: 100%; }
