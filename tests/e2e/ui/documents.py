@@ -556,8 +556,9 @@ page.wait_for_selector(".doc-row:has-text('Drawn on the server') .k-pic.on", tim
 drawn = page.request.get(base + "/ui/api/documents/5e5e5e5e-0000-4000-8000-00000000e2f2/thumbnail")
 check(drawn.ok and drawn.headers["content-type"] == "image/svg+xml" and "<path" in drawn.text(),
       "a notebook without a stored picture shows its first page drawn by the server")
+page.wait_for_timeout(1000)
 check(page.locator(".doc-row", has_text="A PDF with no picture").first.locator(".k-pic").count() == 0 and not any("00000000e2f3" in u for u in asked),
-      "a PDF without a stored picture is not asked for and keeps its tile: %s" % asked)
+      "a PDF without a stored picture or a file of its own is not asked for a picture and keeps its tile: %s" % asked)
 page.route("**/thumbnail*", lambda r: r.fulfill(status=404, body=""))
 page.reload()
 page.wait_for_selector(".doc-row:has-text('With a first page')", timeout=15000)
@@ -567,3 +568,35 @@ check(page.locator(".doc-row", has_text="With a first page").first.locator(".k-p
 page.unroute("**/thumbnail*")
 for doc_id in (pic, "5e5e5e5e-0000-4000-8000-00000000e2f2", "5e5e5e5e-0000-4000-8000-00000000e2f3"):
     page.request.patch(base + "/ui/api/documents/" + doc_id + "/parent", headers=OWN_PAGE, data={"parent": "trash"})
+
+# a PDF's first page is drawn in the browser from its own file, fetched in byte ranges; the picture is kept, so the
+# next visit fetches nothing
+def tiny_pdf(text):
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            None, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    draw = b"0 0 0 rg 0 0 612 792 re f BT /F1 48 Tf 1 1 1 rg 72 700 Td (" + text + b") Tj ET"
+    objs[3] = b"<< /Length %d >>\nstream\n" % len(draw) + draw + b"\nendstream"
+    out, offs = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out)); out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    return bytes(out + b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % x)
+up = page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": "Page one drawn.pdf", "mimeType": "application/pdf", "buffer": tiny_pdf(b"One")}})
+drawn_pdf = up.json()[0]["ID"]
+files = []
+page.on("request", lambda r: files.append(r.url) if r.url.endswith("/file") else None)
+page.goto(base + "/documents")
+page.wait_for_selector(".doc-row:has-text('Page one drawn') .k-pic.on", timeout=20000)
+dark = page.evaluate("""() => { const i = [...document.querySelectorAll('.doc-row')].find(r => r.textContent.includes('Page one drawn')).querySelector('.k-pic');
+  const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(2, c.height - 3, 1, 1).data[0] }""")
+check(dark < 60 and any(drawn_pdf in u for u in files), "a PDF's row shows its first page, drawn in the browser from its own file: %s %s" % (dark, files[-1:]))
+whole = page.request.get(base + "/ui/api/documents/" + drawn_pdf + "/file", headers={"Range": "bytes=0-7"})
+check(whole.status == 206 and whole.body() == b"%PDF-1.4" and "sandbox" in whole.headers.get("content-security-policy", ""),
+      "the PDF's own file comes in the byte ranges asked for, as a download that runs nothing")
+files.clear()
+page.reload()
+page.wait_for_selector(".doc-row:has-text('Page one drawn') .k-pic.on", timeout=20000)
+check(not [u for u in files if drawn_pdf in u], "a drawn PDF page is kept: the next visit fetches nothing: %s" % files)
+page.request.patch(base + "/ui/api/documents/" + drawn_pdf + "/parent", headers=OWN_PAGE, data={"parent": "trash"})

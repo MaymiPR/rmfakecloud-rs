@@ -73,8 +73,9 @@ last two. Restart xovi (`/home/root/xovi/start`) to load the entry. To remove it
 ssh root@10.11.99.1 "rm /home/root/xovi/exthome/qt-resource-rebuilder/rmpaprika-sidebar-3.29.qmd && /home/root/xovi/start"
 ```
 
-**Make a new key** replaces the key, after a question: the app then needs the new `config.qml`, which downloads with
-it. For a linked tablet, **Repair** on the Paprika page writes it there. The file's `tickedLast` and
+The key is made once. To replace it, for example one someone may have copied: **Repair** on a linked tablet's Tools
+writes a new key there, or disconnect Paprika and connect again, after which **Install** or **Repair**, or the
+download above, makes the new one. The old key stops at once either way. The file's `tickedLast` and
 `scrolling` are the starting values of the two choices on the app's own settings screen (ticked items go to the
 bottom; long lists scroll instead of pages); a choice made in the app wins.
 
@@ -97,7 +98,7 @@ One page: how the sync with Paprika is doing and the **rmPaprika app** on each l
 | How often, while the app is open | How often Paprika is asked whether something changed: every minute unless set otherwise, or **Only on refresh**: only when the app's refresh button is tapped |
 | How often, while the app is closed | The same while nobody looks: every 15 minutes unless set otherwise, or never. The app asks Paprika when it opens |
 | How often, an address after every good check | At most once a minute (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example), checked like every integration's address (see `RM_OUTBOUND_ALLOW` in [the settings](../CONFIGURATION.md)) |
-| Account | **Change the login** signs in again; another account replaces the lists of this one. **Make a new key**: a new `config.qml`, after a question; the old key stops at once. **Without a linked tablet**: the steps above, folded; open at first when no tablet is linked and no key was made. **Disconnect** asks first |
+| Account | **Change the login** signs in again; another account replaces the lists of this one. **Without a linked tablet**: the steps above, folded; open at first when no tablet is linked and no key was made. **Disconnect** asks first |
 
 ## How it treats Paprika
 
@@ -163,7 +164,9 @@ directions that hold formatting (HTML) are left to Paprika's own apps. The name,
 here.
 
 Disconnecting Paprika first sends the changes from the reMarkable that Paprika has not taken yet. When they cannot be
-sent, it does not disconnect and says why. Otherwise it removes the recipes, photos and timers with the rest. If
+sent, it does not disconnect and says why. Otherwise it removes the recipes, photos and timers with the rest, and
+forgets the app's key for good: connected again, the app on the tablet stops until Install or Repair gives it a new
+key. If
 reading the recipes fails, the lists go on as before and the recipes are tried again ten minutes later.
 
 ## Moving from the rmPaprika Server

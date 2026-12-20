@@ -50,16 +50,34 @@ export function PageHead({ title, lead, children }) {
 // A row's icon: a kit icon in its tile, or one of the owner's projects' own icons (Brand) in its place. `thumb` draws
 // a document's tile instead: "paper" a page (36 by 44, the paper colour), "folder" a square one; its icon is optional.
 // A picture in the tile (a document's first page): asked for only near the view, shown once it is loaded, and on
-// failure the tile stays as it is. The tile keeps its size, so nothing moves.
+// failure the tile stays as it is. The tile keeps its size, so nothing moves. `src` is an address, or a loader (a
+// function with a `key`) that gives one, or null, once the row comes near the view: a picture drawn in the browser.
 function Picture({ src }) {
+  if (typeof src === "function") return <Drawn load={src} />;
   const [state, setState] = useState("wait");
   if (state === "failed") return null;
   return <img className={cx("k-pic", state === "shown" && "on")} src={src} alt="" loading="lazy" decoding="async" draggable={false}
     onLoad={() => setState("shown")} onError={() => setState("failed")} />;
 }
 
+function Drawn({ load }) {
+  const spot = useRef(null);
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const io = new IntersectionObserver((seen) => {
+      if (!seen.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      load().then((url) => { if (live && url) setSrc(url); });
+    }, { rootMargin: "200px" });
+    io.observe(spot.current);
+    return () => { live = false; io.disconnect(); };
+  }, [load]);
+  return src ? <Picture src={src} /> : <span ref={spot} className="k-pic-spot" aria-hidden="true" />;
+}
+
 const RowIcon = ({ name, thumb, picture }) => (thumb
-  ? <span className={cx("ri thumb", thumb)}>{name && <Icon name={name} />}{picture && <Picture key={picture} src={picture} />}</span>
+  ? <span className={cx("ri thumb", thumb)}>{name && <Icon name={name} />}{picture && <Picture key={picture.key || picture} src={picture} />}</span>
   : isBrand(name)
     ? <span className="ri brand"><Brand name={name} /></span>
     : <span className="ri"><Icon name={name} /></span>);
