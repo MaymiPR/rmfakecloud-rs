@@ -8,6 +8,7 @@ import { useTabletBusy } from "../../ui/tabletBusy";
 import { Action } from "../../ui/action";
 import { useReadiness } from "../../ui/readiness";
 import { BackLink, Button, Chips, Check, Empty, ErrorBox, Facts, Group, LinkButton, PageHead, Loading, Notice, Plan, Row, Select, SelectionBar, Split, Star, Status, Switch, Tag, What } from "../../ui/kit";
+import Brand from "../../ui/Brand";
 import "./mods.css";
 import UpdateEverything from "./UpdateEverything";
 
@@ -18,8 +19,8 @@ import UpdateEverything from "./UpdateEverything";
 // waiting action shows at the top with Cancel.
 
 // the views of the list, as underlined tabs as reManager has them; under them the categories, each with how many: All,
-// Starred, Home cloud (this server's own pieces that Vellum does not have: the Home cloud page, triple-tap, Convert,
-// Keep awake and the like), then Vellum's categories
+// Starred, Server packages (this server's own pieces that install from here: Convert and Triple-tap, each with its
+// mark), then Vellum's categories
 const VIEWS = [["discover", "Discover"], ["installed", "Installed"], ["upgrades", "Upgrades"]];
 const inView = (view) => (r) => view === "discover" || (view === "installed" && onTablet(r)) || (view === "upgrades" && r.state === "update");
 // a category's slug as a word: "ui" and "os" in capitals, the others with a capital first
@@ -46,10 +47,13 @@ function shown(r) { return (!isItem(r) && PARTS[r.name]?.[0]) || r.title || r.na
 // a row's one line: a part's plain line, else what the mod says of itself
 const line = (r) => (!isItem(r) && PARTS[r.name]?.[1]) || r.description;
 const isItem = (r) => r.source === "homecloud";
+// each of this server's packages with its project's own icon in the list, as on the tablet's Tools tab
+const ITEM_BRANDS = { "homecloud-converter": "rmfakecloud", "homecloud-tripletap": "tripletap" };
 const isOld = (r) => r.status === "unmaintained" || r.status === "deprecated";
 const onTablet = (r) => !["none", "unknown", "unavailable"].includes(r.state);
 // an extra of this server installs and updates in the same plan as Vellum's mods; it is removed from its own page
-const installable = (r) => r.fits && (r.state === "none" || (isItem(r) && r.state === "update"));
+// a Server package goes on again to upgrade it, or to repair what a software update took
+const installable = (r) => r.fits && (r.state === "none" || (isItem(r) && (r.state === "update" || r.repair)));
 const removable = (r) => !isItem(r) && onTablet(r) && !r.kept;
 const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const named = (names) => (names.length <= 3 ? names.join(", ") : `${names.length} mods`);
@@ -144,7 +148,7 @@ function ModsAction({ device, verb, names, label, variant, small, clearAt, rows,
     try {
       const p = verb === "add" ? await apiService.modsSelection(device, names) : await apiService.modsPlan(device, verb, names.join(","));
       if (p.problems.length) setProblem(p);
-      else { setPlan(p); setTimeout(press, 0); }
+      else { setPlan(p); setTripletap(!!p.tripletapTicked); setTimeout(press, 0); }
     } catch (e) {
       const last = ready && ready.reachable === false && verb !== "add" ? lastPlan(verb, names, rows || []) : [];
       const fromLast = { steps: last, problems: [], notes: [], restart: false, lastRead: readAt || "" };
@@ -228,8 +232,8 @@ function ModsAction({ device, verb, names, label, variant, small, clearAt, rows,
         {extras.filter((i) => i.note).map((i) => <What key={i.name} icon="alert" warn>{i.note}</What>)}
         {plan.notes.map((n) => <p key={n} className="sheet-text muted">{n}</p>)}
         {verb === "add" && plan.offerTripletap && (
-          <label className="mods-offer"><Check checked={tripletap} onChange={setTripletap} label="Also install triple-tap" />
-            <span>Also bring mods back with three presses of power <span className="muted">(triple-tap)</span></span></label>
+          <label className="mods-offer"><Check checked={tripletap} onChange={setTripletap} label="Also install Triple-tap" />
+            <span>Recommended: also install Triple-tap <span className="muted">(a Server package)</span>. These mods are gone after a restart until three presses of the power button bring them back.</span></label>
         )}
       </>
     ),
@@ -379,11 +383,12 @@ function ModRow({ r, chosen, onChoose, starred, onStar, open, onOpen }) {
     <Row keep className={`mods-row${chosen ? " sel" : ""}${open ? " open" : ""}`}
       lead={<>
         {can ? <Check checked={chosen} onChange={() => onChoose(r.name)} label={`Choose ${shown(r)}`} /> : <span className="mods-nobox" />}
-        {isItem(r) ? <span className="mods-nobox" /> : <Star on={starred} onChange={(on) => onStar(r.name, on)} label={`Star ${shown(r)}`} />}
+        {isItem(r) ? <span className="mods-logo"><Brand name={ITEM_BRANDS[r.name] || "rmfakecloud"} size={18} /></span> : <Star on={starred} onChange={(on) => onStar(r.name, on)} label={`Star ${shown(r)}`} />}
       </>}
       title={isItem(r) ? shown(r) : <button type="button" className="mods-name" aria-label={`Preview ${shown(r)}`} onClick={() => onOpen(r)}>{shown(r)}</button>}
       sub={line(r)}
       meta={<>
+        {isItem(r) && <Tag>Server package</Tag>}
         {r.state === "unavailable" && <Tag>Not available here</Tag>}
         {r.repair && <Tag kind="warn">Needs repair</Tag>}
         {r.state === "update" ? <Tag kind="accent">Upgrade</Tag> : onTablet(r) ? <Tag>Installed</Tag> : null}
@@ -411,6 +416,8 @@ export default function Mods() {
   const [starred, setStarred] = useState([]);
   const [open, setOpen] = useState(null);
   const [checking, setChecking] = useState(false);
+  // what removing the Mods connection does to the tablet: nothing (the default), Vellum off, or Vellum and its mods off
+  const [leave, setLeave] = useState("keep");
   const busy = useTabletBusy();
 
   const load = useCallback(() => {
@@ -469,7 +476,7 @@ export default function Mods() {
   if (!o) return <div className="page"><Loading rows={6} label="Reading the mods" /></div>;
   if (!o.added) {
     return (
-      <div className="page"><Group><Empty icon="box" title="Mods are off on this server" action={<LinkButton to="/connections" variant="primary">Turn on mods</LinkButton>} /></Group></div>
+      <div className="page"><Group><Empty icon="box" title="Mods are off on this server" action={<LinkButton to="/connections/add/mods" variant="primary">Turn on mods</LinkButton>} /></Group></div>
     );
   }
   const working = busy || tablet?.busy;
@@ -501,12 +508,40 @@ export default function Mods() {
             <Button small disabled={working} onClick={() => readTablet(true)}>Read</Button>
           </Row>
         )}
-        <Row title="Turn off mods on this server">
-          <Action label="Turn off" variant="quiet" small spec={{
-            title: "Turn off mods here?", does: "This server stops showing and installing mods. Tablets keep theirs.",
-            tablet: "Nothing changes on the tablets", danger: true, go: "Turn off", steps: ["Turning off"],
-            run: async () => { await apiService.modsRemove(); load(); return { done: "Mods are off here" }; },
-          }} />
+        <Row title="Remove the Mods connection">
+          <Action spec={{
+            title: "Remove the Mods connection?",
+            does: {
+              keep: "This server stops showing and installing mods, and the Mods tab goes. Vellum and the mods stay on the tablet and keep working.",
+              vellum: "Vellum's folder goes from the tablet, and with it the program of every package Vellum installed there; those stop working. xovi and its extensions stay. Then this server stops showing mods.",
+              all: "Vellum and every package it installed go from the tablet, with their settings and data, xovi and AppLoad among them. Then this server stops showing mods.",
+            }[leave],
+            tablet: leave === "keep" ? "Nothing changes on the tablet" : leave === "all" ? "The tablet's app restarts once." : "No restart.",
+            restart: leave === "all", danger: true, go: leave === "keep" ? "Remove the connection" : "Remove Vellum and the connection",
+            steps: leave === "keep" ? ["Removing the connection"] : ["Removing Vellum", "Removing the connection"],
+            extra: (
+              <fieldset className="mods-leave">
+                <legend className="sr-only">What stays on the tablet</legend>
+                {[["keep", "Keep Vellum and the mods on the tablet"], ["vellum", "Remove Vellum, keep the mods"], ["all", "Remove Vellum and its mods"]]
+                  .filter(([k]) => k === "keep" || tablet)
+                  .map(([k, text]) => (
+                    <label key={k}><input type="radio" name="mods-leave" checked={leave === k} onChange={() => setLeave(k)} /> {text}</label>
+                  ))}
+              </fieldset>
+            ),
+            run: async (report) => {
+              if (leave !== "keep") {
+                report(0);
+                await apiService.runConfirmedTabletAction(device, leave === "all" ? "vellum-uninstall-all" : "vellum-uninstall");
+                report(1);
+              }
+              await apiService.modsRemove();
+              load();
+              return { done: leave === "keep" ? "Mods are off here" : "Vellum is off the tablet, and mods are off here" };
+            },
+          }}>
+            {(press) => <Button small variant="quiet" onClick={() => { setLeave("keep"); press(); }}>Remove</Button>}
+          </Action>
         </Row>
       </Group>
     </div>
@@ -537,7 +572,7 @@ export default function Mods() {
   const categories = [
     { value: "", label: "All", count: inList.length },
     { value: "starred", label: "Starred", count: inList.filter((r) => starred.includes(r.name)).length },
-    { value: "homecloud", label: "Home cloud", count: items.length },
+    { value: "homecloud", label: "Server packages", count: items.length },
     ...tally(inList, (r) => r.categories || []).map(([c, n]) => ({ value: c, label: kindName(c), count: n })),
   ];
   const developers = tally(all, (r) => (r.author ? [r.author] : []));
