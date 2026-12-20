@@ -28,14 +28,14 @@ or no is on with `1` or `true`.
 | `RM_OUTBOUND_ALLOW` | | Names or addresses, comma separated, that every account's integrations (WebDAV, FTP, a NAS, a webhook, a calendar) may reach inside this server's own network. Without it, only an administrator's integrations reach loopback, private, link-local and tailnet (100.64.0.0/10) addresses |
 | `RM_MAX_UPLOAD_MB` | `4096` | The largest upload, in MB: a document from the web ui (all the files of one upload together) or a file from a reMarkable. A larger one is refused |
 | `RM_DISK_FLOOR_MB` | `1024` | The free space, in MB, uploads leave on the data disk: an upload is refused, or stopped, when less is free |
-| `OPEN_REGISTRATION` | off | Accepts new accounts at `/ui/api/register`, from the server's own machine only (the connection, and behind a proxy the forwarded client too). The web ui has no page for it; administrators add accounts under **Settings**, **Users and server** |
+| `OPEN_REGISTRATION` | off | Accepts new accounts at `/ui/api/register`, from the server's own machine only (the connection, and behind a proxy the forwarded client too). The web ui has no page for it; administrators add accounts under **Settings**, **Users** |
 
 ## Notebooks in the web ui
 
 | Variable | Default | What it does |
 |---|---|---|
 | `RM_PAGE_SIZE` | `1404x1872` | The paper assumed for notebook pages that do not say their size, in the tablet's units: `954x1696` for a Paper Pro Move, `1620x2160` for a Paper Pro. Current software writes the size into each page, so this is rarely needed |
-| `RM_TEMPLATES_DIR` | `templates` in `DATADIR` | The folder of the reMarkable's `.template` files that pages are drawn over. Administrators add them under **Settings**, **Users and server**, **Fonts and templates** ([INSTALL.md](INSTALL.md#page-templates)) |
+| `RM_TEMPLATES_DIR` | `templates` in `DATADIR` | The folder of the reMarkable's `.template` files that pages are drawn over. Administrators add them under **Settings**, **Drawing pages** ([INSTALL.md](INSTALL.md#page-templates)) |
 
 [RENDERING.md](RENDERING.md) describes how pages are drawn.
 
@@ -162,8 +162,11 @@ changes, without asking the server again and again. The kinds are `doc.uploaded`
 
 ## Backup to S3-compatible storage
 
-With these set, the server copies every file it writes to a bucket as well, and fetches a file from the bucket when
-its local copy is missing. The local folder stays the one the server works from, so a slow or missing bucket never
+With these set, the server copies each account's profile (`.userprofile`), its sync data and its archive to a bucket
+as it writes them, and fetches such a file from the bucket when its local copy is missing. Nothing else in the data
+folder is copied: the database (paired devices, shares, accounts' keys), linked tablets and their backups, the
+waiting actions, mods and the connections' settings stay local only, so a copy of the whole folder stays the backup
+([INSTALL.md](INSTALL.md#backups)). The local folder stays the one the server works from, so a slow or missing bucket never
 stops a sync.
 
 | Variable | What it does |
@@ -175,7 +178,7 @@ stops a sync.
 | `RM_S3_PREFIX` | A folder inside the bucket |
 
 `rmfakecloud s3push` copies whatever the bucket is missing (after turning the backup on for a server that already
-has data); `rmfakecloud s3pull` fills an empty data folder from the bucket. In Docker:
+has data); `rmfakecloud s3pull` fills an empty data folder with what the bucket holds. In Docker:
 `docker exec rmfakecloud /rmfakecloud-rs s3push`.
 
 ## Accounts from the command line
@@ -201,7 +204,7 @@ was meant; `root rollback` goes back further. See [usage/diff-sync.md](usage/dif
 `setuser` sets the administrator role every time it runs, as the Go server's did: without `-a` the account is not an
 administrator afterwards.
 
-The same is in the web ui under **Settings**, **Users and server**, and each person changes their own password under **Settings**, **Your account**.
+The same is in the web ui under **Settings**, **Users**, and each person changes their own password under **Settings**, **Your account**.
 
 ## The data folder
 
@@ -217,6 +220,6 @@ The same is in the web ui under **Settings**, **Users and server**, and each per
 | `rmfakecloud.db` | History, sent emails, shares, device names, the archive list, the text of pages for search. Deleting it loses those lists (the text is read again), never a document |
 | `templates/` | The reMarkable's page templates, copied from it. Only this server reads them |
 | `tablets/<device>/` | The tablet link of a reMarkable: this server's SSH key for it (0600), the pinned host key and the address ([remarkable/tablet-link.md](remarkable/tablet-link.md)) |
-| `fonts/` | The owner's copies of the reMarkable's fonts, added under **Settings**, **Users and server**, **Fonts and templates**. Only this server reads them |
+| `fonts/` | The owner's copies of the reMarkable's fonts, added under **Settings**, **Drawing pages**. Only this server reads them |
 
 The folder layout is the original Go server's, so either server can run on the same folder.
