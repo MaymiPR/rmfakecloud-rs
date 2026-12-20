@@ -40,6 +40,11 @@ for pin in "$@"; do
         echo "ok   ${repo##*/} reproduces $pin"
     else
         echo "FAIL ${repo##*/} at $commit does not build the files $pin pins"; rc=1
+        if [ "$(uname -m)" != x86_64 ]; then
+            echo "     the pinned files are an amd64 build machine's: Cargo names the crates that have a build script after"
+            echo "     the build machine, so this $(uname -m) one builds other bytes. Build on amd64, or give the image build"
+            echo "     an amd64 build with --build-context tablet-tools=<dir> (.github/workflows/release.yml does)."
+        fi
     fi
     if [ "$(basename "$pin")" = rmconverter.pin ] && [ -f Cargo.toml ]; then
         lib=$(sed -n 's/^rmconvert = .* rev = "\([0-9a-f]\{40\}\)".*/\1/p' Cargo.toml)

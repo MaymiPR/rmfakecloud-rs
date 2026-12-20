@@ -11,14 +11,27 @@ WORKDIR /src
 COPY ui .
 RUN pnpm install --frozen-lockfile && pnpm build
 
-# rmConverter, the converter the tablet link installs: built at the commit tablet/rmconverter.pin names, on the build
-# machine's own platform (its programs are for the tablet), and refused unless every file has the sha256 the pin gives
-# (scripts/check_tablet_tools.sh, which CI runs too). rmConverter's scripts/build.sh pins its toolchain and makes the
-# same bytes on any machine.
-FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS rmconverter
+# The tools the tablet link installs (tablet/*.pin; today rmConverter): each built at the commit its pin names, on the
+# build machine's own platform (its programs are for the tablet), by scripts/check_tablet_tools.sh, which CI runs too.
+# The pinned bytes are an amd64 build machine's: Cargo puts the build machine's name into the crates that have a build
+# script, so an arm64 machine builds other bytes. The release's arm64 job therefore passes in the amd64 job's build as
+# the context "tablet-tools" (docker build --build-context tablet-tools=<dir>, one folder per tool) in place of the
+# stage of that name, and every file is checked against its pin in tablet-tools-checked whichever way it came.
+FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS tablet-tools-build
 COPY scripts/check_tablet_tools.sh /src/scripts/
 COPY tablet/rmconverter.pin /src/tablet/
 RUN TOOLS_DIR=/build /src/scripts/check_tablet_tools.sh tablet/rmconverter.pin
+
+FROM scratch AS tablet-tools
+COPY --from=tablet-tools-build /build/rmConverter/dist/ /rmconverter/
+
+FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS tablet-tools-checked
+COPY tablet/*.pin /pins/
+COPY --from=tablet-tools / /tools/
+RUN for pin in /pins/*.pin; do \
+        tool=$(basename "$pin" .pin); \
+        (cd "/tools/$tool" && grep -v '^#' "$pin" | sha256sum -c) || { echo "$tool does not match tablet/$tool.pin"; exit 1; }; \
+    done
 
 FROM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS builder
 # the commit, shown in the web ui next to the version
@@ -51,6 +64,6 @@ VOLUME /data
 USER 65532:65532
 COPY --from=builder /rmfakecloud /rmfakecloud-rs
 # for the tablet, not run here, owned by root; the server checks each file against the pin again before it sends it
-COPY --from=rmconverter /build/rmConverter/dist/ /tablet/rmconverter/
+COPY --from=tablet-tools-checked /tools/rmconverter/ /tablet/rmconverter/
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/rmfakecloud-rs", "health"]
 ENTRYPOINT ["/rmfakecloud-rs"]
