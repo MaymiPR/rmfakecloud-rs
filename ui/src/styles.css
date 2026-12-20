@@ -2757,6 +2757,7 @@ button.ob-nav.nav-state .state-st {
 /* Find anything: the box in the top bar, and the dialog it opens */
 .find-open {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--s-2);
   height: 32px;

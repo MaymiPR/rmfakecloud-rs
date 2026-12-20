@@ -293,7 +293,7 @@ for w in (1280, 900, 640, 375):
     bar[w] = {
         "top": [t.split("\n")[0].strip() for t in page.locator(".places a:visible").all_inner_texts()],
         "bottom": page.locator(".bottom-places").is_visible(),
-        "find": page.get_by_role("button", name="Find anything").is_visible(),
+        "find": page.get_by_role("button", name="Find anything").is_visible() and page.get_by_role("button", name="Find anything").bounding_box()["width"] >= 30,
         "find_words": page.locator(".find-open kbd").is_visible(),
         "version": page.locator(".server-version").is_visible(),
         "dot": page.locator(".top .server-dot").is_visible(),
@@ -301,6 +301,7 @@ for w in (1280, 900, 640, 375):
         "account": page.get_by_role("button", name="Account menu").is_visible(),
         "sideways": page.evaluate("() => document.querySelector('.top').scrollWidth - document.querySelector('.top').clientWidth"),
     }
+    shot("topbar-%d" % w)
 four = ["Tablet", "Documents", "Connections", "Settings"]
 check(all(bar[w]["top"] == four and not bar[w]["bottom"] for w in (1280, 900, 640)) and bar[375]["bottom"] and bar[375]["top"] == [],
       "the four places stay in the top bar as words down to 640 px, and only a phone has the bar at the bottom: %s" % bar)
