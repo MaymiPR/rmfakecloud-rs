@@ -1004,7 +1004,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (82, "0991d3fb9d4ee44129976cb1fd12229b88290d932b07487601dd84a0aa692b0e");
+const DISPATCHER_PIN: (u32, &str) = (82, "e09a0c4952146e200e0c028d22d4b835781c295cb14b13cadd7b21f52be54bb6");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -1636,7 +1636,7 @@ fn the_dispatcher_resets_the_start_limit_and_leaves_a_failing_interface_alone() 
     script("home/root/.vellum/bin/mount-restore", &format!("echo mount-restore >> \"{log}\""));
     // rmTripletap's two uninstalls (stand-ins), pinned in this dispatcher as the real ones are in the tablet's
     let tt_uninstall = format!("echo uninstall.sh >> \"{log}\"\nrm -rf \"{root}/home/root/xovi-tripletap\"");
-    let tt_rust = format!("echo \"xovi-tripletap $*\" >> \"{log}\"\nrm -rf \"{root}/home/root/xovi-tripletap\"\necho \"xovi-tripletap uninstalled restart=no\"");
+    let tt_rust = format!("echo \"xovi-tripletap $*\" >> \"{log}\"\nrm -rf \"{root}/home/root/xovi-tripletap\"\necho \"xovi-tripletap uninstalled restart=$(cat \"{root}/tt-restart\" 2>/dev/null || echo no)\"");
     let pin = |body: &str| super::proxy::sha256(format!("#!/bin/sh\n{body}\n").as_bytes());
     // the stand-ins come first on the dispatcher's PATH
     let dispatcher = DISPATCHER
@@ -1979,8 +1979,16 @@ fn the_dispatcher_resets_the_start_limit_and_leaves_a_failing_interface_alone() 
     script("home/root/xovi-tripletap/xovi-tripletap", &tt_rust);
     let (code, said, log) = run("tripletap-remove", "");
     assert_eq!((code, said.as_str()), (Some(0), "homecloud-link tripletap removed rust"), "{log}");
-    assert_eq!(log, "xovi-tripletap uninstall\n");
+    assert!(log.contains("xovi-tripletap uninstall\n") && !log.contains("xovi-start"), "no restart said, none made: {log}");
     assert!(!at("home/root/xovi-tripletap").exists());
+    // one whose line says the interface needs a restart: it starts here, through xovi's start, counted
+    std::fs::create_dir_all(at("home/root/xovi-tripletap")).unwrap();
+    script("home/root/xovi-tripletap/xovi-tripletap", &tt_rust);
+    std::fs::write(at("tt-restart"), "needed").unwrap();
+    let (code, said, log) = run("tripletap-remove", "");
+    assert_eq!((code, said.as_str()), (Some(0), "homecloud-link tripletap removed rust yes"), "{log}");
+    assert!(log.contains("xovi-tripletap uninstall\n") && log.contains("xovi-start guarded"), "{log}");
+    std::fs::remove_file(at("tt-restart")).unwrap();
     // a Rust build this link does not pin is not run
     std::fs::create_dir_all(at("home/root/xovi-tripletap")).unwrap();
     script("home/root/xovi-tripletap/xovi-tripletap", "echo other build");

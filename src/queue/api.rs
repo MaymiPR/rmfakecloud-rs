@@ -434,8 +434,8 @@ mod link_tests {
     #[test]
     fn the_press_only_actions_are_not_queue_actions() {
         // Unlink, Unpair, Pair, Put back and taking documents back, a software install, a slot switch, a reboot and
-        // removing Tailscale
-        for name in ["unlink", "unpair", "pair", "putback", "restore", "os-install", "os-slot", "os-reboot", "reboot", "remove-tailscale"] {
+        // removing Tailscale or rmTripletap
+        for name in ["unlink", "unpair", "pair", "putback", "restore", "os-install", "os-slot", "os-reboot", "reboot", "remove-tailscale", "remove-tripletap"] {
             assert!(!LINK_ACTIONS.iter().any(|(a, ..)| *a == name), "{name} must run only on a press");
         }
     }

@@ -1023,15 +1023,19 @@ case $action in
         if rs_tripletap; then
             pinned_rs "$tripletap_rs" xovi-tripletap ||
                 { echo "homecloud-link: the tablet has an xovi-tripletap this link does not know" >&2; exit 5; }
+            # under the same guard as the shell path: the interface cannot start while the tool runs, and where its
+            # line says restart=needed or restart=done the interface starts here, counted, as every start of the link
+            steady
+            guard
             if ! said=$("$tripletap_rs" uninstall </dev/null 2>&1); then
                 printf '%s\n' "$said" | tail -n 5 >&2
                 exit 4
             fi
             case $(printf '%s\n' "$said" | tail -n 1) in
-                "xovi-tripletap "*" restart="*) ;;
+                "xovi-tripletap "*" restart=no"*) echo "homecloud-link tripletap removed rust" ;;
+                "xovi-tripletap "*" restart="*) start_ui; echo "homecloud-link tripletap removed rust $(loaded)$crashed" ;;
                 *) echo "homecloud-link: rmTripletap did not say how it went" >&2; exit 4 ;;
             esac
-            echo "homecloud-link tripletap removed rust"
         elif [ -d "$tripletap" ]; then
             [ "$(sha256sum "$tripletap/uninstall.sh" 2>/dev/null | cut -d' ' -f1)" = c8c1d8505306a2a7d9a4efdcc2402c1e4354d6dd45818a7f394ba60ca004c8c5 ] ||
                 { echo "homecloud-link: triple-tap's pinned uninstall.sh is not on the tablet" >&2; exit 1; }
