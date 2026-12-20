@@ -12,15 +12,13 @@ COPY ui .
 RUN pnpm install --frozen-lockfile && pnpm build
 
 # rmConverter, the converter the tablet link installs: built at the commit tablet/rmconverter.pin names, on the build
-# machine's own platform (its programs are for the tablet), and refused unless every file has the sha256 the pin gives.
-# rmConverter's scripts/build.sh pins its toolchain and makes the same bytes on any machine.
+# machine's own platform (its programs are for the tablet), and refused unless every file has the sha256 the pin gives
+# (scripts/check_tablet_tools.sh, which CI runs too). rmConverter's scripts/build.sh pins its toolchain and makes the
+# same bytes on any machine.
 FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS rmconverter
-COPY tablet/rmconverter.pin /pin
-RUN git clone --quiet https://github.com/MaymiPR/rmConverter /build/rmConverter \
-    && cd /build/rmConverter \
-    && git checkout --quiet "$(sed -n 's/^# commit //p' /pin)" \
-    && scripts/build.sh \
-    && cd dist && grep -v '^#' /pin | sha256sum -c
+COPY scripts/check_tablet_tools.sh /src/scripts/
+COPY tablet/rmconverter.pin /src/tablet/
+RUN TOOLS_DIR=/build /src/scripts/check_tablet_tools.sh tablet/rmconverter.pin
 
 FROM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS builder
 # the commit, shown in the web ui next to the version
@@ -52,7 +50,7 @@ COPY --from=builder --chown=65532:65532 /data /data
 VOLUME /data
 USER 65532:65532
 COPY --from=builder /rmfakecloud /rmfakecloud-rs
-# for the tablet, not run here; the server checks each file against the pin again before it sends it
-COPY --from=rmconverter /build/rmConverter/dist/rm-convert-aarch64 /build/rmConverter/dist/rm-convert-armv7 /build/rmConverter/dist/rm-convert.sh /build/rmConverter/dist/rm-convert-3.29.qmd /tablet/rmconverter/
+# for the tablet, not run here, owned by root; the server checks each file against the pin again before it sends it
+COPY --from=rmconverter /build/rmConverter/dist/ /tablet/rmconverter/
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/rmfakecloud-rs", "health"]
 ENTRYPOINT ["/rmfakecloud-rs"]
