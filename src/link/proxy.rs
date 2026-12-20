@@ -2,7 +2,7 @@
 //! needed, never kept in this repository or the image, and checked against the sha256 pinned here. The dispatcher
 //! (`tablet/link.sh`, `installer`) checks the same sums again before it keeps the file.
 
-use std::sync::Mutex;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 /// The release of github.com/ddvk/rmfakecloud-proxy this server delivers.
@@ -34,7 +34,7 @@ static FETCHED: Mutex<Vec<(&'static str, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// The installer of `asset`, fetched from the pinned release and checked against `sum`.
 pub async fn fetch(asset: &'static str, sum: &str) -> Result<Vec<u8>, String> {
-    if let Some((_, data)) = FETCHED.lock().unwrap().iter().find(|(a, _)| *a == asset) {
+    if let Some((_, data)) = FETCHED.lock().iter().find(|(a, _)| *a == asset) {
         return Ok(data.clone());
     }
     let url = format!("https://github.com/ddvk/rmfakecloud-proxy/releases/download/{VERSION}/{asset}");
@@ -52,7 +52,7 @@ pub async fn fetch(asset: &'static str, sum: &str) -> Result<Vec<u8>, String> {
         tracing::warn!("rmfakecloud-proxy {VERSION} {asset}: the download does not match its pinned sha256");
         return Err("the downloaded cloud proxy does not match its pinned checksum, so it was not used".into());
     }
-    FETCHED.lock().unwrap().push((asset, got.to_vec()));
+    FETCHED.lock().push((asset, got.to_vec()));
     Ok(got.to_vec())
 }
 

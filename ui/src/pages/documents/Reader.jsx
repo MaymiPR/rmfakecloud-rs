@@ -80,7 +80,7 @@ export default function Reader({ doc, backTo, actions, version, startPage = 1 })
       {/* one line: the way back, the name, the pages, and what can be done with it, as on the Documents bar */}
       <div className="reader-head">
         <Link className="k-back" to={backTo} aria-label="Back to the folder"><Icon name="left" /><span className="hide-small">Back</span></Link>
-        <h1>{doc.name}</h1>
+        <h1 title={doc.name}>{doc.name}</h1>
         {pages > 1 && (
           <span className="reader-pages">
             <Button small variant="quiet" icon="left" label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)} />
@@ -88,18 +88,18 @@ export default function Reader({ doc, backTo, actions, version, startPage = 1 })
             <Button small variant="quiet" icon="right" label="Next page" disabled={page >= pages} onClick={() => setPage(page + 1)} />
           </span>
         )}
-        <ActionBar actions={tools} label="Document" bare />
+        <ActionBar actions={tools} label="Document" bare keep={1} />
       </div>
       <div className="desk" ref={desk}>
         {failed ? (
           <div className="empty">
-            <strong>This document can not be shown here</strong>
-            {failed} You can still download it.
+            <strong>No preview</strong>
+            {failed !== "epub" && failed}
           </div>
         ) : (
           <Document file={file} loading={<span className="spinner" aria-label="Loading" />} error=""
             onLoadSuccess={(pdf) => { setPages(pdf.numPages); setPage((p) => Math.min(p, pdf.numPages)); }}
-            onLoadError={(e) => setFailed(/epub/i.test(doc.type || "") ? "EPUB files have no preview." : `${reason(e)}.`)}>
+            onLoadError={(e) => setFailed(/epub/i.test(doc.type || "") ? "epub" : reason(e))}>
             {width > 0 && pages > 0 && (
               <Page pageNumber={Math.min(page, pages)} width={width} renderAnnotationLayer={false} renderTextLayer={false}
                 onLoadSuccess={(p) => { const v = p.getViewport({ scale: 1 }); setRatio(v.width / v.height); }} />

@@ -18,7 +18,8 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 pub mod api;
@@ -236,9 +237,11 @@ impl Queue {
     }
 
     /// The queue kept in `dir/queue.json`, read back as it was: what ran when the server stopped did not finish here.
-    pub fn kept_in(dir: &std::path::Path, now: DateTime<Utc>) -> Arc<Queue> {
+    /// A file that cannot be read stops the start rather than an empty queue being written over it; one whose words
+    /// do not parse is kept aside ([`crate::kept`]).
+    pub fn kept_in(dir: &std::path::Path, now: DateTime<Utc>) -> Result<Arc<Queue>, crate::kept::Unreadable> {
         let file = dir.join("queue.json");
-        let kept: Vec<Kept> = std::fs::read(&file).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+        let kept: Vec<Kept> = crate::kept::load(&file)?.unwrap_or_default();
         let mut entries: HashMap<String, Vec<Entry>> = HashMap::new();
         let mut next = 1;
         for k in kept {
@@ -253,7 +256,7 @@ impl Queue {
             next = next.max(e.id + 1);
             entries.entry(e.device.clone()).or_default().push(e);
         }
-        Arc::new(Queue { entries: Mutex::new(entries), next: AtomicU64::new(next), backend: Mutex::new(None), file: Some(file) })
+        Ok(Arc::new(Queue { entries: Mutex::new(entries), next: AtomicU64::new(next), backend: Mutex::new(None), file: Some(file) }))
     }
 
     /// Writes the entries aside and renames them over the kept ones.
@@ -272,23 +275,23 @@ impl Queue {
     }
 
     fn backend(&self) -> Option<Arc<dyn Backend>> {
-        self.backend.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        self.backend.lock().clone()
     }
 
-    fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Entry>>> {
-        self.entries.lock().unwrap_or_else(|p| p.into_inner())
+    fn entries(&self) -> crate::sync::MutexGuard<'_, HashMap<String, Vec<Entry>>> {
+        self.entries.lock()
     }
 
     /// Sets what the queue runs through, and starts looking at it every [`TICK`] (in a runtime).
     pub fn start(self: &Arc<Self>, backend: Arc<dyn Backend>) {
-        *self.backend.lock().unwrap_or_else(|p| p.into_inner()) = Some(backend);
+        *self.backend.lock() = Some(backend);
         if tokio::runtime::Handle::try_current().is_ok() {
             let q = Arc::downgrade(self);
             tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(TICK).await;
                     let Some(q) = q.upgrade() else { break };
-                    q.tick(Utc::now()).await;
+                    crate::supervise::pass("queue", q.tick(Utc::now())).await;
                 }
             });
         }

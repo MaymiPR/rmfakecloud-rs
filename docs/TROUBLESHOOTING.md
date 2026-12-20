@@ -8,11 +8,24 @@ the reMarkable, the reMarkable's own log. The machines are named as in [INSTALL.
 1. `[server]` `docker compose logs --tail 50 rmfakecloud` shows the server's last lines. `level=error` lines name
    what failed. The same log is in the web ui under **Settings**, **Users and server**, **Server log**.
 2. `[server]` `curl -s http://localhost:3000/health` prints `Working, N clients`. N is the number of reMarkables and
-   apps connected right now.
+   apps connected right now. When it adds `kept files could not be read`, see the next section.
 3. `[computer]` Your HTTPS address opens the sign-in page. If not, the reverse proxy or the certificate is the
    problem, not the server.
 
 For more detail, set `LOGLEVEL=debug` in `.env` and run `docker compose up -d`: every request is then logged.
+
+### A file of the server's own could not be read
+
+The server keeps its queue, each tablet link, the Mods settings and the Obsidian and Paprika settings and state in
+JSON files in the data folder. When one of them is there but its words do not parse (a write cut short on a full
+disk, for example), the server moves it aside as `<name>.broken-<time>` beside it, logs a `level=error` line, starts
+that part again empty and lists the file under **Needs you** for an administrator. The copy aside holds every byte:
+mend it or take it from a backup, stop the server, and put it back under its own name.
+
+When such a file cannot be read at all (a disk error, no permission), or a newer version of the server wrote it, the
+server leaves it where it is and does not use it: the queue and the Mods settings then stop the start, and the
+Paprika connection of that account does not run. Fix the file's owner or permissions, or start the newer version
+again.
 
 ## The reMarkable reaches the server
 

@@ -99,13 +99,13 @@ function SetupCommands({ code }) {
           <button type="button" className="btn small" disabled={!code || !sum} onClick={() => copy(setup)}>Copy</button>
         </span>
       </div>
-      <pre className="way-command" aria-label="Commands to add a tablet">{setup}</pre>
+      <pre className="way-command" aria-label="Lines to paste to add a tablet">{setup}</pre>
       <small className="way-note">The reMarkable checks the script&apos;s sha256 before it runs it: {sum || "being read"}.</small>
       <div className="way-head">
         <small>After an update undid the cloud proxy:</small>
         <span className="way-buttons"><button type="button" className="btn small" onClick={() => copy(repair)}>Copy</button></span>
       </div>
-      <pre className="way-command" aria-label="Command to repair after an update">{repair}</pre>
+      <pre className="way-command" aria-label="Line to paste after an update">{repair}</pre>
     </>
   );
 }
@@ -257,7 +257,7 @@ export function LinkDialog({ device, title, steps, onClose, onLinked }) {
 }
 
 // Restarts change system files: asked first, always.
-export const SYSTEM = "Changes /etc/hosts, the proxy's service and certificates, and restarts the interface.";
+export const SYSTEM = "Changes /etc/hosts, the proxy's service and certificates, and restarts reMarkable UI.";
 // Add a tablet, and Pair, as steps: link, pair, then pair on the tablet; the dialog waits for the tablet.
 const STEPS = ["Link", "Pair", "On the tablet"];
 function Steps({ at }) {
@@ -366,7 +366,7 @@ export function UnpairedPage({ link, onLinks, onPair }) {
     return () => clearInterval(id);
   }, [pairing, onLinks]);
   const forget = async () => {
-    if (!await confirm({ title: "Remove this tablet?", text: "Takes this server's key off the tablet.", action: "Remove", danger: true })) return;
+    if (!await confirm({ title: "Remove tablet?", text: "Takes this server's key off the tablet.", action: "Remove tablet", danger: true })) return;
     apiService.unlinkTablet(link.device)
       .then(() => { toast.success("Removed"); history.push("/settings/devices"); })
       .catch((e) => toast.error(e.message))
@@ -393,10 +393,10 @@ export function UnpairedPage({ link, onLinks, onPair }) {
           </Row>
         )}
         <Row name="Model" desc={link.product} />
-        <Row name="Linked" desc={`Software ${link.version}`} />
+        <Row name="Linked" desc={`reMarkable OS ${link.version}`} />
         {link.fingerprint && <Row name="Tablet's key" desc={<><code aria-label="The tablet's key">{link.fingerprint}</code>, pinned</>} />}
-        <Row name="Remove" desc="Takes this server's key off the tablet.">
-          <button className="btn danger" disabled={busy} onClick={forget}>Remove</button>
+        <Row name="Remove tablet">
+          <button className="btn danger" disabled={busy} onClick={forget}>Remove tablet</button>
         </Row>
       </Group>
     </div>
@@ -410,8 +410,8 @@ export const ADD = "add";
 const REACH = { home: "Local", tailscale: "Tailscale", usb: "USB" };
 const GET = [
   ["files", "Your documents here", "Read, upload, move and share from any browser."],
-  ["archive", "Backups", "Every night, and put back in one step."],
-  ["disk", "Software you choose", "Install a version, with a way back."],
+  ["archive", "Backup & Restore", "Every night, and restored in one step."],
+  ["disk", "reMarkable OS", "Install a version, with a way back."],
   ["box", "Mods", "Find, preview and install them here."],
   ["plug", "Connections", "Obsidian, Paprika, SMB and more."],
   ["pulse", "A health check", "What is wrong, and the one fix."],
@@ -531,7 +531,7 @@ export function AddTabletPage({ first, onDone }) {
             <Action spec={{
               title: "Add the tablet?",
               does: way === "tailscale" ? `Links ${address.trim()} over Tailscale and sets its cloud to this server.` : `Links the tablet at ${address.trim()} with its password, once, and sets its cloud to this server.`,
-              tablet: "It restarts its app once. Nothing on it is deleted.", restart: true, go: "Add the tablet",
+              tablet: "reMarkable UI restarts once. Nothing on it is deleted.", restart: true, go: "Add the tablet",
               steps: ["Reaching it", way === "tailscale" && approve ? "Waiting for your approval in Tailscale" : "Linking", "Setting it up"], run,
             }}>
               {(press) => (

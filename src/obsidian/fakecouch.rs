@@ -10,7 +10,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 
 #[derive(Default)]
 struct Db {
@@ -46,26 +47,26 @@ impl Db {
 }
 
 async fn make_db(State(dbs): State<Dbs>, Path(db): Path<String>) -> Response {
-    dbs.lock().unwrap().entry(db).or_default();
+    dbs.lock().entry(db).or_default();
     (StatusCode::CREATED, Json(json!({"ok": true}))).into_response()
 }
 
 async fn db_info(State(dbs): State<Dbs>, Path(db): Path<String>) -> Response {
-    match dbs.lock().unwrap().get(&db) {
+    match dbs.lock().get(&db) {
         Some(d) => Json(json!({"db_name": db, "update_seq": d.seq.to_string()})).into_response(),
         None => refused(StatusCode::NOT_FOUND, "not_found"),
     }
 }
 
 async fn get_doc(State(dbs): State<Dbs>, Path((db, id)): Path<(String, String)>) -> Response {
-    match dbs.lock().unwrap().get(&db).and_then(|d| d.docs.get(&id)).filter(|d| d["_deleted"] != true) {
+    match dbs.lock().get(&db).and_then(|d| d.docs.get(&id)).filter(|d| d["_deleted"] != true) {
         Some(doc) => Json(doc.clone()).into_response(),
         None => refused(StatusCode::NOT_FOUND, "not_found"),
     }
 }
 
 async fn put_doc(State(dbs): State<Dbs>, Path((db, id)): Path<(String, String)>, Json(doc): Json<Value>) -> Response {
-    let mut g = dbs.lock().unwrap();
+    let mut g = dbs.lock();
     let Some(d) = g.get_mut(&db) else { return refused(StatusCode::NOT_FOUND, "not_found") };
     match d.put(&id, doc) {
         Ok(rev) => (StatusCode::CREATED, Json(json!({"ok": true, "id": id, "rev": rev}))).into_response(),
@@ -87,7 +88,7 @@ fn key(q: &HashMap<String, String>, name: &str) -> Option<String> {
 }
 
 async fn all_docs(State(dbs): State<Dbs>, Path(db): Path<String>, Query(q): Query<HashMap<String, String>>) -> Response {
-    let g = dbs.lock().unwrap();
+    let g = dbs.lock();
     let Some(d) = g.get(&db) else { return refused(StatusCode::NOT_FOUND, "not_found") };
     let (from, to) = (key(&q, "startkey"), key(&q, "endkey"));
     let rows: Vec<Value> = d
@@ -101,7 +102,7 @@ async fn all_docs(State(dbs): State<Dbs>, Path(db): Path<String>, Query(q): Quer
 }
 
 async fn all_docs_by_key(State(dbs): State<Dbs>, Path(db): Path<String>, Json(body): Json<Value>) -> Response {
-    let g = dbs.lock().unwrap();
+    let g = dbs.lock();
     let Some(d) = g.get(&db) else { return refused(StatusCode::NOT_FOUND, "not_found") };
     let rows: Vec<Value> = body["keys"]
         .as_array()
@@ -125,7 +126,7 @@ async fn changes(State(dbs): State<Dbs>, Path(db): Path<String>, Query(q): Query
     let until = std::time::Instant::now() + wait;
     loop {
         {
-            let g = dbs.lock().unwrap();
+            let g = dbs.lock();
             let Some(d) = g.get(&db) else { return refused(StatusCode::NOT_FOUND, "not_found") };
             let mut found: Vec<(&String, &u64)> = d.changed.iter().filter(|(id, seq)| **seq > since && !id.starts_with("_local/")).collect();
             found.sort_by_key(|(_, seq)| **seq);
@@ -154,7 +155,7 @@ async fn changes(State(dbs): State<Dbs>, Path(db): Path<String>, Query(q): Query
 }
 
 async fn bulk_docs(State(dbs): State<Dbs>, Path(db): Path<String>, Json(body): Json<Value>) -> Response {
-    let mut g = dbs.lock().unwrap();
+    let mut g = dbs.lock();
     let Some(d) = g.get_mut(&db) else { return refused(StatusCode::NOT_FOUND, "not_found") };
     let out: Vec<Value> = body["docs"]
         .as_array()

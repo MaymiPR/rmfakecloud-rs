@@ -5,4 +5,4 @@
   Mods, Backups, Software and Tools. Old addresses such as `/devices`, `/integrations` and `/admin` lead to their
   new place.
 - A dangerous action's dialog opens with Cancel focused, so Enter on a dialog just opened runs nothing. Unlink,
-  Unpair, Put back, a software install, a slot switch and a reboot always ask first and are never queued.
+  Unpair, Restore, a software install, a slot switch and a reboot always ask first and are never queued.

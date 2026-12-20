@@ -25,7 +25,8 @@ use futures::StreamExt;
 use serde_json::json;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use tokio::io::AsyncWriteExt;
 
 /// Largest upload the tablet is told it may send.
@@ -54,6 +55,8 @@ pub struct App {
     pub events: Arc<crate::events::Events>,
     /// The optional S3 mirror of the sync data.
     pub s3: Option<Arc<crate::s3::S3>>,
+    /// The optional copy of the whole data folder in that bucket.
+    pub backup: Option<Arc<crate::s3_backup::Backup>>,
     /// With no users at all, the first login creates the admin.
     pub create_first_user: AtomicBool,
     /// The one-time code the first account is created with, printed in the log at the start.
@@ -88,14 +91,17 @@ impl App {
         }
         let db = Arc::new(crate::db::Db::open(&cfg.data_dir.join("rmfakecloud.db"))?);
         let events = crate::events::Events::new(db.clone(), std::env::var("RM_NATS_URL").ok());
-        let s3 = match crate::s3::S3Config::from_env()? {
+        let (s3, backup) = match crate::s3::S3Config::from_env()? {
             Some(c) => {
-                tracing::info!("S3 mirror: {} bucket {}", c.endpoint, c.bucket);
+                let passphrase = crate::s3_backup::passphrase_from_env()?;
+                let scope = if passphrase.is_some() { "the whole data folder, encrypted" } else { "documents and profiles only (no RM_S3_PASSPHRASE)" };
+                tracing::info!("S3 backup: {} bucket {}: {scope}", c.endpoint, c.bucket);
                 let s3 = Arc::new(crate::s3::S3::new(c)?);
-                let _ = st.mirror.set(crate::s3::start_mirror(s3.clone(), cfg.data_dir.clone()));
-                Some(s3)
+                let backup = Arc::new(crate::s3_backup::Backup::new(s3.clone(), cfg.data_dir.clone(), passphrase));
+                let _ = st.mirror.set(crate::s3_backup::start(backup.clone()));
+                (Some(s3), Some(backup))
             }
-            None => None,
+            None => (None, None),
         };
         // a provider that replaces refresh tokens as they are used (Microsoft): keep the newest in the profile
         let saver = st.clone();
@@ -124,6 +130,7 @@ impl App {
         let paprika = crate::paprika::Manager::new(st.clone());
         crate::link::home::set_listed(cfg.home_networks.clone());
         let links = Arc::new(crate::link::Links::new(&cfg.data_dir));
+        links.note_interrupted();
         // backups no account owns yet: a record that named an account gets its key; the rest go to the one account
         // a server with only one has, and otherwise wait for the administrator's `backups assign`
         let accounts = st.get_users().map(|u| u.into_iter().map(|u| u.id).collect::<Vec<_>>()).unwrap_or_default();
@@ -133,7 +140,7 @@ impl App {
         };
         links.sweep_transfers();
         links.settle_backups(sole.as_deref(), |name, written| name_record_key(&st, &db, name, written));
-        let mods = crate::mods::Manager::new(&cfg.data_dir, crate::mods::Manager::link_runner(links.clone()));
+        let mods = crate::mods::Manager::new(&cfg.data_dir, crate::mods::Manager::link_runner(links.clone()))?;
         // a queued package action runs only while who asked is still an administrator and the tablet still theirs
         let gate: crate::mods::Gate = {
             let (st, db, links) = (st.clone(), db.clone(), links.clone());
@@ -153,7 +160,7 @@ impl App {
             Arc::new(move |device| links.info(device).map_or(0, |i| i.dispatcher))
         };
         mods.set_checks(crate::mods::Checks { gate, dispatcher });
-        let queue = crate::queue::Queue::kept_in(&cfg.data_dir, chrono::Utc::now());
+        let queue = crate::queue::Queue::kept_in(&cfg.data_dir, chrono::Utc::now())?;
         let app = Arc::new(App {
             cfg,
             st,
@@ -172,6 +179,7 @@ impl App {
             db,
             events,
             s3,
+            backup,
             create_first_user: AtomicBool::new(no_users),
             setup_code,
             logins: ui::LoginLimits::default(),
@@ -431,13 +439,13 @@ impl FromRequestParts<S> for Device {
 /// Records that a device used the sync api, at most once a minute for each device, so the Devices page shows when
 /// it was last active and not only when it last renewed its token (every few hours). It never adds a device.
 fn seen(app: &S, uid: &str, device_id: &str, desc: &str) {
-    static LAST: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::LazyLock::new(Default::default);
+    static LAST: std::sync::LazyLock<crate::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::LazyLock::new(Default::default);
     if device_id.is_empty() {
         return;
     }
     let key = format!("{uid}/{device_id}");
     {
-        let mut last = LAST.lock().unwrap();
+        let mut last = LAST.lock();
         if last.get(&key).is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) {
             return;
         }
@@ -577,8 +585,8 @@ async fn fallback(method: Method, uri: Uri, headers: axum::http::HeaderMap) -> R
 
 /// The commit the program was built from, when the build said (the published images do).
 pub const REVISION: Option<&str> = option_env!("RM_REVISION");
-/// "latest" for an image built from main between releases.
-pub const CHANNEL: Option<&str> = option_env!("RM_CHANNEL");
+/// "edge" for an image built from main between releases; none for a release.
+const CHANNEL: Option<&str> = option_env!("RM_CHANNEL");
 /// When the commit it was built from was made (RFC 3339).
 const BUILT: Option<&str> = option_env!("RM_BUILT");
 
@@ -588,8 +596,20 @@ async fn version() -> Json<serde_json::Value> {
     Json(json!({"name": "rmfakecloud-rs", "version": env!("CARGO_PKG_VERSION"), "revision": set(REVISION), "channel": set(CHANNEL), "built": set(BUILT)}))
 }
 
+/// The S3 backup's state, for the server page: off, or what it copies and how its last pass went.
+async fn backup_status(State(app): State<S>, _: Admin) -> Json<serde_json::Value> {
+    Json(match &app.backup {
+        None => json!({"scope": "off"}),
+        Some(b) => serde_json::to_value(b.status()).unwrap_or_default(),
+    })
+}
+
 async fn health(State(app): State<S>) -> String {
-    format!("Working, {} clients", app.hub.client_count())
+    let unread = crate::kept::problems().len();
+    match unread {
+        0 => format!("Working, {} clients", app.hub.client_count()),
+        n => format!("Working, {} clients; {n} kept files could not be read (see Needs you)", app.hub.client_count()),
+    }
 }
 
 /// A request's path as the log shows it: a sync 1.0 storage path carries its token, which is left out.
@@ -675,7 +695,7 @@ struct ProxiedRequest(S, std::net::IpAddr);
 
 impl Drop for ProxiedRequest {
     fn drop(&mut self) {
-        let mut open = self.0.proxied.lock().unwrap();
+        let mut open = self.0.proxied.lock();
         if let Some(n) = open.get_mut(&self.1) {
             *n -= 1;
             if *n == 0 {
@@ -696,7 +716,7 @@ async fn per_proxied_client(State(app): State<S>, req: axum::extract::Request, n
     // an IPv6 client counts by its /64, as on the listener
     let client = crate::listen::address_key(ui::client_ip(&app, &peer, req.headers()).parse().unwrap_or(peer.ip()));
     {
-        let mut open = app.proxied.lock().unwrap();
+        let mut open = app.proxied.lock();
         let n = open.entry(client).or_insert(0);
         if *n >= app.cfg.max_connections_per_address {
             drop(open);
@@ -710,11 +730,23 @@ async fn per_proxied_client(State(app): State<S>, req: axum::extract::Request, n
 }
 
 pub fn router(app: S) -> axum::Router {
+    router_with(app, axum::Router::new())
+}
+
+/// A request whose handler panicked: answered 500, and the connection and every other request go on. The panic is in
+/// the log already ([`crate::supervise::log_panics`]).
+fn panicked(_: Box<dyn std::any::Any + Send + 'static>) -> Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+}
+
+/// The router, with `extra` routes beside the server's own (the tests' routes).
+fn router_with(app: S, extra: axum::Router<S>) -> axum::Router {
     let guard = axum::middleware::from_fn_with_state(app.clone(), request_origin);
     let per_client = axum::middleware::from_fn_with_state(app.clone(), per_proxied_client);
     axum::Router::new()
         .route("/health", axum::routing::get(health))
         .route("/ui/api/version", axum::routing::get(version))
+        .route("/ui/api/admin/backup", axum::routing::get(backup_status))
         .merge(device::routes())
         .merge(ui::routes())
         .merge(features::routes())
@@ -729,6 +761,7 @@ pub fn router(app: S) -> axum::Router {
         .merge(crate::updates::routes())
         .merge(crate::needs::routes())
         .merge(crate::find::routes())
+        .merge(extra)
         .fallback(fallback)
         .layer(DefaultBodyLimit::max(SMALL_BODY))
         // gzip for pages, scripts and json; document and blob downloads (octet-stream), PDFs (compressed already, and
@@ -740,6 +773,7 @@ pub fn router(app: S) -> axum::Router {
         ))
         .layer(guard)
         .layer(per_client)
+        .layer(tower_http::catch_panic::CatchPanicLayer::custom(panicked))
         .layer(axum::middleware::from_fn(access_log))
         .with_state(app)
 }
@@ -747,6 +781,35 @@ pub fn router(app: S) -> axum::Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A handler that panics while it holds a lock every request shares is answered 500; the server goes on serving,
+    /// and the lock is taken again by the next request instead of failing it.
+    #[tokio::test]
+    async fn a_panicking_handler_leaves_the_server_serving() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::for_tests();
+        cfg.data_dir = dir.path().to_path_buf();
+        let app = App::new(Arc::new(cfg)).unwrap();
+        let panics = axum::Router::new().route(
+            "/test/panic",
+            axum::routing::get(|State(app): State<S>| async move {
+                let _held = app.proxied.lock();
+                panic!("a handler that panics with a shared lock held");
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = router_with(app.clone(), panics).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let http = reqwest::Client::new();
+        for _ in 0..2 {
+            assert_eq!(http.get(format!("{base}/test/panic")).send().await.unwrap().status(), 500);
+        }
+        let health = http.get(format!("{base}/health")).send().await.unwrap();
+        assert_eq!(health.status(), 200);
+        assert!(health.text().await.unwrap().starts_with("Working"));
+        assert!(app.proxied.lock().is_empty(), "the lock the panic held is taken again as it was");
+    }
 
     /// A backup record by name belongs to the account of that name only when it was made before the record: a
     /// renamed account keeps it, an account deleted and made again under the name since gets nothing.
@@ -890,7 +953,7 @@ mod tests {
             open.push(c);
         }
         for _ in 0..100 {
-            if app.proxied.lock().unwrap().values().sum::<usize>() == 2 {
+            if app.proxied.lock().values().sum::<usize>() == 2 {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -906,7 +969,7 @@ mod tests {
         assert_eq!(health("198.51.100.2").await, "200", "another client behind the proxy");
         drop(open);
         for _ in 0..100 {
-            if app.proxied.lock().unwrap().is_empty() {
+            if app.proxied.lock().is_empty() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;

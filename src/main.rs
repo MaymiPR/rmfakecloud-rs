@@ -11,6 +11,7 @@ mod events;
 mod hub;
 mod hwr;
 mod integrations;
+mod kept;
 mod link;
 mod product;
 mod logging;
@@ -26,10 +27,13 @@ mod queue;
 #[cfg(test)]
 mod real_services;
 mod s3;
+mod s3_backup;
 mod smb;
 mod search;
 mod state;
 mod storage;
+mod supervise;
+mod sync;
 mod tablet;
 mod updates;
 mod user;
@@ -172,6 +176,7 @@ fn main() {
         return;
     }
     logging::init();
+    supervise::log_panics();
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let cfg = match config::Config::from_env() {

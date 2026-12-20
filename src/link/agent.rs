@@ -10,7 +10,7 @@
 //! itself, and only then puts it in place. Its interface is rmLink's `docs/INTERFACE.md`.
 
 use super::proxy::sha256;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 /// The pin: `commit <sha1>`, then `<architecture> <sha256>` for aarch64 (the Paper Pro family) and armv7
 /// (reMarkable 1 and 2).
@@ -56,7 +56,7 @@ static READ: Mutex<Vec<(&'static str, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// The build for `arch` from the image, checked against `sum`.
 pub fn load(arch: &str, sum: &'static str) -> Result<Vec<u8>, String> {
-    if let Some((_, data)) = READ.lock().unwrap().iter().find(|(s, _)| *s == sum) {
+    if let Some((_, data)) = READ.lock().iter().find(|(s, _)| *s == sum) {
         return Ok(data.clone());
     }
     let path = format!("{FOLDER}/rmlink-{arch}");
@@ -68,14 +68,14 @@ pub fn load(arch: &str, sum: &'static str) -> Result<Vec<u8>, String> {
     if sha256(&data) != sum {
         return Err(format!("{path} does not match its pinned checksum, so it was not used"));
     }
-    READ.lock().unwrap().push((sum, data.clone()));
+    READ.lock().push((sum, data.clone()));
     Ok(data)
 }
 
 /// A build as if it had been read before: the tests, which have no image.
 #[cfg(test)]
 pub fn preload(sum: &'static str, data: &[u8]) {
-    READ.lock().unwrap().push((sum, data.to_vec()));
+    READ.lock().push((sum, data.to_vec()));
 }
 
 #[cfg(test)]

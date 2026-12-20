@@ -5,7 +5,7 @@
 from: cmd/, internal/, go.mod, go.sum, ui/assets.go  the original Go server of rmfakecloud (github.com/ddvk/rmfakecloud), AGPL-3.0; kept unchanged as the reference of the parity check
 from: src/  written for this fork after the behaviour of the original Go server (github.com/ddvk/rmfakecloud), AGPL-3.0
 from: ui/  begun as the web ui of the original project (github.com/ddvk/rmfakecloud), AGPL-3.0, and rewritten for this fork; ui/src/pages/ScreenShare.jsx and firefoxUsb.js keep the original's screen share logic
-from: helm/, scripts/generate_remarkable_chrome_extension.sh  the original project, AGPL-3.0
+from: scripts/generate_remarkable_chrome_extension.sh  the original project, AGPL-3.0
 from: docs/install/, docs/remarkable/, docs/usage/  begun as the documentation of the original project, AGPL-3.0, and rewritten for this fork; external-access.md and desktop-client.md keep the original's text
 from: tests/fixtures/rm6/  sample pages from the test suite of rmc (github.com/ricklupton/rmc), MIT, except move_lists.rm, written for this repository on the maintainer's own reMarkable
 from: tests/fixtures/go_*  files written by the original Go server, for compatibility tests

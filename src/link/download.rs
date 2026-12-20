@@ -170,12 +170,12 @@ fn next_token(xml: &str) -> Option<String> {
 
 /// The tests' stand-in for the two hosts: the listing and the image's bytes.
 #[cfg(test)]
-pub static FAKE: std::sync::Mutex<Option<(String, Vec<u8>)>> = std::sync::Mutex::new(None);
+pub static FAKE: crate::sync::Mutex<Option<(String, Vec<u8>)>> = crate::sync::Mutex::new(None);
 
 /// The images for `board`, read from the listing host now.
 pub async fn list(board: &str) -> Result<Vec<Image>, LinkError> {
     #[cfg(test)]
-    if let Some((xml, _)) = FAKE.lock().unwrap().as_ref() {
+    if let Some((xml, _)) = FAKE.lock().as_ref() {
         return Ok(offered(xml, board));
     }
     let http = crate::integrations::net::fixed_client(LIST_TIME).map_err(|e| LinkError::Failed(e.to_string()))?;
@@ -219,7 +219,7 @@ pub async fn fetch(image: &Image, to: &Path, bytes: &AtomicU64) -> Result<(), Li
     let parts = etag_form(&image.etag).map(|(_, n)| n).ok_or_else(|| LinkError::Failed("the image has no checksum to check".into()))?;
     let mut sum = Etag::new(image.size, parts).ok_or_else(|| LinkError::Failed("the image's checksum cannot be checked".into()))?;
     #[cfg(test)]
-    let fake = FAKE.lock().unwrap().clone();
+    let fake = FAKE.lock().clone();
     #[cfg(test)]
     if let Some((_, data)) = fake {
         std::fs::write(to, &data).map_err(|e| LinkError::Failed(e.to_string()))?;
@@ -280,7 +280,7 @@ impl Links {
         let info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
         let model = model_of(&info.board).ok_or_else(|| LinkError::Refused("this tablet's model is not known, so no image is offered".into()))?;
         {
-            let downloads = self.downloads.lock().unwrap();
+            let downloads = self.downloads.lock();
             self.remove_downloads(device, downloads.get(device).map(|(p, _)| p.as_path()));
         }
         let images = list(&info.board).await?;
@@ -314,8 +314,8 @@ impl Links {
         if let Some(holder) = self.holder(device).filter(|h| !h.starts_with(super::READ)) {
             return Err(LinkError::HeldBy(holder));
         }
-        let mut downloads = self.downloads.lock().unwrap();
-        if downloads.contains_key(device) || self.jobs.lock().unwrap().get(device).is_some_and(|j| j.kind == "os-install" && j.ended.is_empty()) {
+        let mut downloads = self.downloads.lock();
+        if downloads.contains_key(device) || self.jobs.lock().get(device).is_some_and(|j| j.kind == "os-install" && j.ended.is_empty()) {
             return Err(LinkError::HeldBy("a software install".into()));
         }
         // what an earlier download left, cut off by a restart, goes first; then the room this one needs is there
@@ -330,7 +330,7 @@ impl Links {
         job.cancellable = true;
         (job.step, job.steps, job.step_name) = (1, 3, "download");
         let bytes = job.bytes.clone();
-        self.jobs.lock().unwrap().insert(device.to_string(), job);
+        self.jobs.lock().insert(device.to_string(), job);
         let (links, device_owned, path) = (self.clone(), device.to_string(), to.clone());
         let task = tokio::spawn(async move {
             let device = device_owned;
@@ -342,7 +342,7 @@ impl Links {
             let ended = match got {
                 Ok(()) => match links.os_install_hold(&device, &image.key, to.clone(), downgrade) {
                     Ok((held, _)) => {
-                        if let Some(j) = links.jobs.lock().unwrap().get_mut(&device).filter(|j| Arc::ptr_eq(&j.bytes, &bytes)) {
+                        if let Some(j) = links.jobs.lock().get_mut(&device).filter(|j| Arc::ptr_eq(&j.bytes, &bytes)) {
                             (j.step, j.step_name) = (2, "send");
                         }
                         let sent = links.os_send(&device, &to, &bytes, (!downgrade).then(|| image.version.clone())).await;
@@ -353,7 +353,7 @@ impl Links {
                 },
                 Err(e) => Err(e),
             };
-            links.downloads.lock().unwrap().remove(&device);
+            links.downloads.lock().remove(&device);
             let _ = std::fs::remove_file(&to);
             links.os_install_ended(&device, &bytes, ended);
         });
@@ -363,15 +363,15 @@ impl Links {
 
     /// Whether an OS image download runs for the tablet now.
     pub fn downloading(&self, device: &str) -> bool {
-        self.downloads.lock().unwrap().contains_key(device)
+        self.downloads.lock().contains_key(device)
     }
 
     /// The install of an image from reMarkable stopped while it downloads or sends, and what it had removed. Once the
     /// tablet has the whole image, its updater writes the slot and nothing stops it.
     pub fn os_install_cancel(&self, device: &str) -> Result<(), LinkError> {
         // `downloads` before `jobs`, as an install takes them: the other order could stop both for good
-        let mut downloads = self.downloads.lock().unwrap();
-        let mut jobs = self.jobs.lock().unwrap();
+        let mut downloads = self.downloads.lock();
+        let mut jobs = self.jobs.lock();
         let Some(job) = jobs.get_mut(device).filter(|j| j.kind == "os-install" && j.ended.is_empty()) else {
             return Err(LinkError::Refused("no install runs".into()));
         };
@@ -459,7 +459,7 @@ mod tests {
     /// Waits for the tablet's install job to end, and gives how.
     async fn ended(links: &Links, device: &str) -> (String, String) {
         for _ in 0..100 {
-            if let Some(j) = links.jobs.lock().unwrap().get(device).filter(|j| !j.ended.is_empty()) {
+            if let Some(j) = links.jobs.lock().get(device).filter(|j| !j.ended.is_empty()) {
                 return (j.ended.clone(), j.error.clone());
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -476,7 +476,7 @@ mod tests {
         let info = super::super::LinkInfo { linked: true, version: "3.91.0.2".into(), board: "reMarkable Chiappa".into(), ..Default::default() };
         std::fs::create_dir_all(links.folder(device)).unwrap();
         links.save(device, &info).unwrap();
-        *FAKE.lock().unwrap() = Some((listing(), b"not an image".to_vec()));
+        *FAKE.lock() = Some((listing(), b"not an image".to_vec()));
         let offered = links.os_images(device).await.unwrap();
         assert_eq!(offered["model"], "chiappa");
         assert_eq!(offered["images"][1]["older"], true);
@@ -496,11 +496,11 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(links.folder(device)).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with(".download-")).collect();
         assert!(left.is_empty(), "{left:?}");
         // a download whose bytes are not the listing's is not sent at all
-        *FAKE.lock().unwrap() = Some((listing(), b"not an imagX".to_vec()));
+        *FAKE.lock() = Some((listing(), b"not an imagX".to_vec()));
         links.os_get_install(device, "3.91.0.2", "").await.unwrap();
         let (how, why) = ended(&links, device).await;
         assert!(how == "failed" && why.contains("checksum"), "{why}");
-        *FAKE.lock().unwrap() = None;
+        *FAKE.lock() = None;
     }
 
     #[test]
@@ -535,9 +535,9 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let to = data.path().join(".download-x");
         let image = Image { version: "3.91.0.2".into(), key: "k".into(), size: 12, etag: "00000000000000000000000000000000".into() };
-        *FAKE.lock().unwrap() = Some((String::new(), b"not an image".to_vec()));
+        *FAKE.lock() = Some((String::new(), b"not an image".to_vec()));
         let e = fetch(&image, &to, &AtomicU64::new(0)).await.unwrap_err().to_string();
-        *FAKE.lock().unwrap() = None;
+        *FAKE.lock() = None;
         assert!(e.contains("checksum") && !to.exists(), "{e}");
     }
 
@@ -553,18 +553,18 @@ mod tests {
         let left = |links: &Links| std::fs::read_dir(links.folder(device)).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".download-")).count();
         // what a restart cut off goes when the list is read
         std::fs::write(links.folder(device).join(".download-0011223344556677"), b"cut off").unwrap();
-        *FAKE.lock().unwrap() = Some((listing(), b"slow".to_vec()));
+        *FAKE.lock() = Some((listing(), b"slow".to_vec()));
         links.os_images(device).await.unwrap();
         assert_eq!(left(&links), 0);
         // not without room for it
-        *links.fake_free.lock().unwrap() = vec![12 + (64 << 20) - 1];
+        *links.fake_free.lock() = vec![12 + (64 << 20) - 1];
         assert!(matches!(links.os_get_install(device, "3.91.0.2", "").await, Err(LinkError::Refused(e)) if e.contains("MB free")));
-        *links.fake_free.lock().unwrap() = vec![u64::MAX];
+        *links.fake_free.lock() = vec![u64::MAX];
         assert!(matches!(links.os_install_cancel(device), Err(LinkError::Refused(_))), "nothing to cancel");
         links.os_get_install(device, "3.91.0.2", "").await.unwrap();
         assert!(links.downloading(device));
         {
-            let jobs = links.jobs.lock().unwrap();
+            let jobs = links.jobs.lock();
             let j = jobs.get(device).unwrap();
             assert_eq!((j.kind, j.step, j.steps, j.step_name, j.cancellable), ("os-install", 1, 3, "download", true));
         }
@@ -578,15 +578,15 @@ mod tests {
         }
         assert_eq!(left(&links), 1);
         // once the tablet has the whole image, nothing stops the updater
-        links.jobs.lock().unwrap().get_mut(device).unwrap().cancellable = false;
+        links.jobs.lock().get_mut(device).unwrap().cancellable = false;
         assert!(matches!(links.os_install_cancel(device), Err(LinkError::Refused(e)) if e.contains("not stopped")));
         assert!(links.downloading(device));
         // before that: stopped, removed, and said
-        links.jobs.lock().unwrap().get_mut(device).unwrap().cancellable = true;
+        links.jobs.lock().get_mut(device).unwrap().cancellable = true;
         links.os_install_cancel(device).unwrap();
         assert!(!links.downloading(device));
         assert_eq!(left(&links), 0);
-        assert_eq!(links.jobs.lock().unwrap().get(device).unwrap().ended, "cancelled");
+        assert_eq!(links.jobs.lock().get(device).unwrap().ended, "cancelled");
         assert!(matches!(links.os_install_cancel(device), Err(LinkError::Refused(_))));
         // an Install and a Cancel at the same moment, from two pages, take the locks in one order: neither stops the
         // other for good
@@ -612,7 +612,7 @@ mod tests {
         for name in [".os-ready.swu", "os-ready.json", ".installing-0011223344556677"] {
             assert!(!links.folder(device).join(name).exists(), "{name}");
         }
-        *FAKE.lock().unwrap() = None;
+        *FAKE.lock() = None;
     }
 
     #[test]

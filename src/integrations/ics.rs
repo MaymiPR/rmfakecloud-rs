@@ -5,7 +5,8 @@ use chrono::{DateTime, Duration, FixedOffset, LocalResult, NaiveDate, NaiveDateT
 use chrono_tz::Tz;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
+use crate::sync::Mutex;
 use std::time::Instant;
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -59,7 +60,7 @@ fn cache() -> &'static FeedCache {
 }
 
 async fn fetch(url: &str, insecure: bool, reach: super::net::Reach) -> Result<Vec<u8>> {
-    if let Some((data, at)) = cache().lock().unwrap().get(url) {
+    if let Some((data, at)) = cache().lock().get(url) {
         if at.elapsed() < CACHE_TTL {
             return Ok(data.clone());
         }
@@ -71,7 +72,7 @@ async fn fetch(url: &str, insecure: bool, reach: super::net::Reach) -> Result<Ve
         bail!("fetching ICS: status {}", resp.status().as_u16());
     }
     let data = super::net::read_capped(resp, MAX_FEED_BYTES as u64).await.map_err(|_| anyhow::anyhow!("ICS feed too large"))?;
-    cache().lock().unwrap().insert(url.to_string(), (data.clone(), Instant::now()));
+    cache().lock().insert(url.to_string(), (data.clone(), Instant::now()));
     Ok(data)
 }
 

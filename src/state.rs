@@ -4,7 +4,8 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
@@ -27,7 +28,7 @@ impl CodeConnector {
     pub fn new_code(&self, uid: &str) -> String {
         const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
         let code: String = (0..8).map(|_| LETTERS[rand::random::<usize>() % LETTERS.len()] as char).collect();
-        let mut c = self.inner.lock().unwrap();
+        let mut c = self.inner.lock();
         let now = Instant::now();
         c.by_code.retain(|_, (_, t)| now.duration_since(*t) < CODE_VALIDITY);
         if let Some(old) = c.by_uid.insert(uid.to_string(), code.clone()) {
@@ -38,7 +39,7 @@ impl CodeConnector {
     }
 
     pub fn consume_code(&self, code: &str) -> Option<String> {
-        let mut c = self.inner.lock().unwrap();
+        let mut c = self.inner.lock();
         let (uid, created) = c.by_code.remove(code)?;
         c.by_uid.remove(&uid);
         (created.elapsed() < CODE_VALIDITY).then_some(uid)
@@ -75,7 +76,7 @@ impl PasscodeStore {
         if req.request_id.is_empty() {
             return Err("missing RequestID");
         }
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         // a request id belongs to whoever created it first; another account can not take it over
         if let Some((owner, existing)) = items.get(&req.request_id) {
             if owner != uid && Utc::now() <= existing.expires {
@@ -87,7 +88,7 @@ impl PasscodeStore {
     }
 
     pub fn get(&self, uid: &str, request_id: &str) -> Option<PasscodeReset> {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         let (owner, item) = items.get(request_id)?;
         if Utc::now() > item.expires {
             items.remove(request_id);
@@ -97,7 +98,7 @@ impl PasscodeStore {
     }
 
     pub fn list_for_user(&self, uid: &str) -> Vec<PasscodeReset> {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         let now = Utc::now();
         items.retain(|_, (_, i)| now <= i.expires);
         let mut out: Vec<PasscodeReset> = items.values().filter(|(o, i)| o == uid && !i.approved).map(|(_, i)| i.clone()).collect();
@@ -106,7 +107,7 @@ impl PasscodeStore {
     }
 
     pub fn approve(&self, uid: &str, request_id: &str) -> Option<PasscodeReset> {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         let (owner, item) = items.get_mut(request_id)?;
         if Utc::now() > item.expires {
             items.remove(request_id);
@@ -120,7 +121,7 @@ impl PasscodeStore {
     }
 
     pub fn delete(&self, uid: &str, request_id: &str) -> bool {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         match items.get(request_id) {
             Some((owner, _)) if owner == uid => items.remove(request_id).is_some(),
             _ => false,
@@ -199,7 +200,7 @@ impl RoomManager {
     }
 
     fn expire(&self) {
-        self.rooms.lock().unwrap().retain(|id, r| {
+        self.rooms.lock().retain(|id, r| {
             let keep = r.last_activity.elapsed() <= ROOM_TIMEOUT;
             if !keep {
                 tracing::info!("Screenshare: expired room={id} (no keepalive)");
@@ -225,13 +226,13 @@ impl RoomManager {
         let room = Self::new_room(uuid::Uuid::new_v4().to_string(), user_id, device_id);
         let out = (room.room_id.clone(), room.created_at);
         tracing::info!("Screenshare: created room={} user={user_id} device={device_id}", room.room_id);
-        self.rooms.lock().unwrap().insert(room.room_id.clone(), room);
+        self.rooms.lock().insert(room.room_id.clone(), room);
         out
     }
 
     /// Re-creates a room the server forgot (restart) when its owner keeps it alive. True when restored.
     pub fn restore_room(&self, room_id: &str, user_id: &str, device_id: &str) -> bool {
-        let mut rooms = self.rooms.lock().unwrap();
+        let mut rooms = self.rooms.lock();
         if rooms.contains_key(room_id) {
             return false;
         }
@@ -240,18 +241,18 @@ impl RoomManager {
     }
 
     pub fn keepalive(&self, room_id: &str) {
-        if let Some(r) = self.rooms.lock().unwrap().get_mut(room_id) {
+        if let Some(r) = self.rooms.lock().get_mut(room_id) {
             r.last_activity = Instant::now();
         }
     }
 
     pub fn room_info(&self, room_id: &str) -> Option<(DateTime<Utc>, Vec<RoomClient>)> {
-        self.rooms.lock().unwrap().get(room_id).map(|r| (r.created_at, r.participants.clone()))
+        self.rooms.lock().get(room_id).map(|r| (r.created_at, r.participants.clone()))
     }
 
     /// The owner of a room, used to keep one account from touching another account's room.
     pub fn room_owner(&self, room_id: &str) -> Option<String> {
-        self.rooms.lock().unwrap().get(room_id).map(|r| r.owner_user_id.clone())
+        self.rooms.lock().get(room_id).map(|r| r.owner_user_id.clone())
     }
 
     pub fn clients(&self, room_id: &str) -> Vec<RoomClient> {
@@ -260,25 +261,25 @@ impl RoomManager {
 
     #[cfg(test)]
     pub fn room_exists(&self, room_id: &str) -> bool {
-        self.rooms.lock().unwrap().contains_key(room_id)
+        self.rooms.lock().contains_key(room_id)
     }
 
     /// A broadcast starts a new exchange, older messages are dropped.
     pub fn add_broadcast(&self, room_id: &str, sender: &str, payload: Value) {
-        if let Some(r) = self.rooms.lock().unwrap().get_mut(room_id) {
+        if let Some(r) = self.rooms.lock().get_mut(room_id) {
             r.messages = vec![RoomMessage { typ: "broadcast".into(), sender_client_id: sender.into(), target_client_id: String::new(), payload }];
         }
     }
 
     pub fn add_direct(&self, room_id: &str, sender: &str, target: &str, payload: Value) {
-        if let Some(r) = self.rooms.lock().unwrap().get_mut(room_id) {
+        if let Some(r) = self.rooms.lock().get_mut(room_id) {
             r.messages.push(RoomMessage { typ: "direct".into(), sender_client_id: sender.into(), target_client_id: target.into(), payload });
             r.notify.notify_waiters();
         }
     }
 
     pub fn messages(&self, room_id: &str, after: usize) -> Vec<RoomMessage> {
-        match self.rooms.lock().unwrap().get(room_id) {
+        match self.rooms.lock().get(room_id) {
             Some(r) if after < r.messages.len() => r.messages[after..].to_vec(),
             _ => vec![],
         }
@@ -286,7 +287,7 @@ impl RoomManager {
 
     /// Waits until the room holds an sdp offer, then a little longer for the ice candidates that follow it.
     pub async fn wait_for_offer(&self, room_id: &str, after: usize, timeout: Duration) -> Option<Vec<RoomMessage>> {
-        let notify = self.rooms.lock().unwrap().get(room_id)?.notify.clone();
+        let notify = self.rooms.lock().get(room_id)?.notify.clone();
         let deadline = tokio::time::Instant::now() + timeout;
         while !has_offer(&self.messages(room_id, after)) {
             if tokio::time::Instant::now() >= deadline {
@@ -304,7 +305,7 @@ impl RoomManager {
     }
 
     pub fn add_participant(&self, room_id: &str, client_id: &str, user_id: &str) {
-        if let Some(r) = self.rooms.lock().unwrap().get_mut(room_id) {
+        if let Some(r) = self.rooms.lock().get_mut(room_id) {
             r.participants.retain(|p| p.client_id != client_id || p.user_id != user_id);
             r.participants.push(RoomClient { client_id: client_id.into(), user_id: user_id.into(), is_owner: false });
         }
@@ -313,7 +314,7 @@ impl RoomManager {
     /// Removes the participant `client_id` of the account `user_id` (a client id alone is chosen by the client: another
     /// account's participant of the same id stays).
     pub fn remove_participant(&self, user_id: &str, client_id: &str) {
-        let mut rooms = self.rooms.lock().unwrap();
+        let mut rooms = self.rooms.lock();
         let is_it = |p: &RoomClient| p.client_id == client_id && p.user_id == user_id;
         let hit = rooms.iter().find(|(_, r)| r.participants.iter().any(is_it)).map(|(id, _)| id.clone());
         if let Some(id) = hit {
@@ -326,16 +327,16 @@ impl RoomManager {
     }
 
     pub fn delete_all_for_user(&self, user_id: &str) {
-        self.rooms.lock().unwrap().retain(|_, r| r.owner_user_id != user_id);
+        self.rooms.lock().retain(|_, r| r.owner_user_id != user_id);
     }
 
     pub fn delete_room(&self, room_id: &str) {
-        self.rooms.lock().unwrap().remove(room_id);
+        self.rooms.lock().remove(room_id);
     }
 
     /// The user's newest room, if any.
     pub fn find_active_room(&self, user_id: &str) -> Option<String> {
-        self.rooms.lock().unwrap().values().filter(|r| r.owner_user_id == user_id).max_by_key(|r| r.created_at).map(|r| r.room_id.clone())
+        self.rooms.lock().values().filter(|r| r.owner_user_id == user_id).max_by_key(|r| r.created_at).map(|r| r.room_id.clone())
     }
 }
 
