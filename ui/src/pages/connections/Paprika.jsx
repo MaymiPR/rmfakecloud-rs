@@ -90,7 +90,7 @@ function HeartbeatDialog({ value, onClose, onSave }) {
   return (
     <Dialog title="Heartbeat" onClose={onClose} onSubmit={() => onSave(url.trim())}
       footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">Save</Button></>}>
-      <p className="sheet-text">Called after every good sync, at most once a minute. Empty: none is called.</p>
+      <p className="sheet-text">Called once a minute while the sync works. Empty: none is called.</p>
       <Field label="Address" type="url" name="heartbeat" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://status.example.com/api/push/CHANGE_ME" spellCheck="false" autoComplete="off" autoFocus />
     </Dialog>
   );
@@ -223,7 +223,7 @@ export default function Paprika() {
 
       {dialog === "heartbeat" && (
         <HeartbeatDialog value={o.heartbeat} onClose={() => setDialog(null)}
-          onSave={(url) => { setDialog(null); change({ heartbeat: url }, url ? "Saved: it is called after the next good sync" : "No address is called"); }} />
+          onSave={(url) => { setDialog(null); change({ heartbeat: url }, url ? "Saved: it is called once a minute while the sync works" : "No address is called"); }} />
       )}
       {dialog === "activity" && <ActivityDialog log={st.log || []} onClose={() => setDialog(null)} />}
       {dialog === "login" && <LoginDialog email={o.email} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}

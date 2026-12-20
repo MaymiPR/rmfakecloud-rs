@@ -1267,3 +1267,41 @@ async fn disconnecting_sends_what_was_not_sent_yet_or_refuses() {
     assert!(b.fake.lock().uploads.iter().any(|(k, recs)| *k == "groceries" && recs.iter().any(|g| g["uid"] == "G1" && g["purchased"] == true)));
     assert!(b.app.paprika.by_token(&b.token).is_none());
 }
+
+/// The heartbeat goes on once a pace between reads while the sync is healthy, a pause included, and stops after a
+/// failed read.
+#[tokio::test]
+async fn the_heartbeat_beats_between_reads_and_stops_when_a_read_fails() {
+    let b = Bench::start().await;
+    let r = b.app.paprika.runner("cook").unwrap();
+    let (url, hits) = crate::integrations::heartbeat::tests::monitor(200).await;
+    r.cfg.lock().heartbeat = url;
+    // the runner steps once a second, so a beat is due at every step
+    r.beat.set_every(Duration::from_millis(500));
+    let reads = b.fake.lock().calls.len();
+    tokio::time::sleep(Duration::from_millis(3600)).await;
+    let beats = hits.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(beats >= 3, "beats between reads: {beats}");
+    assert_eq!(b.fake.lock().calls.len(), reads, "with no read due, Paprika is not asked");
+    // a deliberate pause is no outage
+    r.cfg.lock().paused = true;
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    assert!(hits.load(std::sync::atomic::Ordering::SeqCst) > beats, "a pause keeps the beat");
+    r.cfg.lock().paused = false;
+    // a failed read stops it
+    b.fake.lock().failing = 100;
+    r.core.lock().state.checked -= 10_000.0;
+    // the client tries a failing request again before it gives up
+    for _ in 0..600 {
+        if r.error.lock().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(r.error.lock().is_some(), "the read failed");
+    assert!(!r.healthy());
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let stopped = hits.load(std::sync::atomic::Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), stopped, "no beat while the sync fails");
+}
