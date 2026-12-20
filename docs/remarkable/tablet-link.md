@@ -558,8 +558,8 @@ time:
   It does not run while the interface fails by itself, nor on software the link was not tested on, nor through an
   older dispatcher.
 
-  Each put back keeps what it replaced in a folder of its own for 30 days. The Backups list shows these folders
-  (`replaced-list`), and **Take back** swaps one in the same way (`replaced-restore NAME`). It keeps the documents
+  Each put back keeps what it replaced in a folder of its own for 30 days. **Backups** lists these folders under
+  **Before restore** (`replaced-list`), beside its own backups under **Tablet backup**, and **Take back** swaps one in the same way (`replaced-restore NAME`). It keeps the documents
   it replaces in a new folder, so taking back can be taken back too.
 
 A backup or a restore runs on its own, holding the tablet until it ends, and the row shows how far it is.
