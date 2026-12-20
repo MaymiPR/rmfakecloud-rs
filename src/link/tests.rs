@@ -3999,7 +3999,7 @@ fn a_wrong_word_starts_no_recovery_of_an_open_trial_or_a_cut_off_swap() {
         "vellum-del all",
         "vellum-upgrade all 1.0-r0",
         "tripletap-file main.sh 82a3e184943d73b210d1b5cb8cb95a3c7049ec0bb4db4e6394f77cedde292cc5",
-        "rs-file rmfakecloud-proxy d9843bb51e6c5bbe8ba56d4804b2d3d0f9d610c56d646caf1fc009b15ca9153d",
+        "rs-file rmfakecloud-proxy 861c8f25b609c7b2403a979d328b394c628c87916c8032e9f32b769c3bcf8308",
         "rs-file xovi-tripletap 0000000000000000000000000000000000000000000000000000000000000000",
         "rs-proxy install https://remarkable.com",
         "rs-proxy repair https://cloud.example.com",

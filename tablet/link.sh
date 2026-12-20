@@ -496,8 +496,8 @@ pinned_rs() {
     case "$2 $(sha256sum "$1" | cut -d' ' -f1)" in
         "rmfakecloud-proxy c42b200473986b5c7fe433130522032a6b8cc8d6181d4f9e64e24347e0801845" | \
             "rmfakecloud-proxy 322befa0212a3c5ac508df4e4c1df49a6ceab051c79749fda52219c907e26618" | \
-            "xovi-tripletap d9843bb51e6c5bbe8ba56d4804b2d3d0f9d610c56d646caf1fc009b15ca9153d" | \
-            "xovi-tripletap 5a0107cc913fa33ed65e3007837e896004df5cf1174bc16b9f20d1990a0cebf0") return 0 ;;
+            "xovi-tripletap 861c8f25b609c7b2403a979d328b394c628c87916c8032e9f32b769c3bcf8308" | \
+            "xovi-tripletap 913642e742f3945ef9659ddb4bd8f3b5029442fcf4f766301e09d272d70089a5") return 0 ;;
     esac
     return 1
 }
@@ -669,8 +669,8 @@ case $action in
         case "$arg $want" in
             "rmfakecloud-proxy c42b200473986b5c7fe433130522032a6b8cc8d6181d4f9e64e24347e0801845" | \
                 "rmfakecloud-proxy 322befa0212a3c5ac508df4e4c1df49a6ceab051c79749fda52219c907e26618" | \
-                "xovi-tripletap d9843bb51e6c5bbe8ba56d4804b2d3d0f9d610c56d646caf1fc009b15ca9153d" | \
-                "xovi-tripletap 5a0107cc913fa33ed65e3007837e896004df5cf1174bc16b9f20d1990a0cebf0") ;;
+                "xovi-tripletap 861c8f25b609c7b2403a979d328b394c628c87916c8032e9f32b769c3bcf8308" | \
+                "xovi-tripletap 913642e742f3945ef9659ddb4bd8f3b5029442fcf4f766301e09d272d70089a5") ;;
             *) nope ;;
         esac
         ;;

@@ -38,8 +38,8 @@ pub const TRIPLETAP: Tool = Tool {
     repository: "rmTripletap",
     version: "1.0.0",
     builds: &[
-        ("aarch64", "d9843bb51e6c5bbe8ba56d4804b2d3d0f9d610c56d646caf1fc009b15ca9153d"),
-        ("armv7", "5a0107cc913fa33ed65e3007837e896004df5cf1174bc16b9f20d1990a0cebf0"),
+        ("aarch64", "861c8f25b609c7b2403a979d328b394c628c87916c8032e9f32b769c3bcf8308"),
+        ("armv7", "913642e742f3945ef9659ddb4bd8f3b5029442fcf4f766301e09d272d70089a5"),
     ],
     largest: 16 << 20,
 };
