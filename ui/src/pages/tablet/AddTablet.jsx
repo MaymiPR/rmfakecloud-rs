@@ -32,9 +32,10 @@ export function OtherWays() {
     setOpen(next);
     if (next) newCode();
   };
-  // a code works once: when a device has used it, the next one shows
+  // a code works once: when a device has used it, the next one shows; so too when events were dropped (reload), as
+  // one of them may have been a pairing
   useLiveReload(useCallback((event) => {
-    if (open && event && event.kind === "device.paired") newCode();
+    if (open && event && (event.kind === "device.paired" || event.kind === "reload")) newCode();
   }, [open, newCode]));
 
   return (

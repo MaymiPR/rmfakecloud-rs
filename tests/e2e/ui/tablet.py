@@ -17,6 +17,14 @@ check(codes == [] and page.locator("output").count() == 0 and page.locator(".way
 page.get_by_role("button", name="Pair with a code").click()
 page.wait_for_function("() => /^[a-z]{8}$/.test(document.querySelector('output')?.innerText || '')", timeout=15000)
 check(len(codes) == 1, "opening Pair with a code makes a code: %s" % codes)
+# the server says events were dropped (reload): one may have been a pairing, so the next code shows
+page.evaluate("() => window.dispatchEvent(new CustomEvent('rmfakecloud:changed', {detail: {kind: 'reload', missed: 2}}))")
+for _ in range(50):
+    if len(codes) >= 2:
+        break
+    page.wait_for_timeout(100)
+check(len(codes) == 2, "dropped events (reload) make a new code, as a pairing does: %s" % codes)
+page.wait_for_function("() => /^[a-z]{8}$/.test(document.querySelector('output')?.innerText || '')", timeout=15000)
 page.remove_listener("request", note_newcode)
 shown = page.inner_text("output")
 page.context.grant_permissions(["clipboard-read", "clipboard-write"])
