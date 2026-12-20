@@ -731,9 +731,12 @@ pub fn router(app: S) -> axum::Router {
         .merge(crate::find::routes())
         .fallback(fallback)
         .layer(DefaultBodyLimit::max(SMALL_BODY))
-        // gzip for pages, scripts and json; document and blob downloads (octet-stream) and event streams are left alone
+        // gzip for pages, scripts and json; document and blob downloads (octet-stream), PDFs (compressed already, and
+        // sent in byte ranges, which need their length) and event streams are left alone
         .layer(tower_http::compression::CompressionLayer::new().compress_when(
-            tower_http::compression::DefaultPredicate::new().and(tower_http::compression::predicate::NotForContentType::const_new("application/octet-stream")),
+            tower_http::compression::DefaultPredicate::new()
+                .and(tower_http::compression::predicate::NotForContentType::const_new("application/octet-stream"))
+                .and(tower_http::compression::predicate::NotForContentType::const_new("application/pdf")),
         ))
         .layer(guard)
         .layer(per_client)

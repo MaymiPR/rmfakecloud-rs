@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useHistory, useLocation, useParams } from "react-router-dom";
 import apiService from "../services/api.service";
+import { pdfPicture } from "./documents/pdfPicture";
 import Tip from "../ui/Tip";
 import Icon from "../ui/Icon";
 import { Action } from "../ui/action";
@@ -511,7 +512,7 @@ export default function Documents() {
           <div className="k-group docs-list" ref={table}>
             {rows.map((r) => (
               <Row key={r.id} keep icon={iconOf(r)} thumb={r.isFolder ? "folder" : "paper"}
-                picture={r.thumb ? apiService.pictureOf(r) : undefined}
+                picture={r.thumb ? apiService.pictureOf(r) : pdfPicture(r)}
                 className={`doc-row${r.isFolder ? " is-folder" : ""}${picked.includes(r.id) ? " picked" : ""}${dropOn === r.id ? " drop-target" : ""}${inTrash ? "" : " movable"}`}
                 lead={<Check checked={picked.includes(r.id)} onChange={() => toggle(r.id)} label={`Select ${r.name}`} />}
                 title={inTrash
