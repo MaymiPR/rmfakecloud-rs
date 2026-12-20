@@ -475,7 +475,7 @@ three = {"links": [{"device": d, "linked": True, "system": sysd} for d, sysd in
                    [("t-vel", {"vellum": "yes", "xovi": "yes"}), ("t-xovi", {"vellum": "no", "xovi": "yes"}), ("t-none", {"vellum": "no", "xovi": "no"})]]}
 page.route(re.compile(r"/ui/api/tablets$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(three)))
 page.route(re.compile(r"/ui/api/devices$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
-    [{"id": "t-vel", "name": "Vellum tablet"}, {"id": "t-xovi", "name": "Xovi tablet"}, {"id": "t-none", "name": "Bare tablet"}])))
+    [{"id": "t-vel", "named": True, "description": "Vellum tablet"}, {"id": "t-xovi", "named": True, "description": "Xovi tablet"}, {"id": "t-none", "named": True, "description": "Bare tablet"}])))
 page.reload()
 page.wait_for_selector("text=Its mods run without Vellum", timeout=15000)
 srow = lambda n: page.locator(".k-row", has_text=n)
