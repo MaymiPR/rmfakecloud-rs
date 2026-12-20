@@ -18,12 +18,11 @@ RUN pnpm install --frozen-lockfile && pnpm build
 # the context "tablet-tools" (docker build --build-context tablet-tools=<dir>, one folder per tool) in place of the
 # stage of that name, and every file is checked against its pin in tablet-tools-checked whichever way it came.
 FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS tablet-tools-build
-COPY scripts/check_tablet_tools.sh /src/scripts/
-COPY tablet/rmconverter.pin /src/tablet/
-RUN TOOLS_DIR=/build /src/scripts/check_tablet_tools.sh tablet/rmconverter.pin
+COPY scripts/check_tablet_tools.sh tablet/*.pin /pin/
+RUN /pin/check_tablet_tools.sh --into /tools /pin/*.pin
 
 FROM scratch AS tablet-tools
-COPY --from=tablet-tools-build /build/rmConverter/dist/ /rmconverter/
+COPY --from=tablet-tools-build /tools/ /
 
 FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS tablet-tools-checked
 COPY tablet/*.pin /pins/

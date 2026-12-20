@@ -607,8 +607,8 @@ async fn a_waiting_request_answers_when_the_phone_changes_something() {
     assert_eq!(rows(&v["state"], "L2"), ["Dairy: Eggs []", "Other: paper towels []"]);
     // the reMarkable's Home cloud page: connected, just synced, and nothing that names the account
     let home = b.app.paprika.home_cloud("cook").unwrap();
-    assert!(home["state"] == "connected" && home["lastSyncAgo"].as_u64().is_some_and(|s| s < 60), "{home}");
-    assert_eq!(home.as_object().unwrap().len(), 2, "{home}");
+    assert!(home["state"] == "connected" && home["lastSyncAgo"].as_u64().is_some_and(|s| s < 60) && home["paused"] == false, "{home}");
+    assert_eq!(home.as_object().unwrap().len(), 3, "{home}");
     assert!(b.app.paprika.home_cloud("nobody").is_none(), "nothing for an account without Paprika");
     let state = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("the waiting request answers").unwrap();
     assert_eq!(state["version"], v["state"]["version"]);
@@ -671,6 +671,8 @@ async fn pause_everything_stops_the_sync_and_survives_a_restart() {
     b.app.paprika.start();
     let r = b.app.paprika.runner("cook").unwrap();
     assert!(r.paused(), "the pause survives a restart");
+    let home = b.app.paprika.home_cloud("cook").unwrap();
+    assert_eq!(home["paused"], true, "the reMarkable's Home cloud page is told too: {home}");
     assert_eq!(b.ui("GET", "", json!({})).await.1["paused"], true);
     // changing the login keeps it too
     assert_eq!(b.ui("POST", "connect", json!({"email": "cook@example.com", "password": PASSWORD})).await.0, 200);

@@ -25,6 +25,7 @@ pub mod tailscale;
 pub mod pieces;
 pub mod rstools;
 pub mod timeline;
+pub mod plain;
 pub mod health;
 pub mod readiness;
 pub mod qrc;
@@ -1112,7 +1113,7 @@ impl std::fmt::Display for LinkError {
             Self::NotLinked => write!(f, "this tablet is not linked"),
             Self::Locked => write!(f, "the tablet is locked and refuses SSH: unlock it first, then try again"),
             Self::Outdated => write!(f, "the link on the tablet is older than this server: link it again"),
-            Self::Failing => write!(f, "The tablet's interface keeps failing on its own. Restart the tablet, then try again"),
+            Self::Failing => write!(f, "The reMarkable UI keeps failing on its own. Restart the tablet, then try again"),
             Self::Busy => write!(f, "another action runs on this tablet now: wait for it to finish"),
             Self::HeldBy(what) => write!(f, "{what} runs on this tablet now: wait for it to finish, then try again"),
             Self::Dropped => write!(f, "the tablet restarted during this step: it is checked again once it is back"),

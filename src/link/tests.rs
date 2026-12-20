@@ -5727,7 +5727,8 @@ async fn the_timeline_says_the_link_and_each_action_with_its_cause() {
     Links::new(data.path()).note_interrupted();
     let last = links.timeline(DEVICE).pop().unwrap();
     assert_eq!((last.title.as_str(), last.mood.as_str()), ("Installing Tailscale did not work", "bad"));
-    assert!(last.cause.contains("this server stopped while it ran") && !links.folder(DEVICE).join("running").exists(), "{last:?}");
+    assert!(last.cause == "This server restarted while it ran. Look at the tablet, then try again." && last.details.contains("this server stopped while it ran")
+        && !links.folder(DEVICE).join("running").exists(), "{last:?}");
     // the tablet's key and tokens never go into it
     let text = std::fs::read_to_string(links.timeline_file(DEVICE)).unwrap();
     assert!(!text.contains("token:") && !text.contains("PRIVATE KEY"));

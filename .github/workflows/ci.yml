@@ -208,7 +208,7 @@ jobs:
       - name: The client files the web ui offers can be fetched
         run: scripts/check_client_pins.sh
 
-  tools:
+  tools-at-pins:
     name: Tablet tools at their pins
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -219,9 +219,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # each tool's own scripts/build.sh installs the toolchain it pins
-      - name: Every pinned tool builds the files its pin names
+      # each tool fetched by its pinned commit and built as the image builds it: a pin that does not build again to
+      # its sums fails here, before an image is made
+      - name: Every tablet/*.pin
         run: scripts/check_tablet_tools.sh
+
+      # the server compiles with rmConverter's library: the same commit as the converter it installs
+      - name: The rmconvert library is rmConverter's pinned commit
+        run: |
+          lib=$(sed -n 's/^rmconvert = .* rev = "\([0-9a-f]\{40\}\)".*/\1/p' Cargo.toml)
+          pin=$(sed -n 's/^# commit //p' tablet/rmconverter.pin)
+          [ -n "$lib" ] && [ "$lib" = "$pin" ] || { echo "::error::Cargo.toml's rmconvert is ${lib:-missing}, tablet/rmconverter.pin is $pin"; exit 1; }
 
   parity:
     name: Parity with the Go server

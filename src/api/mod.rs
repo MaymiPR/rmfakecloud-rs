@@ -423,15 +423,19 @@ impl FromRequestParts<S> for Device {
             return Err(unauthorized());
         }
         let sync15 = claims.scopes.split_whitespace().any(|s| s == auth::SYNC_NEW || s == auth::SYNC_NEW_LIMITED);
-        // the account may have been renamed since the token was signed
-        let uid = app.st.current_uid(&sanitize_uid(claims.profile.user_id.trim_start_matches("auth0|")));
-        // the account still exists, and the device was not removed after this token was issued
-        let Ok(user) = app.st.get_user(&uid) else { return Err(unauthorized()) };
-        if user.is_device_token_revoked(&claims.device_id, claims.iat) {
-            tracing::info!("a token of the removed device {} is refused", claims.device_id);
-            return Err(unauthorized());
-        }
-        seen(app, &uid, &claims.device_id, &claims.device_desc);
+        // the account's profile is read on every tablet request: off the async workers
+        let uid = crate::sync::off_worker(|| {
+            // the account may have been renamed since the token was signed
+            let uid = app.st.current_uid(&sanitize_uid(claims.profile.user_id.trim_start_matches("auth0|")));
+            // the account still exists, and the device was not removed after this token was issued
+            let Ok(user) = app.st.get_user(&uid) else { return Err(unauthorized()) };
+            if user.is_device_token_revoked(&claims.device_id, claims.iat) {
+                tracing::info!("a token of the removed device {} is refused", claims.device_id);
+                return Err(unauthorized());
+            }
+            seen(app, &uid, &claims.device_id, &claims.device_desc);
+            Ok(uid)
+        })?;
         Ok(Device { uid, device_id: claims.device_id, device_desc: claims.device_desc, sync15 })
     }
 }

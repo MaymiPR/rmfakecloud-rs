@@ -36,6 +36,9 @@ pub struct Event {
     pub cause: String,
     /// ok, warn or bad
     pub mood: String,
+    /// What the tablet or the system said, as it said it, for the page's Details fold; empty when the cause says it all.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub details: String,
     /// What it is about: `{ type, id }`.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "ref")]
     pub about: Option<About>,
@@ -60,7 +63,7 @@ static WRITING: Mutex<()> = Mutex::new(());
 
 impl Event {
     pub fn new(kind: &str, title: impl Into<String>, cause: impl Into<String>, mood: &str) -> Event {
-        Event { at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), kind: kind.into(), title: title.into(), cause: cause.into(), mood: mood.into(), about: None, count: 0 }
+        Event { at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), kind: kind.into(), title: title.into(), cause: cause.into(), mood: mood.into(), details: String::new(), about: None, count: 0 }
     }
 
     fn about(mut self, kind: &str, id: &str) -> Event {
@@ -71,39 +74,21 @@ impl Event {
 
 /// An action of the link as an event: its kind, what it did, and why or what came of it.
 pub fn of_action(action: &str, result: &Result<serde_json::Value, LinkError>) -> Option<Event> {
-    let (kind, done, doing, cause) = match action {
-        "install-patches" => ("install", "Patches installed", "Installing the patches", "You installed the cloud patches. They load when the interface restarts."),
-        "restart" => ("restart", "Interface restarted", "Restarting the interface", "You restarted it from this page."),
-        "pair" => ("link", "Paired with this server", "Pairing", "You paired the tablet; the cloud proxy's installer restarted the interface."),
-        "reapply" => ("install", "Cloud connection set up again", "Re-applying the cloud connection", "You re-applied the cloud proxy; its installer restarted the interface."),
-        "install-tripletap" => ("install", "Triple-tap installed", "Installing triple-tap", "You installed it; the interface restarted to load it."),
-        "install-obsidian" => ("install", "rmObsidian installed", "Installing rmObsidian", "You installed it, with a new token for it."),
-        "install-paprika" => ("install", "rmPaprika installed", "Installing rmPaprika", "You installed it, with a new token for it."),
-        "updates-off" => ("update", "Automatic updates off", "Turning automatic updates off", "You turned them off; the tablet updates only when you say."),
-        "updates-on" => ("update", "Automatic updates on", "Turning automatic updates on", "You turned them on again."),
-        "repair-config" => ("install", "A client's settings written again", "Writing a client's settings", "You repaired it, with a new token; the interface restarted to load it."),
-        "install-converter" => ("install", "rmConverter installed", "Installing rmConverter", "You installed it; the interface restarted to start it."),
-        "remove-converter" => ("remove", "rmConverter removed", "Removing rmConverter", "You removed it; the interface restarted without it."),
-        "stock-start" => ("restart", "Interface started without the mods", "Starting without the mods", "You stopped the mods until the next restart."),
-        "rebuild-hashtable" => ("install", "Hash table rebuilt", "Rebuilding the hash table", "You rebuilt it, so the patches find the interface's files."),
-        "sleep-screen" => ("update", "Sleep screen set", "Setting the sleep screen", "You chose a picture; the interface restarted to show it."),
-        "sleep-screen-reset" => ("update", "Sleep screen reset", "Resetting the sleep screen", "You put reMarkable's picture back."),
-        "vellum-reenable" => ("install", "Mods turned on again", "Turning the mods on again", "You turned them on again after a software update."),
-        "vellum-uninstall" => ("remove", "Vellum removed", "Removing Vellum", "You removed it; the programs of the packages it installed went with it."),
-        "vellum-install" => ("install", "Vellum installed", "Installing Vellum", "You set up mods; Vellum installed with its own installer."),
-        "install-tailscale" => ("install", "Tailscale installed", "Installing Tailscale", "You installed this server's Tailscale, on the sign-in the tablet had."),
-        "remove-tailscale" => ("remove", "Tailscale removed", "Removing Tailscale", "You removed it; the tablet left the tailnet, and its sign-in stays."),
-        "vellum-uninstall-all" => ("remove", "Vellum and its mods removed", "Removing Vellum and its mods", "You removed them."),
-        "unpair" => ("unlink", "Unpaired", "Unpairing", "You unpaired the tablet; it shows itself as not paired."),
-        _ => return None,
-    };
+    let (kind, done, doing, cause) = super::plain::action(action)?;
     Some(match result {
-        Ok(v) if v["crashedOnExit"] == true => Event::new(kind, done, format!("{cause} The interface crashed on its way out and was started again."), "warn"),
+        Ok(v) if v["crashedOnExit"] == true => Event::new(kind, done, format!("{cause} The reMarkable UI crashed on its way out and was started again."), "warn"),
         Ok(_) => Event::new(kind, done, cause, "ok"),
         // another action held the tablet: nothing happened
         Err(LinkError::Busy) => return None,
-        Err(e) => Event::new("error", format!("{doing} did not work"), e.to_string(), "bad"),
+        Err(e) => failure(format!("{doing} did not work"), super::plain::of(e)),
     })
+}
+
+/// A failure's event: the plain sentence as its cause, what was said as its details.
+fn failure(title: String, (said, details): (String, String)) -> Event {
+    let mut e = Event::new("error", title, said, "bad");
+    e.details = details;
+    e
 }
 
 /// A Vellum action on one or more mods as an event.
@@ -119,12 +104,12 @@ pub fn of_mods(action: &str, names: &str, result: &Result<super::Output, LinkErr
         // held back by the tablet's start guard: nothing happened yet
         Ok(o) if crate::mods::tablet::held_back(o).is_some() => return None,
         Ok(o) => match crate::mods::tablet::outcome(o) {
-            Ok((0, ..)) => Event::new(kind, format!("{named} {done}"), "You chose it in Mods; the interface restarted to load it.", "ok").about("mod", names),
-            Ok((code, ..)) => Event::new("error", format!("{doing} {named} did not work"), format!("Vellum ended with code {code}; what it changed was taken back where it could be."), "bad").about("mod", names),
-            Err(why) => Event::new("error", format!("{doing} {named} did not work"), why, "bad").about("mod", names),
+            Ok((0, ..)) => Event::new(kind, format!("{named} {done}"), "You chose it in Mods; the reMarkable UI restarted to load it.", "ok").about("mod", names),
+            Ok((code, ..)) => failure(format!("{doing} {named} did not work"), ("Vellum stopped with an error; what it changed was undone where it could be. Try again from Mods.".into(), format!("Vellum ended with code {code}"))).about("mod", names),
+            Err(why) => failure(format!("{doing} {named} did not work"), super::plain::failed(&why)).about("mod", names),
         },
         Err(LinkError::Busy) => return None,
-        Err(e) => Event::new("error", format!("{doing} {named} did not work"), e.to_string(), "bad").about("mod", names),
+        Err(e) => failure(format!("{doing} {named} did not work"), super::plain::of(e)).about("mod", names),
     })
 }
 
@@ -292,12 +277,18 @@ mod tests {
     fn an_action_is_said_with_its_cause_and_a_failure_with_why() {
         let ok = of_action("reapply", &Ok(serde_json::json!({}))).unwrap();
         assert_eq!((ok.kind.as_str(), ok.title.as_str(), ok.mood.as_str()), ("install", "Cloud connection set up again", "ok"));
-        assert!(ok.cause.contains("restarted the interface"));
+        assert!(ok.cause.contains("restarted the reMarkable UI") && ok.details.is_empty());
         let crashed = of_action("restart", &Ok(serde_json::json!({"crashedOnExit": true}))).unwrap();
         assert_eq!(crashed.mood, "warn");
-        let failed = of_action("install-patches", &Err(LinkError::Failed("no room".into()))).unwrap();
+        // a failure says what to do in one sentence; what the tablet said is kept apart, for Details
+        let raw = "the tablet did not run install-patches: sh: can't create /home/root/x: No space left on device";
+        let failed = of_action("install-patches", &Err(LinkError::Failed(raw.into()))).unwrap();
         assert_eq!((failed.kind.as_str(), failed.title.as_str(), failed.mood.as_str()), ("error", "Installing the patches did not work", "bad"));
-        assert!(failed.cause.contains("no room"));
+        assert_eq!(failed.cause, "Installing the patches did not finish on the tablet. Try again; if it fails again, restart the tablet.");
+        assert_eq!(failed.details, raw);
+        let shown = serde_json::to_value(&failed).unwrap();
+        assert_eq!(shown["details"], raw);
+        assert!(serde_json::to_value(&ok).unwrap().get("details").is_none());
         // another action held the tablet, or an action that reads only: nothing to say
         assert!(of_action("restart", &Err(LinkError::Busy)).is_none() && of_action("fetch-templates", &Ok(serde_json::json!({}))).is_none());
     }
@@ -311,6 +302,7 @@ mod tests {
         assert_eq!((many.kind.as_str(), many.title.as_str()), ("remove", "a, b removed"));
         let failed = of_mods("vellum-upgrade", "x", &Ok(out(0, "homecloud-link vellum vellum-upgrade x code=7 ui=running back=taken\n", ""))).unwrap();
         assert_eq!((failed.kind.as_str(), failed.mood.as_str()), ("error", "bad"));
+        assert!(failed.cause.starts_with("Vellum stopped with an error") && failed.details == "Vellum ended with code 7", "{failed:?}");
         let held = out(4, "homecloud-link starts count=2 clear-in=100\n", "homecloud-link: the interface was started 2 times in the last 10 minutes; try again later");
         assert!(of_mods("vellum-add", "x", &Ok(held)).is_none());
         assert!(of_mods("vellum-state", "", &Ok(out(0, "", ""))).is_none());
