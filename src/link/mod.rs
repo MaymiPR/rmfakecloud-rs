@@ -179,6 +179,26 @@ const VELLUM_READ: Duration = Duration::from_secs(60);
 const TAILSCALE_REREAD: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const TAILSCALE_REREAD: Duration = Duration::from_millis(50);
+/// The mark in a tablet's folder of the action that runs on it now, written once the action holds the tablet and
+/// removed when it ends; a server that stops meanwhile leaves it, and its next start says the action did not finish.
+struct Running(Option<PathBuf>);
+
+impl Running {
+    fn mark(links: &Links, device: &str, action: Action) -> Self {
+        Running(links.running_mark(device).filter(|p| std::fs::write(p, action.name()).is_ok()))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// The file in a tablet's folder that names the action running on it.
+const RUNNING: &str = "running";
 /// The dispatcher that reads the clients' config.qml files.
 pub const CONFIGS_DISPATCHER: u32 = 21;
 /// The clients whose config.qml the link writes, by the folder under /home/root/.config each one reads.
@@ -2782,8 +2802,45 @@ impl Links {
         Ok(names)
     }
 
+    /// One action of the link, and its event on the tablet's timeline whatever ended it: refused before it began, the
+    /// tablet out of reach or held by another action, or what the action itself said. Only a busy tablet, where
+    /// nothing happened, leaves none.
     pub async fn run(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
+        let result = self.run_once(device, action, input).await;
+        if !matches!(result, Err(LinkError::NotLinked)) {
+            if let Some(e) = timeline::of_action(action.name(), &result) {
+                self.note(device, e);
+            }
+        }
+        result
+    }
+
+    /// The file that names the action running on a tablet.
+    fn running_mark(&self, device: &str) -> Option<PathBuf> {
+        (valid_device(device) && self.info(device).is_some()).then(|| self.folder(device).join(RUNNING))
+    }
+
+    /// What was running when this server last stopped, on each tablet's timeline as not finished; called once as the
+    /// server starts.
+    pub fn note_interrupted(&self) {
+        let Ok(dirs) = std::fs::read_dir(&self.dir) else { return };
+        for d in dirs.flatten() {
+            let running = d.path().join(RUNNING);
+            let Ok(name) = std::fs::read_to_string(&running) else { continue };
+            let _ = std::fs::remove_file(&running);
+            let device = d.file_name().to_string_lossy().into_owned();
+            let cut = Err(LinkError::Failed("this server stopped while it ran: look at the tablet before you try again".into()));
+            if let Some(e) = timeline::of_action(name.trim(), &cut) {
+                tracing::info!(target: "audit", "tablet link: {} of device {device}: interrupted by a stop of this server", name.trim());
+                self.note(&device, e);
+            }
+        }
+    }
+
+    async fn run_once(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
         let _held = self.hold_after_reads(device, &format!("another action ({})", action.name())).await?;
+        // only the action that holds the tablet marks it, and it lets the mark go before the hold (declared after it)
+        let _running = Running::mark(self, device, action);
         let mut info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
         action.plan_for(&input.upstream).check().map_err(LinkError::Refused)?;
         if matches!(action, Action::Pair | Action::Reapply) && (input.upstream.is_empty() || crate::tablet::redirected(&input.upstream)) {
@@ -3360,16 +3417,12 @@ impl Links {
         // the interface crashed on its way out and was started again: said, not an error
         let crashed = conn.crashed;
         conn.close().await;
-        let result = result.map(|mut v| {
+        result.map(|mut v| {
             if crashed {
                 v["crashedOnExit"] = true.into();
             }
             v
-        });
-        if let Some(e) = timeline::of_action(action.name(), &result) {
-            self.note(device, e);
-        }
-        result
+        })
     }
 
     /// The cloud patches' config.qml onto the tablet with a new token, which works from then on; the one before stops
