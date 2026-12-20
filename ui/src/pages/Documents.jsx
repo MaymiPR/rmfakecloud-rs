@@ -285,13 +285,12 @@ export default function Documents() {
       title: `Put back ${named(items, "items")}?`, does: "It goes back to My files.", tablet: "It is back on the tablet at its next sync.", go: "Put back", steps: ["Putting back"],
       run: (report) => settle(items, (it) => apiService.moveDocument(it.id, ""), report, "Put back", "Not put back:"),
     }),
-    // everything in the trash goes in one request, which also takes what the tablet shows there and can not delete
-    erase: (items, everything) => ask({
-      title: `Delete ${named(items, "items")} forever?`, does: `${items.length > 1 ? `${listed(items)} ` : ""}This can not be undone.`,
+    // only what was chosen and named goes, even with everything chosen: what reaches the trash meanwhile stays
+    erase: (items) => ask({
+      title: `Delete ${named(items, "items")} forever?`,
+      does: [items.length > 1 && listed(items), items.some((i) => i.isFolder) && "A folder goes with what is in it.", "This can not be undone."].filter(Boolean).join(" "),
       tablet: "It goes from its trash at its next sync.", danger: true, go: "Delete forever", steps: ["Deleting"],
-      run: everything
-        ? () => apiService.emptyTrash().then((r) => { setPicked([]); load(); return { done: r.removed === 1 ? "Deleted 1 item" : `Deleted ${r.removed} items` }; })
-        : (report) => settle(items, (it) => apiService.deleteDocument(it.id), report, "Deleted", "Not deleted:"),
+      run: (report) => settle(items, (it) => apiService.deleteDocument(it.id), report, "Deleted", "Not deleted:"),
     }),
   };
 
@@ -452,7 +451,7 @@ export default function Documents() {
   const barActions = inTrash
     ? [
       { label: "Put back", icon: "ccw", disabled: !some, onClick: () => act.putBack(pickedItems) },
-      { label: "Delete forever", icon: "x", danger: true, disabled: !some, onClick: () => act.erase(pickedItems, allPicked) },
+      { label: "Delete forever", icon: "x", danger: true, disabled: !some, onClick: () => act.erase(pickedItems) },
     ]
     : [
       { label: "New folder", icon: "folder", onClick: () => setDialog({ kind: "folder" }) },

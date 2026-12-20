@@ -8,4 +8,5 @@
 
 ### Removed
 
-- The trash has no Empty trash: Select all and Delete forever empty it, and the question names what goes.
+- The trash has no Empty trash: Select all and Delete forever empty it. The question names what goes, and only that
+  goes: what reaches the trash meanwhile stays.
