@@ -143,6 +143,10 @@ class ApiServices {
   pictureOf(doc) {
     return `${constants.ROOT_URL}/documents/${encodeURIComponent(doc.id)}/thumbnail?v=${encodeURIComponent(doc.lastModified || "")}`;
   }
+  // a PDF document's own file, in the byte ranges pdf.js asks for, to draw its first page
+  pdfFileOf(doc) {
+    return `${constants.ROOT_URL}/documents/${encodeURIComponent(doc.id)}/file`;
+  }
   deleteDocument(id) {
     return fetch(`${constants.ROOT_URL}/documents/${id}`, {
       method: "DELETE",

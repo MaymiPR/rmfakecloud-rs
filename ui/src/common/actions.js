@@ -1,4 +1,5 @@
 import apiService from "../services/api.service";
+import { forgetPdfPictures } from "../pages/documents/pdfPicture";
 
 export async function loginUser(dispatch, loginPayload) {
 
@@ -6,6 +7,7 @@ export async function loginUser(dispatch, loginPayload) {
     dispatch({ type: "REQUEST_LOGIN" });
 
     let user = await apiService.login(loginPayload)
+    forgetPdfPictures();
     dispatch({
       type: "LOGIN_SUCCESS",
       payload: { user: user },
@@ -19,5 +21,6 @@ export async function loginUser(dispatch, loginPayload) {
 
 export async function logout(dispatch) {
   await apiService.logout()
+  forgetPdfPictures();
   dispatch({ type: "LOGOUT" });
 }
