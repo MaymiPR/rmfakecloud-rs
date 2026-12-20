@@ -20,12 +20,22 @@ The server keeps its queue, each tablet link, the Mods settings and the Obsidian
 JSON files in the data folder. When one of them is there but its words do not parse (a write cut short on a full
 disk, for example), the server moves it aside as `<name>.broken-<time>` beside it, logs a `level=error` line, starts
 that part again empty and lists the file under **Needs you** for an administrator. The copy aside holds every byte:
-mend it or take it from a backup, stop the server, and put it back under its own name.
+mend it or take it from a backup, stop the server, and put it back under its own name. The log line and the list say
+what kind of fault it is and where (line and column), never the value found there, since a settings or link file can
+hold a password or a token. A tablet's `link.json` moved aside means the tablet is no longer linked: link it again.
 
 When such a file cannot be read at all (a disk error, no permission), or a newer version of the server wrote it, the
 server leaves it where it is and does not use it: the queue and the Mods settings then stop the start, and the
 Paprika connection of that account does not run. Fix the file's owner or permissions, or start the newer version
 again.
+
+### A background task stopped on an error
+
+A background task of the server (the queue, search, the update checks, the S3 mirror, Paprika, Obsidian) that stops
+on an error of its own code logs `panic at <file>:<line>`, is listed under **Needs you** and goes on by itself. The
+error's own words are not logged, since they can quote a value found in a file. To see them, with the backtrace, on
+the server's stderr, set `RUST_BACKTRACE=1` in `.env` and run `docker compose up -d`
+([std::backtrace](https://doc.rust-lang.org/std/backtrace/index.html#environment-variables)).
 
 ## The reMarkable reaches the server
 
