@@ -331,6 +331,7 @@ check("log" in labels and "what happened" not in labels and "updates" not in lab
 # over them (the shell's rail once was, by a shared class name), and the dot shows
 def log_covered():
     return page.evaluate("""() => [...document.querySelectorAll('.k-tl li.ev')].flatMap((li) => {
+      li.scrollIntoView({ block: 'center' });
       const rail = li.querySelector('.rail').getBoundingClientRect(), what = li.querySelector('.what');
       const dot = li.querySelector('.rail .k-dot');
       const bad = [];
@@ -345,14 +346,21 @@ def log_covered():
       }
       return bad.length ? [li.innerText.slice(0, 40) + ': ' + bad.join(', ')] : [];
     })""")
+long_events = [{"at": "2026-12-19T12:00:00Z", "kind": "sync", "title": "Synced 3 documents", "cause": "They changed on the tablet.", "mood": "ok"},
+               {"at": "2026-12-19T11:00:00Z", "kind": "mods", "title": "Could not remove Vellum", "mood": "bad",
+                "cause": "The tablet did not run vellum-uninstall keep: cat: cannot open a file that is not there, and the unit ended without saying how."}]
+page.route("**/ui/api/tablets/*/events*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(long_events)))
+front()
+page.locator(".k-tl li.ev").first.wait_for(timeout=15000)
 for w in (1600, 1280, 1000, 800, 375):
     page.set_viewport_size({"width": w, "height": 900})
     page.wait_for_timeout(300)
     page.locator(".k-tl li.ev").first.scroll_into_view_if_needed()
     page.wait_for_timeout(200)
     covered = log_covered()
-    check(page.locator(".k-tl li.ev").count() > 0 and covered == [], "at %d px each Log line is whole and uncovered: %s" % (w, covered))
+    check(page.locator(".k-tl li.ev").count() == 2 and covered == [], "at %d px each Log line is whole and uncovered: %s" % (w, covered))
 page.set_viewport_size({"width": 1280, "height": 800})
+page.unroute("**/ui/api/tablets/*/events*")
 # six cards, or five when Mods is not set up (the connection not added, or the tablet without xovi and Vellum): the
 # five fill their rows, three and then two sharing a row, and two to a row when narrow, the last across both
 def boxes():
