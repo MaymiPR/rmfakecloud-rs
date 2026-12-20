@@ -60,7 +60,7 @@ a.k-row:hover, button.k-row:hover, summary.k-row:hover { background: var(--c-hov
 
 /* chips, check, star, dot, status, tag, progress, result, notice, empty, loading */
 .k-chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.k-chip { height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--c-line-strong); background: transparent; color: var(--c-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.k-chip { height: 30px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--c-line-strong); background: transparent; color: var(--c-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .k-chip:hover { color: var(--c-text); background: var(--c-hover); }
 .k-chip.on { background: var(--c-accent-soft); color: var(--c-accent); border-color: transparent; font-weight: 500; }
 .k-chip .n { color: var(--c-faint); font-size: var(--fs-xs); }
@@ -74,7 +74,7 @@ a.k-row:hover, button.k-row:hover, summary.k-row:hover { background: var(--c-hov
 .k-dot.ok { background: var(--c-ok); } .k-dot.warn { background: var(--c-warn); } .k-dot.bad { background: var(--c-bad); } .k-dot.busy { background: var(--c-accent); animation: k-pulse 1.4s ease-in-out infinite; }
 @keyframes k-pulse { 50% { opacity: 0.35; } }
 .k-status { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-sm); color: var(--c-muted); white-space: nowrap; }
-.k-tag { display: inline-flex; align-items: center; font-size: var(--fs-xs); padding: 1px 8px; border-radius: var(--r-pill); background: var(--c-raised); color: var(--c-muted); border: 1px solid var(--c-line); white-space: nowrap; }
+.k-tag { display: inline-flex; align-items: center; font-size: var(--fs-xs); padding: 1px 8px; border-radius: var(--r-sm); background: var(--c-raised); color: var(--c-muted); border: 1px solid var(--c-line); white-space: nowrap; }
 .k-tag.accent { background: var(--c-accent-soft); color: var(--c-accent); border-color: transparent; }
 .k-tag.warn { color: var(--c-warn); background: var(--c-warn-soft); border-color: transparent; }
 .k-tag.bad { color: var(--c-bad); background: var(--c-bad-soft); border-color: transparent; }
