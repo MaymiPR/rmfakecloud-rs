@@ -147,6 +147,9 @@ export default function Documents() {
   // the action asked about now: its dialog, then its progress and result in one place under the path
   const [pending, setPending] = useState(null);
   const ask = (spec, confirm = true) => setPending({ spec, confirm, key: Date.now() });
+  // the list and the reader each draw the pending action: going from one to the other would ask it again
+  const { pathname } = useLocation();
+  useEffect(() => setPending(null), [pathname]);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef(null);
   const dragDepth = useRef(0);
@@ -217,8 +220,7 @@ export default function Documents() {
       const what = there.length === 1 ? `"${there[0].file.name}"` : `${there.length} documents`;
       ask({
         title: `Replace ${what}?`,
-        does: `${there.length === 1 ? "It is" : "They are"} already in the cloud. The new file is uploaded first; then the one in the cloud, with what was written on it since, goes to the trash, where it can be put back.`,
-        tablet: "It gets the new file at its next sync. Nothing is lost: the old one waits in the trash.",
+        tablet: "It gets the new file at its next sync. The old one goes to the trash.",
         danger: true, go: "Replace", steps: ["Uploading the new file", "Moving the old one to the trash"],
         run: async (report) => {
           const r = await runEach(there.map((t) => ({ ...t, name: t.file.name })), async (t) => {
@@ -274,7 +276,7 @@ export default function Documents() {
     move: (items) => setDialog({ kind: "move", items }),
     share: (items) => setDialog({ kind: "share", items }),
     archive: (items, after) => ask({
-      title: `Archive ${named(items)}?`, does: "It stays on this server. Restore it from Archive at any time.",
+      title: `Archive ${named(items)}?`,
       tablet: "It leaves the tablet at its next sync.", go: "Archive", steps: ["Archiving"],
       run: (report) => settle(items, (it) => apiService.archiveDocument(it.id), report, "Archived", "Not archived:", after),
     }),
@@ -282,15 +284,16 @@ export default function Documents() {
       title: `Move ${named(items, "items")} to the trash?`, tablet: "It goes to the tablet's trash at its next sync.", go: "Move to trash", steps: ["Moving to the trash"],
       run: (report) => settle(items, (it) => apiService.moveDocument(it.id, "trash"), report, "Moved to trash:", "Not moved:", after),
     }, false),
-    putBack: (items) => ask({
-      title: `Put back ${named(items, "items")}?`, does: "It goes back to My files.", tablet: "It is back on the tablet at its next sync.", go: "Put back", steps: ["Putting back"],
-      run: (report) => settle(items, (it) => apiService.moveDocument(it.id, ""), report, "Put back", "Not put back:"),
+    restore: (items) => ask({
+      title: `Restore ${named(items, "items")}?`, tablet: "It is back on the tablet at its next sync.", go: "Restore", steps: ["Restoring"],
+      run: (report) => settle(items, (it) => apiService.moveDocument(it.id, ""), report, "Restored", "Not restored:"),
     }),
     // only what was chosen and named goes, even with everything chosen: what reaches the trash meanwhile stays
     erase: (items) => ask({
       title: `Delete ${named(items, "items")} forever?`,
-      does: [items.length > 1 && listed(items), items.some((i) => i.isFolder) && "A folder goes with what is in it.", "This can not be undone."].filter(Boolean).join(" "),
+      does: [items.length > 1 && listed(items), items.some((i) => i.isFolder) && "A folder goes with what is in it."].filter(Boolean).join(" "),
       tablet: "It goes from its trash at its next sync.", danger: true, go: "Delete forever", steps: ["Deleting"],
+      requires: "This can not be undone",
       run: (report) => settle(items, (it) => apiService.deleteDocument(it.id), report, "Deleted", "Not deleted:"),
     }),
   };
@@ -302,9 +305,7 @@ export default function Documents() {
     return (
       <div className="page docs">
         <Group>
-          <Empty icon="doc" title="This document is not here any more" action={<LinkButton to="/documents" variant="primary">Go to My files</LinkButton>}>
-            It may have been deleted, archived or moved to the trash.
-          </Empty>
+          <Empty icon="doc" title="This document is not here any more" action={<LinkButton to="/documents" variant="primary">Go to My files</LinkButton>} />
         </Group>
       </div>
     );
@@ -451,7 +452,7 @@ export default function Documents() {
   const some = pickedItems.length > 0;
   const barActions = inTrash
     ? [
-      { label: "Put back", icon: "ccw", disabled: !some, onClick: () => act.putBack(pickedItems) },
+      { label: "Restore", icon: "ccw", disabled: !some, onClick: () => act.restore(pickedItems) },
       { label: "Delete forever", icon: "x", danger: true, disabled: !some, onClick: () => act.erase(pickedItems) },
     ]
     : [
@@ -490,8 +491,8 @@ export default function Documents() {
       {inTrash && <h1 className="sr-only">Trash</h1>}
 
       {pendingAction}
-      <HeldLibrary onChanged={load} />
-      {busy && <div className="docs-busy"><Progress step={busy} detail="They reach the tablet at its next sync." /></div>}
+      <HeldLibrary onChanged={load} ask={ask} />
+      {busy && <div className="docs-busy"><Progress step={busy} /></div>}
 
       <ActionBar actions={barActions} count={pickedItems.length} total={rows.length}
         onAll={() => setPicked(allPicked ? [] : rows.map((r) => r.id))}>
@@ -503,9 +504,9 @@ export default function Documents() {
 
       {rows.length === 0 && textDocs.length > 0 ? null : rows.length === 0 ? (
         <Group>
-          {inTrash ? <Empty icon="trash" title="The trash is empty">Deleted documents wait here.</Empty>
-            : searching ? <Empty icon="search" title={`Nothing is called "${query.trim()}"`}>Search looks at the names of all your documents and folders, and at the text in them.</Empty>
-              : <Empty icon="files" title={folder ? "This folder is empty" : "No documents yet"}>Drop PDF or EPUB files here, or upload them. They reach your tablet at its next sync.</Empty>}
+          {inTrash ? <Empty icon="trash" title="The trash is empty" />
+            : searching ? <Empty icon="search" title={`Nothing is called "${query.trim()}"`} />
+              : <Empty icon="files" title={folder ? "This folder is empty" : "No documents yet"} />}
         </Group>
       ) : (
         <>
