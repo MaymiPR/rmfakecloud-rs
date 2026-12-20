@@ -71,7 +71,7 @@ export function Piece({ over, icon, title, piece, extra, name, busy, current, co
 const act = (device, action, replace, anyway, later) => apiService.runTabletAction(device, action, replace, anyway, later);
 
 // each package's icon: its project's own
-const ICONS = { keepawake: "sleep", tripletap: "tripletap", obsidian: "rmobsidian", paprika: "rmpaprika", converter: "rmfakecloud", tailscale: "link" };
+const ICONS = { keepawake: "rmkeepawake", tripletap: "tripletap", obsidian: "rmobsidian", paprika: "rmpaprika", converter: "rmfakecloud", tailscale: "tailscale" };
 
 // Where the buttons are: Mods once the Mods connection is added on this server and the tablet has xovi or Vellum (its
 // Mods tab shows), else Tools.
@@ -111,7 +111,8 @@ export default function ServerPackages({ device, link, name, busy, onLinks, plac
         const piece = pieces[p.field];
         const untried = p.tried && link.tested === false;
         const extra = [
-          p.rust ? rustTool(piece, p.rust) : "",
+          // the row is named after the package, so no "By ..." line: only what the person has to do
+          p.rust ? rustTool(piece, p.rust, false) : "",
           untried && !link.anyway ? `Not tested on ${link.version}.` : "",
           p.field === "converter" && piece && piece.state !== "none" && sys.webui === "false" ? "Needs the USB web interface on, in its Storage settings." : "",
         ].filter(Boolean).join(" ");
