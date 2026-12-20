@@ -83,7 +83,7 @@ async fn shutdown_signal() {
 }
 
 /// The file in the data folder that the running server holds locked.
-const LOCK_FILE: &str = "rmfakecloud.lock";
+pub(crate) const LOCK_FILE: &str = "rmfakecloud.lock";
 
 /// One server per data folder: its queue, its runners, its tablet links and pairing codes live in its memory, so a
 /// second server on the same folder would run each tablet action and each Obsidian pass twice. The lock is the

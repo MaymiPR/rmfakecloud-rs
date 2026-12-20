@@ -63,13 +63,35 @@ pub fn problems() -> Vec<Problem> {
     PROBLEMS.lock().clone()
 }
 
-fn note(file: &Path, aside: Option<&Path>, error: String) {
+/// Lists a file that was not read; answers whether it is new, so that a refused file read again and again (on every
+/// request) is logged once and not each time.
+fn note(file: &Path, aside: Option<&Path>, error: String) -> bool {
     let file = file.display().to_string();
     let mut list = PROBLEMS.lock();
+    let again = aside.is_none() && list.iter().any(|p| p.aside.is_none() && p.file == file && p.error == error);
     list.retain(|p| p.aside.is_some() || p.file != file);
     list.push(Problem { file, aside: aside.map(|a| a.display().to_string()), error, at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true) });
     if list.len() > 100 {
         list.remove(0);
+    }
+    !again
+}
+
+/// What is wrong with a file that does not parse, by its kind and place only. serde's own message quotes the value it
+/// met ("invalid type: string \"...\""), and in a config or link file that value can be a password, a token or the
+/// link's proof: it never reaches the log, the Needs you list or the health report.
+fn kind_of(e: &serde_json::Error) -> String {
+    use serde_json::error::Category;
+    let kind = match e.classify() {
+        Category::Io => "a read error",
+        Category::Syntax => "not JSON",
+        Category::Data => "a value of the wrong type or a missing field",
+        Category::Eof => "cut short",
+    };
+    if e.line() == 0 {
+        kind.to_string()
+    } else {
+        format!("{kind} at line {}, column {}", e.line(), e.column())
     }
 }
 
@@ -79,8 +101,9 @@ pub fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, Unreadable> {
         Ok(d) => d,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {
-            tracing::error!("{} cannot be read, so it is not used: {e}", path.display());
-            note(path, None, e.to_string());
+            if note(path, None, e.to_string()) {
+                tracing::error!("{} cannot be read, so it is not used: {e}", path.display());
+            }
             return Err(Unreadable::Io(path.to_path_buf(), e));
         }
     };
@@ -88,17 +111,19 @@ pub fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, Unreadable> {
         Ok(v) => {
             let format = v.get("format").and_then(|f| f.as_u64()).unwrap_or(1);
             if format > FORMAT {
-                tracing::error!("{} was written by a newer server (format {format}); it is left as it is and not used", path.display());
                 let refused = Unreadable::Newer(path.to_path_buf(), format);
-                note(path, None, refused.to_string());
+                if note(path, None, refused.to_string()) {
+                    tracing::error!("{} was written by a newer server (format {format}); it is left as it is and not used", path.display());
+                }
                 return Err(refused);
             }
-            match serde_json::from_value::<T>(v) {
+            // read from the words again, not from `v`, so that a wrong value's error has its line and column
+            match serde_json::from_slice::<T>(&data) {
                 Ok(t) => return Ok(Some(t)),
-                Err(e) => e.to_string(),
+                Err(e) => kind_of(&e),
             }
         }
-        Err(e) => e.to_string(),
+        Err(e) => kind_of(&e),
     };
     put_aside(path, &error)?;
     Ok(None)
@@ -121,8 +146,9 @@ fn put_aside(path: &Path, error: &str) -> Result<(), Unreadable> {
         aside = path.with_file_name(format!("{name}.broken-{}-{n}", now.format("%Y%m%dT%H%M%SZ")));
     }
     if let Err(e) = std::fs::rename(path, &aside) {
-        tracing::error!("{} cannot be read ({error}) and cannot be moved aside: {e}", path.display());
-        note(path, None, format!("{error}; it cannot be moved aside: {e}"));
+        if note(path, None, format!("{error}; it cannot be moved aside: {e}")) {
+            tracing::error!("{} cannot be read ({error}) and cannot be moved aside: {e}", path.display());
+        }
         return Err(Unreadable::Io(path.to_path_buf(), e));
     }
     tracing::error!("{} cannot be read ({error}): kept as {}, and this server starts it again empty", path.display(), aside.display());
@@ -189,6 +215,36 @@ mod tests {
         std::fs::write(&p, r#"{"a": "three"}"#).unwrap();
         assert!(load::<S>(&p).unwrap().is_none());
         assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 2);
+    }
+
+    /// serde's message for a wrong type quotes the value; only the kind and place are kept, never the value.
+    #[test]
+    fn a_value_of_the_wrong_type_is_never_quoted() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("link.json");
+        let secret = "proof-CHANGE_ME-5f3a9c";
+        std::fs::write(&p, format!("{{\n  \"a\": \"{secret}\"\n}}")).unwrap();
+        assert!(load::<S>(&p).unwrap().is_none());
+        let listed = problems().into_iter().find(|k| k.file == p.display().to_string()).expect("listed");
+        assert_eq!(listed.error, "a value of the wrong type or a missing field at line 2, column 31");
+        assert!(!format!("{listed:?}").contains(secret));
+        // a value that breaks the JSON itself is not quoted either
+        std::fs::write(&p, format!("{{\"a\": {secret}}}")).unwrap();
+        assert!(load::<S>(&p).unwrap().is_none());
+        let all = format!("{:?}", problems());
+        assert!(!all.contains(secret) && !all.contains("proof"), "{all}");
+    }
+
+    /// A refused file is listed once however often it is read, so its error is logged once.
+    #[test]
+    fn a_file_refused_again_is_noted_once() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        std::fs::write(&p, r#"{"format": 9}"#).unwrap();
+        let refused = || Unreadable::Newer(p.clone(), 9).to_string();
+        assert!(note(&p, None, refused()));
+        assert!(!note(&p, None, refused()));
+        assert!(note(&p, None, "another error".into()));
     }
 
     #[test]

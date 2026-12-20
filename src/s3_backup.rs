@@ -91,7 +91,7 @@ fn left_out(parts: &[&str]) -> bool {
     if [".transfer-", ".download-", ".installing-", ".write-check.", ".jwt.key.", ".obsidian-"].iter().any(|s| name.starts_with(s)) {
         return true;
     }
-    if [".tree", ".crc32c", "update-check.json", "os-ready.json", SENT_FILE, "rmfakecloud.db-wal", "rmfakecloud.db-shm", "rmfakecloud.db-journal"].contains(&name) {
+    if [".tree", ".crc32c", "update-check.json", "os-ready.json", SENT_FILE, crate::LOCK_FILE, "rmfakecloud.db-wal", "rmfakecloud.db-shm", "rmfakecloud.db-journal"].contains(&name) {
         return true;
     }
     match parts {
@@ -1286,6 +1286,7 @@ mod tests {
             "rmfakecloud.db-wal",
             "rmfakecloud.db-shm",
             ".s3-sent.json",
+            "rmfakecloud.lock",
             "update-check.json",
             ".write-check.1.2",
             "users/../jwt.key",

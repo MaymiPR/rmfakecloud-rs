@@ -100,11 +100,11 @@ fn loop_panics(loops: std::collections::BTreeMap<String, crate::supervise::Loop>
     loops
         .into_iter()
         .filter_map(|(name, l)| {
-            let (words, at) = l.last_panic?;
+            let (place, at) = l.last_panic?;
             let times = if l.panics == 1 { "once".to_string() } else { format!("{} times", l.panics) };
             Some(json!({
                 "id": format!("server:loop:{name}"), "who": "Server", "kind": "server", "title": format!("The {name} work stopped on an error {times}"),
-                "why": format!("It goes on by itself. Last at {at}: {words}. The server log has the details."), "at": at,
+                "why": format!("It goes on by itself. Last at {at}, in {place}. The server log has the details."), "at": at,
                 "fix": {"href": "/settings/server", "label": "Look"},
             }))
         })
@@ -137,26 +137,26 @@ mod tests {
     fn a_kept_file_that_was_not_read_needs_the_administrator() {
         let data = std::path::Path::new("/data");
         let problems = vec![
-            crate::kept::Problem { file: "/data/queue.json".into(), aside: Some("/data/queue.json.broken-20261220T100000Z".into()), error: "EOF while parsing".into(), at: "2026-12-20T10:00:00Z".into() },
+            crate::kept::Problem { file: "/data/queue.json".into(), aside: Some("/data/queue.json.broken-20261220T100000Z".into()), error: "cut short at line 3, column 1".into(), at: "2026-12-20T10:00:00Z".into() },
             crate::kept::Problem { file: "/data/mods/settings.json".into(), aside: None, error: "Permission denied".into(), at: "2026-12-20T10:01:00Z".into() },
         ];
         let items = kept_problems(data, problems);
         assert_eq!(items.len(), 2);
         assert_eq!((items[0]["title"].as_str(), items[0]["kind"].as_str()), (Some("mods/settings.json could not be read"), Some("server")));
         assert_eq!(items[0]["why"], "Left as it is and not used: Permission denied.");
-        assert_eq!(items[1]["why"], "Kept as queue.json.broken-20261220T100000Z and started again empty (EOF while parsing).");
+        assert_eq!(items[1]["why"], "Kept as queue.json.broken-20261220T100000Z and started again empty (cut short at line 3, column 1).");
     }
 
-    /// A loop that panicked is listed with how often and its last words; one that never did is not.
+    /// A loop that panicked is listed with how often and where, never its words; one that never did is not.
     #[test]
     fn a_background_loop_that_panicked_needs_the_administrator() {
         let mut loops = std::collections::BTreeMap::new();
         loops.insert("queue".to_string(), crate::supervise::Loop { last_pass: Some("2026-12-20T10:00:00Z".into()), ..Default::default() });
-        loops.insert("search".to_string(), crate::supervise::Loop { panics: 2, last_panic: Some(("index out of range".into(), "2026-12-20T10:05:00Z".into())), ..Default::default() });
+        loops.insert("search".to_string(), crate::supervise::Loop { panics: 2, last_panic: Some(("src/search.rs:120".into(), "2026-12-20T10:05:00Z".into())), ..Default::default() });
         let items = loop_panics(loops);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["title"], "The search work stopped on an error 2 times");
-        assert_eq!(items[0]["why"], "It goes on by itself. Last at 2026-12-20T10:05:00Z: index out of range. The server log has the details.");
+        assert_eq!(items[0]["why"], "It goes on by itself. Last at 2026-12-20T10:05:00Z, in src/search.rs:120. The server log has the details.");
     }
 
     /// With nothing waiting the list is empty; a passcode reset asked on a tablet is its owner's alone, with the
