@@ -282,8 +282,12 @@ export function Switch({ checked, onChange, label, disabled }) {
   );
 }
 
-export function Check({ checked, onChange, label }) {
-  return <input type="checkbox" className="k-check" checked={!!checked} aria-label={label} onChange={(e) => onChange(e.target.checked)} />;
+// `mixed`: some but not all are chosen, drawn as a dash and told to a screen reader as "mixed"
+export function Check({ checked, mixed = false, onChange, label }) {
+  return (
+    <input type="checkbox" className="k-check" checked={!!checked} aria-label={label} onChange={(e) => onChange(e.target.checked)}
+      ref={(el) => { if (el) el.indeterminate = !checked && mixed; }} />
+  );
 }
 
 export function Star({ on, onChange, label }) {
