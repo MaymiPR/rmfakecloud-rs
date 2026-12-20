@@ -4,7 +4,8 @@
 ; server's line ("rmfakecloud-rs: connected (1.1.0, 450659f)"); what the button does and the result it shows stay the
 ; reMarkable's. While the reMarkable syncs it reads "rmfakecloud-rs: syncing (...)". Under it, a panel "Obsidian sync"
 ; says how the server's Obsidian sync stands and holds its switch (on while it runs, off while it is paused), and a
-; panel "Paprika sync" how the Paprika sync stands. Each shows only when the server says the account has that sync.
+; panel "Paprika sync" how the Paprika sync stands, with the switch of its "Pause everything" the same way. Each shows
+; only when the server says the account has that sync.
 ; "Archive to server" takes the selected documents off the reMarkable, one after the other; they wait on the server's
 ; Archive page, where Restore brings them back. One notice at the end counts them.
 ;
@@ -134,6 +135,20 @@ AFFECT /qml/device/view/settings/Cloud.qml
                                 });
                             }
 
+                            // "Pause everything" of the Paprika sync, the same setting as on the server's Paprika page
+                            function setPaprikaPaused(to) {
+                                if (!alive || !loadSettings() || busy) return;
+                                busy = true;
+                                ask("POST", "/pause", { "paused": to, "sync": "paprika" }, function (code, answer) {
+                                    busy = false;
+                                    refresh();
+                                });
+                            }
+
+                            function paprikaPaused() {
+                                return paprika !== null && paprika.paused === true;
+                            }
+
                             // the reMarkable's own sync, live: it needs no question to the server
                             function tabletSyncing() {
                                 return typeof DocumentSync !== "undefined" && DocumentSync !== null && DocumentSync.isSyncing === true;
@@ -239,6 +254,12 @@ AFFECT /qml/device/view/settings/Cloud.qml
                             Layout.fillWidth: true
                             label: qsTr("Paprika sync")
                             description: homeCloud.paprikaLine()
+                            // on while the sync runs, as the Obsidian sync's
+                            action: ArkControls.Toggle {
+                                checked: !homeCloud.paprikaPaused()
+                                enabled: !homeCloud.busy
+                                onClicked: homeCloud.setPaprikaPaused(!homeCloud.paprikaPaused())
+                            }
                         }
                     }
                 END TRAVERSE

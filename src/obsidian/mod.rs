@@ -1167,20 +1167,36 @@ fn no_store(mut r: Response) -> Response {
 #[derive(Deserialize)]
 struct PauseReq {
     paused: bool,
+    /// "paprika" for the Paprika sync; none, as panels from before it send, for the Obsidian sync
+    #[serde(default)]
+    sync: Option<String>,
 }
 
 /// POST /api/v1/pause (also /obsidian/api/pause) {"paused": true|false} with a token: the switch of the "Obsidian sync" panel on Home cloud,
-/// the same setting as "Pause everything" on the web ui's Obsidian page. Answers {"ok", "paused"}.
+/// the same setting as "Pause everything" on the web ui's Obsidian page. With "sync": "paprika" the switch of the
+/// "Paprika sync" panel, "Pause everything" on the Paprika page; only the token of a reMarkable paired with the
+/// account turns it. Answers {"ok", "paused"}.
 async fn tablet_pause(State(app): State<S>, headers: HeaderMap, body: Bytes) -> Response {
-    let r = match tablet_user(&app, &headers) {
-        Ok((_, Some(r))) => r,
-        Ok((_, None)) => return err(StatusCode::NOT_FOUND, "this account has no Obsidian sync"),
+    let (uid, r) = match tablet_user(&app, &headers) {
+        Ok(x) => x,
         Err(resp) => return resp,
     };
     let p: PauseReq = match serde_json::from_slice(&body) {
         Ok(p) => p,
         Err(e) => return err(StatusCode::BAD_REQUEST, e),
     };
+    match p.sync.as_deref() {
+        None | Some("obsidian") => {}
+        Some("paprika") => {
+            return match app.paprika.set_paused(&uid, p.paused) {
+                None => err(StatusCode::NOT_FOUND, "this account has no Paprika sync"),
+                Some(Ok(paused)) => no_store(Json(json!({"ok": true, "paused": paused})).into_response()),
+                Some(Err(x)) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("{x:#}")),
+            };
+        }
+        Some(_) => return err(StatusCode::BAD_REQUEST, "sync is obsidian or paprika"),
+    }
+    let Some(r) = r else { return err(StatusCode::NOT_FOUND, "this account has no Obsidian sync") };
     r.menu_asked("Pause from the Home cloud panel");
     let mut g = match tokio::time::timeout(Duration::from_secs(60), r.engine.lock()).await {
         Ok(g) => g,
