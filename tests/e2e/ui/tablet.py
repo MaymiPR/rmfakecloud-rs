@@ -327,6 +327,41 @@ page.locator(".ov-cards .k-tile[aria-label=Upgrades]").wait_for(timeout=15000)
 page.locator(".what-happened").wait_for(timeout=15000)
 labels = [t.strip().lower() for t in page.locator(".k-label").all_inner_texts()]
 check("log" in labels and "what happened" not in labels and "updates" not in labels, "What happened is the Log, and Updates is a card: %s" % labels)
+# six cards, or five when Mods is not set up (the connection not added, or the tablet without xovi and Vellum): the
+# five fill their rows, three and then two sharing a row, and two to a row when narrow, the last across both
+def boxes():
+    page.wait_for_timeout(400)
+    return [(t.get_attribute("aria-label"), *(round(v) for v in (lambda b: (b["x"], b["y"], b["x"] + b["width"]))(t.bounding_box()))) for t in page.locator(".ov-cards .k-tile").all()]
+def overview_with(added, system):
+    page.route("**/ui/api/mods", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"added": added, "tablets": [{"device": device, "upgrades": 0, "readAt": None}]})))
+    if system is None:
+        mine.pop("system", None)
+    else:
+        mine["system"] = system
+    front()
+    page.locator(".ov-cards .k-tile[aria-label=Upgrades]").wait_for(timeout=15000)
+    if added and system is None:
+        page.locator(".ov-cards .k-tile[aria-label=Mods]").wait_for(timeout=15000)
+    page.wait_for_timeout(600)
+    b = boxes()
+    page.unroute("**/ui/api/mods")
+    return b
+six = overview_with(True, None)
+check([n for n, *_ in six][3] == "Mods" and len(six) == 6 and len({y for _, _, y, _ in six[:3]}) == 1 and len({y for _, _, y, _ in six[3:]}) == 1
+      and [x for _, x, _, _ in six[:3]] == [x for _, x, _, _ in six[3:]], "six cards: two rows of three, in one grid: %s" % six)
+for why, added, system in [("the Mods connection not added", False, None), ("a tablet without xovi or Vellum", True, {"xovi": "no", "vellum": "no"})]:
+    five = overview_with(added, system)
+    row1, row2 = five[:3], five[3:]
+    check(len(five) == 5 and "Mods" not in [n for n, *_ in five] and len({y for _, _, y, _ in row1}) == 1 and len({y for _, _, y, _ in row2}) == 1
+          and row2[0][1] == row1[0][1] and abs(row2[1][3] - row1[2][3]) <= 1 and abs((row2[0][3] - row2[0][1]) - (row2[1][3] - row2[1][1])) <= 1,
+          "with %s, no Mods card, and the five fill their rows: three, then two sharing the row: %s" % (why, five))
+page.set_viewport_size({"width": 800, "height": 800})
+five = overview_with(False, None)
+check(len({y for _, _, y, _ in five}) == 3 and five[4][1] == five[0][1] and abs(five[4][3] - five[1][3]) <= 1, "at 800 px five cards are two, two, and the last across the row: %s" % five)
+six = overview_with(True, None)
+check(len({y for _, _, y, _ in six}) == 3 and abs(six[5][3] - six[1][3]) <= 1 and six[5][1] > six[0][1], "at 800 px six cards are three rows of two: %s" % six)
+page.set_viewport_size({"width": 1280, "height": 800})
+mine.pop("system", None)
 shot("tablet-closed")
 page.goto(base + "/tablet/" + device + "/cloud")
 page.locator(".tools-tab .k-status").first.wait_for(timeout=15000)
@@ -399,7 +434,7 @@ patchrow = TOOLS_ROW("Home cloud patches")
 check(tbuttons("Home cloud patches") == ["Reinstall"] and tmarks("Home cloud patches") == ["Installed"] and patchrow.locator(".k-dot.ok").count() == 1, "installed at the pinned version: Installed in green, with a quiet Reinstall")
 check(tbuttons("Reconnect") == ["Reconnect"] and tbuttons("Syncing") == ["Sync now"] and TOOLS_ROW("Health check").get_by_role("button", name="Check now").count() == 1,
       "the Tools tab opens on the health check, then Syncing with Sync now and Reconnect for after a software update")
-check(FOLDERS() == ["Link to this server", "Extras from this server", "On the tablet", "This tablet"], "with nothing read on the tablet, four folders, the tablet itself last: %s" % FOLDERS())
+check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "This tablet"], "with nothing read on the tablet, four folders, the tablet itself last: %s" % FOLDERS())
 # a folder: one line while closed, saying whether it needs you; opening one closes the others
 tab = folder("Tools")
 heads = page.locator(".k-foldg-head")
@@ -537,8 +572,8 @@ ready_now()
 mine["pieces"].update({"obsidian": {"state": "current", "installed": "1a2b3c4d", "pinned": "1a2b3c4d"}, "paprika": {"state": "current", "installed": "0.4.0", "pinned": "0.4.0"}})
 tab = folder("Tools")
 tools_text("The tablet's token no longer works.")
-check(tmarks("Home cloud patches") == ["Connected"] and tmarks("rmPaprika app") == ["Token refused"] and tmarks("Send to vault") == ["Connected"] and TOOLS_ROW("Send to vault").get_by_role("button").count() == 0,
-      "a working token says Connected with no button, a refused one Token refused: %s %s" % (tmarks("Send to vault"), tmarks("rmPaprika app")))
+check(tmarks("Home cloud patches") == ["Connected"] and tmarks("rmPaprika app") == ["Token refused"] and tmarks("rmObsidian patches") == ["Connected"] and TOOLS_ROW("rmObsidian patches").get_by_role("button").count() == 0,
+      "a working token says Connected with no button, a refused one Token refused: %s %s" % (tmarks("rmObsidian patches"), tmarks("rmPaprika app")))
 repaired = []
 page.route("**/actions/repair-config*", lambda r: (repaired.append(r.request.url), r.fulfill(status=200, content_type="application/json", body='{"client": "rmpaprika", "restarted": true, "mods": true}')))
 TOOLS_ROW("rmPaprika app").get_by_role("button", name="Repair").click()
@@ -564,14 +599,14 @@ check(tmarks("Mods") == ["Not set up"] and howto.get_attribute("href") == "https
       and howto.get_attribute("target") == "_blank" and "noopener" in howto.get_attribute("rel"), "with no mods on the tablet, Extras has Mods, Not set up, with How to set up")
 # the extras show their projects' own icons
 check(all(tab.locator(".k-row .ri.brand svg[data-brand=%s]" % b).count() == 1 for b in ["rmobsidian", "rmpaprika", "tripletap", "rmfakecloud"]),
-      "Triple-tap, Send to vault, the rmPaprika app and Convert show their repositories' own icons")
+      "Triple-tap, rmObsidian patches, the rmPaprika app and Convert show their repositories' own icons")
 pieces_ran = []
 page.route("**/actions/install-*", lambda r: (pieces_ran.append(r.request.url.rsplit("/", 1)[1]), r.fulfill(status=200, content_type="application/json", body="{}")))
-TOOLS_ROW("2 updates for extras").get_by_role("button", name="Update all").click()
+TOOLS_ROW("2 updates for server packages").get_by_role("button", name="Update all").click()
 asked = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Update all").click()
-page.locator(".k-result", has_text="Updated Send to vault, Convert").wait_for(timeout=15000)
-check("Send to vault 1a2b3c4d to 5e6f7a8b" in asked and "Convert 07b208e5 to 99aa88bb" in asked and "restarts its app once, after the last" in asked and "rmPaprika" not in asked,
+page.locator(".k-result", has_text="Updated rmObsidian patches, Convert").wait_for(timeout=15000)
+check("rmObsidian patches 1a2b3c4d to 5e6f7a8b" in asked and "Convert 07b208e5 to 99aa88bb" in asked and "restarts its app once, after the last" in asked and "rmPaprika" not in asked,
       "Update all names each installed extra with an update and its versions, and none that is not installed: %s" % asked)
 check(pieces_ran == ["install-obsidian?later=true", "install-converter"], "one run: each extra but the last written without a restart, the last one restarts once: %s" % pieces_ran)
 page.unroute("**/actions/install-*")
@@ -876,10 +911,24 @@ asked = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Use it").click()
 page.locator(".k-result", has_text="Sleep screen set").wait_for(timeout=10000)
 check("sleep.png" in asked and "restarts its app once" in asked and acted[-1] == ("PUT", device + "/sleep-screen"), "Change sends the PNG once confirmed: %s" % acted)
+check(tmarks("Sleep screen") == ["Custom"] and tbuttons("Sleep screen")[:1] == ["Reset"], "a picture set: the state word Custom, and Reset: %s %s" % (tmarks("Sleep screen"), tbuttons("Sleep screen")))
 n = len(acted)
-TOOLS_ROW("Sleep screen").get_by_role("button", name="Use its own").click()
+TOOLS_ROW("Sleep screen").get_by_role("button", name="Reset").click()
 page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
-check(len(acted) == n, "Use its own asks first, and does nothing when declined")
+check(len(acted) == n, "Reset asks first, and does nothing when declined")
+TOOLS_ROW("Sleep screen").get_by_role("button", name="Reset").click()
+page.locator("dialog[open]").get_by_role("button", name="Reset").click()
+TOOLS_ROW("Sleep screen").locator(".k-status", has_text="Default").wait_for(timeout=10000)
+check(acted[-1] == ("POST", device + "/actions/sleep-screen-reset") and tmarks("Sleep screen") == ["Default"] and "Reset" not in tbuttons("Sleep screen"),
+      "Reset puts the tablet's own back: the state word Default, and only Choose: %s %s" % (acted[-1:], tbuttons("Sleep screen")))
+# one grid for every Tools row: the state words start in one column, and the buttons and switches end in one line
+open_folder("On the tablet")
+edges = page.evaluate("""() => [...document.querySelectorAll('.tools-tab .k-foldg.open .k-foldg-rows > .k-row')].map((r) => {
+  const x = r.querySelector(':scope > .x'), m = r.querySelector(':scope > .m');
+  return [x ? Math.round(x.getBoundingClientRect().right) : null, m ? Math.round(m.getBoundingClientRect().left) : null]; })""")
+ends = {e[0] for e in edges if e[0] is not None}
+starts = {e[1] for e in edges if e[1] is not None}
+check(len(ends) == 1 and len(starts) <= 1, "On the tablet: every row's controls end at one line, and its state words start at one: %s" % edges)
 for r in ["**/actions/stock-start", "**/actions/rebuild-hashtable", "**/actions/sleep-screen-reset", "**/sleep-screen"]:
     page.unroute(r)
 shot("tablet-interface")
@@ -895,12 +944,22 @@ page.unroute("**/ui/api/devices/*")
 # installer, whose button names what goes
 tab = folder("Tools")
 check(all(TOOLS_ROW(n).count() == 1 for n in ["System partition mods", "xovi-extensions", "Vellum", "Check OS"]), "When something is off has each tool where the tablet has the mods")
-check(FOLDERS() == ["Link to this server", "Extras from this server", "On the tablet", "When something is off", "This tablet"], "the Tools tab's five folders, in order: %s" % FOLDERS())
+check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "When something is off", "This tablet"], "the Tools tab's five folders, in order: %s" % FOLDERS())
 removed = []
 page.route("**/actions/vellum-uninstall*", lambda r: (removed.append(r.request.url.split("/actions/")[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 0, "output": "removed"}))))
+# what removing Vellum takes with it, named from the packages it installed: their programs live in its folder
+vellum_tab = re.compile(r"/ui/api/mods/tablets/[^/?]+(\?.*)?$")
+mods_added = re.compile(r"/ui/api/mods$")
+page.route(mods_added, lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"added": True, "tablets": []})))
+page.route(vellum_tab, lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"rows": [
+    {"name": "tailscale", "installed": "1.104.5-r1"}, {"name": "xovi", "installed": "0.3.3-r3"}, {"name": "appload", "installed": ""},
+    {"name": "homecloud-converter", "title": "Convert", "installed": "1.0", "source": "homecloud"}]})))
 TOOLS_ROW("Vellum").get_by_role("button", name="Uninstall").click()
 sheet = page.locator("dialog[open]")
+sheet.get_by_text("tailscale, xovi").wait_for(timeout=15000)
 check(sheet.get_by_role("button", name="Remove Vellum", exact=True).count() == 1 and "No restart." in sheet.inner_text(), "the mods stay unless chosen, and then nothing restarts")
+check("the program of every package it installed there: tailscale, xovi. Those stop working" in sheet.inner_text() and "Only Vellum goes" not in sheet.inner_text(),
+      "removing Vellum says its packages' programs go with it, and names them: %s" % sheet.inner_text())
 sheet.get_by_role("checkbox", name="Remove the mods too").click()
 check(sheet.get_by_role("button", name="Remove Vellum and its mods").count() == 1 and "restarts its app once" in sheet.inner_text(), "with the mods, the button says they go too, and the line says the app restarts")
 sheet.get_by_role("button", name="Cancel").click()
@@ -913,6 +972,8 @@ page.locator("dialog[open]").get_by_label("Output").wait_for(timeout=10000)
 check(removed == ["vellum-uninstall-all?confirmed=vellum-uninstall-all"], "confirmed, the request names the action again: %s" % removed)
 page.locator("dialog[open]").get_by_role("button", name="Close").click()
 page.unroute("**/actions/vellum-uninstall*")
+page.unroute(vellum_tab)
+page.unroute(mods_added)
 # the health check heads the Tools tab too; a fix there brings its own row into view and runs nothing
 healthy = []
 page.route("**/ui/api/tablets/*/health", lambda r: (healthy.append(r.request.method), r.fulfill(status=200, content_type="application/json", body=json.dumps({"checkedAt": "2026-12-18T10:00:00Z", "problems": [

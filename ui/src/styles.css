@@ -151,17 +151,6 @@ button {
   padding: 0;
 }
 
-/* the look while it follows the device: the word, not an icon */
-.btn.icon:has(.theme-word) {
-  width: auto;
-  padding: 0 var(--s-2);
-}
-
-.theme-word {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-
 .btn.small {
   height: 1.75rem;
   padding: 0 0.6rem;
@@ -364,28 +353,28 @@ input[type="radio"] {
 
 /* ------------------------------------------------------------ shell */
 
+/* the rail on the left: the name at its top, the four places, and at its foot the server's line. A narrow window keeps
+   it narrow, each place an icon over its word; a phone has the bar at the bottom instead (Shell) */
 .shell {
   display: flex;
-  flex-direction: column;
   height: 100%;
 }
 
-/* the top bar: the name, the four places, the server's version, theme and account */
-.top {
+.rail {
   flex: none;
   display: flex;
-  align-items: center;
-  gap: var(--s-4);
-  height: 56px;
-  padding: 0 var(--s-4);
+  flex-direction: column;
+  width: 232px;
+  padding: var(--s-5) var(--s-3) var(--s-4);
   background: var(--c-surface);
-  border-bottom: 1px solid var(--c-line);
+  border-right: 1px solid var(--c-line);
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.55rem;
+  padding: 0 var(--s-3);
   font: var(--fw-strong) var(--fs-lg)/1.2 var(--font);
   color: var(--ink);
   text-decoration: none;
@@ -398,30 +387,114 @@ input[type="radio"] {
 
 .places {
   display: flex;
-  align-self: stretch;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin-top: var(--s-8);
 }
 
 .places a {
   display: flex;
   align-items: center;
+  gap: var(--s-3);
+  height: 40px;
   padding: 0 var(--s-3);
+  border-radius: var(--r-sm);
   color: var(--c-muted);
   font-weight: 500;
   text-decoration: none;
-  border-bottom: 2px solid transparent;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.places a svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
 }
 
 .places a:hover {
+  background: var(--c-hover);
   color: var(--c-text);
 }
 
 .places a.on {
+  background: var(--c-accent-soft);
   color: var(--c-text);
-  border-bottom-color: var(--c-accent);
+  font-weight: var(--fw-strong);
 }
 
-.top-space {
+.places a.on svg {
+  color: var(--c-accent);
+}
+
+.places .needs-count {
+  margin-left: auto;
+}
+
+.rail-foot {
+  margin-top: auto;
+  padding: var(--s-4) var(--s-3) 0;
+  border-top: 1px solid var(--c-line);
+}
+
+/* the page's column: the bar with Search in its middle, then the page */
+.frame {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.frame > main.main {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.frame > .top {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-4);
+  height: 60px;
+  padding: 0 var(--s-5);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.top-start {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.frame > .top .brand {
+  padding: 0;
+}
+
+/* the logo and the server's dot are in the bar only on a phone, where the rail is not shown */
+.frame > .top .top-start > * {
+  display: none;
+}
+
+.frame > .top .who {
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* a long account name is cut rather than push Search off the middle of the bar */
+.who-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who .menu-wrap,
+.who .btn {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .bottom-places {
@@ -575,38 +648,50 @@ input[type="radio"] {
   color: var(--c-text);
 }
 
-/* the server's version, with a dot before it while the server answers */
+/* the server's line: the dot, then "Server Online" and the version; a newer version over it */
+.server-line {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
 .server-top {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-muted);
+  white-space: nowrap;
 }
 
 .server-dot {
   flex: none;
-  width: 0.55rem;
-  height: 0.55rem;
+  width: 0.6rem;
+  height: 0.6rem;
   border-radius: 50%;
+  background: var(--c-faint);
 }
 
 .server-dot.up {
   background: var(--ok);
+  box-shadow: 0 0 0 3px var(--c-ok-soft);
 }
 
 .server-dot.down {
   background: var(--danger);
+  box-shadow: 0 0 0 3px var(--c-bad-soft);
+}
+
+.server-state {
+  color: var(--c-text);
+  font-weight: 500;
 }
 
 .who {
   display: flex;
   align-items: center;
   gap: var(--s-1);
-}
-
-.server-line {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
 }
 
 main.main {
@@ -713,13 +798,30 @@ dialog pre {
   vertical-align: middle;
 }
 
-/* an address in a narrow window: one line, cut with an ellipsis (its whole text in the title), never a letter a line */
-.ruled td.cell-email {
-  width: 45%;
-  max-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* an address is written out whole: on one line while it fits, else broken after the @ or before a dot (Users, Email),
+   never a letter a line. In a narrow window, where the column is hidden, it goes under the person's name */
+/* Users: the name takes only its room, so the email column gets the rest */
+.ruled.users td:has(> .name-cell) {
+  width: auto;
+  max-width: none;
+}
+
+.ruled td.cell-email,
+.name-cell .email-under {
+  overflow-wrap: anywhere;
+}
+
+.name-cell .email-under {
+  display: none;
+  color: var(--c-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+}
+
+@media (max-width: 760px) {
+  .name-cell .email-under {
+    display: block;
+  }
 }
 
 .ruled tbody tr:hover {
@@ -1042,31 +1144,36 @@ html.moving-rows * {
 }
 
 .reader-head {
-  padding: var(--s-4) var(--s-5) var(--s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
   border-bottom: 1px solid var(--c-line);
 }
 
 .reader-head .k-back {
-  margin-bottom: var(--s-2);
-}
-
-.reader-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-
-.reader-bar h1 {
-  flex: 1;
-  min-width: 0;
+  flex: none;
   margin: 0;
-  font-size: var(--fs-xl);
+}
+
+.reader-head h1 {
+  flex: 0 1 auto;
+  min-width: 4rem;
+  max-width: 40%;
+  margin: 0;
+  font-size: var(--fs-lg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* the Documents tabs give way to an open document */
+body.reading .doc-tabs {
+  display: none;
+}
+
 .reader-pages {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: var(--s-1);
@@ -1080,14 +1187,6 @@ html.moving-rows * {
   font-variant-numeric: tabular-nums;
 }
 
-.reader-keys {
-  margin: 0;
-  padding: var(--s-2);
-  color: var(--c-faint);
-  font-size: var(--fs-sm);
-  text-align: center;
-}
-
 .desk {
   flex: 1;
   min-height: 0;
@@ -1095,7 +1194,7 @@ html.moving-rows * {
   background: var(--panel);
   display: grid;
   place-items: center;
-  padding: 1.5rem;
+  padding: var(--s-3);
 }
 
 .desk canvas {
@@ -1436,86 +1535,102 @@ dialog.sheet .sheet-text {
 
 /* ------------------------------------------------------------ small screens */
 
-/* the top bar's steps when it does not fit (Shell, useBarFit): one part folds at a time, the four places keep their
-   words in the top bar */
-.shell[data-fold~="who"] .who-name,
-.shell[data-fold~="who"] .server-update .update-text {
-  display: none;
-}
+/* a narrow window: the rail keeps the four places, each an icon over its word, and the server's line under its dot */
+@media (max-width: 760px) {
+  .rail {
+    width: 92px;
+    padding: var(--s-4) var(--s-2);
+    align-items: stretch;
+  }
 
-.shell[data-fold~="who"] .server-update {
-  padding-left: 0;
-}
+  .rail .brand {
+    justify-content: center;
+    padding: 0;
+  }
 
-.shell[data-fold~="find"] .find-open {
-  min-width: 0;
-}
-
-.shell[data-fold~="find"] .find-open span,
-.shell[data-fold~="find"] .find-open kbd,
-.shell[data-fold~="server"] .server-version,
-.shell[data-fold~="server"] .server-channel,
-.shell[data-fold~="brand"] .brand-name {
-  display: none;
-}
-
-.shell[data-fold~="brand"] .top {
-  gap: var(--s-2);
-}
-
-.shell[data-fold~="brand"] .places a {
-  padding: 0 var(--s-2);
-}
-
-/* the last step, when nothing else folds: the places go to the bar at the bottom, as on a phone */
-.shell[data-fold~="bottom"] .places {
-  display: none;
-}
-
-.shell[data-fold~="bottom"] main.main {
-  padding-bottom: 72px;
-}
-
-.shell[data-fold~="bottom"] .bottom-places {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 30;
-  background: var(--c-surface);
-  border-top: 1px solid var(--c-line);
-  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-}
-
-.shell[data-fold~="bottom"] .bottom-places a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 4px 0;
-  color: var(--c-muted);
-  font-size: 11.5px;
-  text-decoration: none;
-}
-
-.shell[data-fold~="bottom"] .bottom-places a.on {
-  color: var(--c-accent);
-}
-
-body:has(.shell[data-fold~="bottom"]) .toasts {
-  bottom: 80px;
-}
-
-/* a phone: the four places in the bar at the bottom, the server's line as its dot */
-@media (max-width: 480px) {
-  .places,
-  .who-name,
-  .server-version,
-  .server-channel,
-  .server-update .update-text {
+  .rail .brand-name {
     display: none;
+  }
+
+  .places {
+    gap: var(--s-2);
+    margin-top: var(--s-6);
+  }
+
+  .places a {
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    height: 60px;
+    padding: 0 2px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+
+  .places .needs-count {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 6px);
+    margin: 0;
+  }
+
+  .rail-foot {
+    padding: var(--s-3) 0 0;
+  }
+
+  .rail .server-top {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 0.4rem;
+    font-size: 11.5px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .rail .server-state {
+    white-space: nowrap;
+  }
+
+  .rail .server-version {
+    flex-basis: 100%;
+  }
+
+  .rail .server-update {
+    padding: 0;
+    text-align: center;
+  }
+
+  .rail .server-update .update-text,
+  .who-name {
+    display: none;
+  }
+
+  .frame > .top {
+    padding: 0 var(--s-4);
+  }
+}
+
+/* a phone: the four places in the bar at the bottom, the logo and the server's dot at the top left */
+@media (max-width: 480px) {
+  .rail {
+    display: none;
+  }
+
+  .frame > .top .top-start > * {
+    display: flex;
+  }
+
+  .frame > .top {
+    grid-template-columns: auto 1fr auto;
+    height: 56px;
+    gap: var(--s-2);
+    padding: 0 var(--s-3);
+  }
+
+  .frame > .top .server-line {
+    display: flex;
+    align-items: center;
   }
 
   main.main {
@@ -2092,23 +2207,13 @@ button.ob-nav > svg {
 }
 
 .server-version {
-  color: var(--ink-soft);
-  font-size: 0.8rem;
+  color: var(--c-muted);
   text-decoration: none;
-}
-
-.server-channel {
-  min-width: 0;
-  overflow: hidden;
-  padding-left: 1rem;
-  color: var(--ink-soft);
-  font-size: 0.75rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
 .server-version:hover {
-  color: var(--ink);
+  color: var(--c-text);
   text-decoration: underline;
 }
 
@@ -2433,20 +2538,19 @@ h1 .ig-dot {
   vertical-align: 0.15em;
 }
 
-/* a newer server version, under the version in the sidebar: one quiet line that opens Settings, Server */
+/* a newer server version, over the server's line: one quiet line that opens Settings, Server */
 .server-update {
   display: block;
   overflow: hidden;
-  padding-left: 1rem;
-  color: var(--ink-soft);
-  font-size: 0.75rem;
+  color: var(--c-muted);
+  font-size: var(--fs-xs);
   white-space: nowrap;
   text-overflow: ellipsis;
   text-decoration: none;
 }
 
 .server-update:hover {
-  color: var(--ink);
+  color: var(--c-text);
 }
 
 .server-update .update-dot {
@@ -2763,29 +2867,34 @@ button.ob-nav.nav-state .state-st {
   padding: 0;
 }
 
-/* Find anything: the box in the top bar, and the dialog it opens */
+/* Search: the box in the middle of the bar over the page, and the dialog it opens */
 .find-open {
   display: flex;
-  flex: none;
   align-items: center;
   gap: var(--s-2);
-  height: 32px;
-  min-width: 220px;
-  padding: 0 10px;
+  width: min(440px, 42vw);
+  height: 36px;
+  padding: 0 12px;
   border: 1px solid var(--c-line);
   border-radius: var(--r-md);
   background: var(--c-bg);
-  color: var(--c-faint);
+  color: var(--c-muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease);
+}
+
+.find-open:hover {
+  border-color: var(--c-line-strong);
 }
 
 .find-open kbd {
   margin-left: auto;
-  padding: 0 5px;
+  padding: 1px 6px;
   border: 1px solid var(--c-line);
   border-radius: 4px;
+  color: var(--c-faint);
   font-family: inherit;
   font-size: 11px;
 }
@@ -2855,12 +2964,17 @@ dialog.find-box li .s,
   padding: var(--s-3) var(--s-4);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 640px) {
   .find-open {
-    min-width: 0;
+    width: min(320px, 46vw);
+  }
+}
+
+@media (max-width: 480px) {
+  .find-open {
+    width: 100%;
   }
 
-  .find-open span,
   .find-open kbd {
     display: none;
   }

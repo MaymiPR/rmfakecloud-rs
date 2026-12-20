@@ -1,4 +1,4 @@
-// Find anything (docs/design/spec.html, Shell): one box for the tablets, connections, documents and mods by name,
+// Search (docs/design/spec.html, Shell): one box for the tablets, connections, documents and mods by name,
 // from GET /ui/api/find, and for the pages of this site, from the list below. Ctrl K or / opens it; the arrows move,
 // Enter opens, Escape closes. Only a path of this site is opened.
 import { useEffect, useRef, useState } from "react";
@@ -26,6 +26,8 @@ const PAGES = [
   ["Server updates", "Settings · Users and server", "/settings/server#updates", true],
   ["Server log", "Settings · Users and server", "/settings/server#log", true],
 ];
+// the shortcut as the keyboard names it: Command on a Mac, Ctrl elsewhere (both open the box)
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const ICON = { tablet: "tablet", connection: "plug", mod: "box", document: "doc", folder: "folder", page: "right" };
 const KIND = { tablet: "Tablet", connection: "Connection", mod: "Mod", document: "Document" };
 
@@ -94,12 +96,12 @@ export default function FindAnything({ admin }) {
   const list = "find-results";
   return (
     <>
-      <button type="button" className="find-open" onClick={open} aria-label="Find anything" aria-keyshortcuts="Control+K">
-        <Icon name="search" /><span>Find anything</span><kbd>Ctrl K</kbd>
+      <button type="button" className="find-open" onClick={open} aria-label="Search" aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"}>
+        <Icon name="search" /><span>Search</span><kbd>{MAC ? "⌘ K" : "Ctrl K"}</kbd>
       </button>
-      {shown && <dialog ref={box} className="find-box" aria-label="Find anything" onClose={close} onCancel={close} onClick={(e) => { if (e.target === box.current) close(); }}>
+      {shown && <dialog ref={box} className="find-box" aria-label="Search" onClose={close} onCancel={close} onClick={(e) => { if (e.target === box.current) close(); }}>
         <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setOn(0); }} onKeyDown={keys} maxLength={100}
-          placeholder="Find a tablet, mod, document, setting or page" aria-label="Find anything" role="combobox"
+          placeholder="Find a tablet, mod, document, setting or page" aria-label="Search" role="combobox"
           aria-expanded={rows.length > 0} aria-controls={list} aria-activedescendant={rows[on] ? `${list}-${on}` : undefined} autoComplete="off" />
         <ul id={list} role="listbox" aria-label="Found">
           {rows.map((r, i) => (

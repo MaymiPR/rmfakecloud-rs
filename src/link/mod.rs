@@ -940,9 +940,9 @@ impl Action {
                 steps: vec![Step::Run {
                     command: if self == Action::VellumUninstallAll { "vellum self uninstall --all -y".into() } else { "vellum self uninstall -y".into() },
                     what: if self == Action::VellumUninstallAll {
-                        "Vellum and every package it installed are removed, xovi and the mods with them".into()
+                        "Vellum and every package it installed are removed with their settings and data, xovi and the mods with them".into()
                     } else {
-                        "Vellum is removed; the packages it installed stay on the tablet".into()
+                        "Vellum's folder is removed, and with it the program of every package that keeps one there (Tailscale among them); what packages put outside it, xovi and its extensions, stays, and their settings stay".into()
                     },
                 }],
             },
@@ -3073,6 +3073,21 @@ impl Links {
                         Action::VellumUninstall => "vellum-uninstall keep",
                         _ => "vellum-uninstall all",
                     };
+                    // Vellum's uninstall deletes its folder, and with it the programs of every package it installed:
+                    // never while one of them is what the tablet is reached by
+                    if action != Action::VellumReenable {
+                        let state = conn.run("vellum-state", b"").await?;
+                        let Some(found) = vellum_route_package(state.code, &state.stdout) else {
+                            return Err(LinkError::Refused(
+                                "Could not check what Vellum installed on this tablet, so Vellum stays: try again".into(),
+                            ));
+                        };
+                        if let Some(name) = found {
+                            return Err(LinkError::Refused(format!(
+                                "Vellum installed {name} on this tablet: removing Vellum deletes its program, so {name} stops, and a link or session that goes over it with it. Keep Vellum, or remove {name} on the tablet yourself first"
+                            )));
+                        }
+                    }
                     let out = conn.run_for(command, b"", VELLUM_WRITE).await?;
                     match out.code {
                         Some(0) => {
@@ -3093,6 +3108,12 @@ impl Links {
                         Some(3) => Err(LinkError::Failing),
                         Some(5) => Err(LinkError::Busy),
                         Some(6) => Err(LinkError::Refused("Vellum is not installed".into())),
+                        // Vellum's own uninstall takes its folder away, and with it the unit's log where dispatchers
+                        // keep it: the tablet's system then says how the uninstall ended
+                        Some(4) if action != Action::VellumReenable && out.stderr.contains(UNIT_LOG_LOST) => {
+                            let system = conn.run("system", b"").await.ok().and_then(|o| system_of(&o.stdout));
+                            uninstall_seen(command, system.as_ref())
+                        }
                         _ => Err(LinkError::Failed(format!("the tablet did not run {command}: {}", said_err(&out)))),
                     }
                 }
@@ -3519,6 +3540,41 @@ async fn keepawake_status(conn: &mut Conn, verb: &str) -> Result<keepawake::Stat
         (Some(0 | 3), Some(s)) => Ok(s),
         _ => Err(LinkError::Failed(format!("Keep awake did not say its state: {}", said_err(&out)))),
     }
+}
+
+/// The packages through which the tablet can be reached: removing Vellum would cut a link that goes over them.
+const VELLUM_ROUTE_PACKAGES: &[&str] = &["tailscale"];
+
+/// Of what `vellum-state` lists as installed, the first package the tablet may be reached through. `None` when the
+/// read did not answer whole (an exit other than 0, or no head line saying whether Vellum is there): then nothing is
+/// known of what Vellum installed.
+pub(crate) fn vellum_route_package(code: Option<u32>, said: &str) -> Option<Option<&'static str>> {
+    let head = said.lines().next().unwrap_or("");
+    let answered = head == "homecloud-link vellum-state present=no" || head.starts_with("homecloud-link vellum-state present=yes ");
+    if code != Some(0) || !answered {
+        return None;
+    }
+    let installed: Vec<&str> = said.lines().filter_map(|l| l.strip_prefix("installed ")?.split_whitespace().next()).collect();
+    Some(VELLUM_ROUTE_PACKAGES.iter().copied().find(|p| installed.contains(p)))
+}
+
+/// What a dispatcher says when the Vellum unit's log has no last line, as one whose log Vellum's uninstall took away.
+const UNIT_LOG_LOST: &str = "the Vellum unit ended without saying how";
+
+/// An uninstall whose unit's log went with Vellum's folder, judged by the tablet's system read after it: done when
+/// Vellum's program is gone and the interface runs.
+pub(crate) fn uninstall_seen(command: &str, system: Option<&std::collections::BTreeMap<String, String>>) -> Result<serde_json::Value, LinkError> {
+    let Some(sys) = system else {
+        return Err(LinkError::Failed(format!("{command} ended without its log, and the tablet's state could not be read: look on the tablet's page again in a minute")));
+    };
+    if sys.get("vellum").map(String::as_str) != Some("no") {
+        return Err(LinkError::Failed(format!("{command} ended without its log, and Vellum is still on the tablet")));
+    }
+    // mods is the interface's state: yes or no while it runs (with or without the mods), left out when it does not
+    if !matches!(sys.get("mods").map(String::as_str), Some("yes" | "no")) {
+        return Err(LinkError::Failed(format!("{command} removed Vellum, and the tablet's interface is not running: start it from this page in a few minutes")));
+    }
+    Ok(serde_json::json!({ "code": 0, "output": "", "reenable": "", "earlier": false }))
 }
 
 /// What the dispatcher said on its standard error, without its own prefix.

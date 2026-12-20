@@ -22,6 +22,7 @@ const describe = (e) => {
     case "doc.archived": return `Archived "${d.name}"`;
     case "doc.restored": return `Restored "${d.name}"`;
     case "doc.archive_deleted": return "Deleted an archived document";
+    case "doc.archive_trashed": return `Moved "${d.name}" from Archive to Trash`;
     case "doc.shared": return `Shared "${d.name}" with ${d.to}`;
     case "doc.received": return `${d.from} shared "${d.name}" with you`;
     case "folder.created": return `Created folder "${d.name}"`;

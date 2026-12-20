@@ -1,8 +1,8 @@
-// Obsidian (layout A of the owner's pick): one page. On top how the sync is doing and Pause everything, then what
-// needs you, then the folders that sync, shown open; everything else is a list of groups that open one at a time, each
-// closed group one row with one state word, as a tablet's Tools has them. Every change but Import files is written to
-// the plugin's settings file in the vault, so the plugin and this page agree. The old addresses of its sub-pages open
-// it too, the Advanced one with Advanced open.
+// Obsidian (layout A of the owner's pick): one page. On top how the sync is doing, the rmObsidian patches on each
+// linked tablet and Pause everything; then what needs you, then the folders that sync, shown open; everything else is
+// a list of groups that open one at a time, each closed group one row with one state word, as a tablet's Tools has
+// them. Every change but Import files is written to the plugin's settings file in the vault, so the plugin and this
+// page agree. The old addresses of its sub-pages open it too, the Advanced one with Advanced open.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useHistory, useParams } from "react-router-dom";
 import apiService from "../../services/api.service";
@@ -15,9 +15,8 @@ import { useLiveReload } from "../../ui/live";
 import useWhileVisible from "../../ui/useWhileVisible";
 import { RMOBSIDIAN, copy, downloadAll, useTablet } from "../../ui/clientFiles";
 import { Button, Empty, Field, Fold, Folds, Group, LinkButton, Loading, Notice, PageHead, Row, Select, SetupSteps, Status, Switch } from "../../ui/kit";
-import { tabletPath } from "../../routes";
 import { obsidianState } from "./integrationStates";
-import { Back, Copy, Section, TabletPiece } from "./parts";
+import { Back, Copy, NoTablet, Section, TabletPiece } from "./parts";
 
 const CONFLICT_MODES = {
   ask: "Always ask me",
@@ -320,7 +319,6 @@ export default function Obsidian() {
   const notSynced = st?.notSynced || [];
   const permanent = s && s.deletions.removal === "permanent" && s.deletions.agreed;
   const linked = links || [];
-  const tools = linked.find((l) => l.current);
   const log = [...(st?.log || [])].reverse();
 
   const lists = {
@@ -361,6 +359,9 @@ export default function Obsidian() {
             run: async () => { await act({ type: "sync" }); return { done: "Syncing now" }; },
           }} />
         </Row>
+        {/* the rmObsidian patches: one row per linked tablet, its own block so it moves as one */}
+        {links && linked.length === 0 && <NoTablet title="rmObsidian patches" />}
+        {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="obsidian" client="rmobsidian" title="rmObsidian patches" onDone={() => { load(); loadLinks(); }} />)}
         {s && sw("Pause everything", s.paused, (v) => change({ paused: v }))}
       </Group>
 
@@ -412,13 +413,9 @@ export default function Obsidian() {
             {sw("reMarkable list numbers", !!s.display?.remarkableNumbers, (v) => change({ display: { remarkableNumbers: v } }))}
           </>) },
           ...(o.switch ? [{ id: "ob-menu", icon: "menu", title: "Menu entries", word: o.switch.lastAsked ? "Works" : null, mood: o.switch.lastAsked ? "ok" : undefined, children: (<>
-            {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="obsidian" client="rmobsidian" what="The menu entries" onDone={() => { load(); loadLinks(); }} />)}
-            {tools
-              ? <Row title="Tools"><LinkButton small to={tabletPath(tools.device, "tools")}>Open Tools</LinkButton></Row>
-              : <Row title="No linked tablet"><LinkButton small to="/settings/devices">Devices</LinkButton></Row>}
             {o.switch.lastAsked && <Row title="Last asked" sub={`${when(o.switch.lastAsked.at)}: ${o.switch.lastAsked.what}`} />}
             {o.switch.token && <Row title="config.qml"><FilesAction has label="New config.qml" onMade={load} /></Row>}
-            <Fold title="By hand" meta={<Status>3 steps</Status>} open={!tools && !o.switch.token}>
+            <Fold title="By hand" meta={<Status>3 steps</Status>} open={linked.length === 0 && !o.switch.token}>
               <ByHand sw={o.switch} onMade={load} />
             </Fold>
           </>) }] : []),
