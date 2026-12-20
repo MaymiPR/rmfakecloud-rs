@@ -146,8 +146,8 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
     if let Some(sum) = get("rmobsidian") {
         out.insert("obsidian", by_sum(Some(sum), &[clients::RMOBSIDIAN_SHA256], short(clients::RMOBSIDIAN_REF), RMOBSIDIAN_OLDER));
     }
-    // rm-convert: the program's sum against the one in this server's image; any other is an update, since only
-    // this server's image ever installs it
+    // rmConverter: the program's sum against the pinned release's, either board's; any other is an update, since only
+    // this server installs it
     // rmKeepAwake, by its own status line's version: unavailable where it has no build (rM1, rM2) or this server has no
     // pinned release yet and it is not there; an update only to a newer pin; its repair as the line says it
     if let Some(said) = get("keepawake") {
@@ -181,19 +181,24 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
         out.insert("tailscale", piece);
     }
     if let Some(sum) = get("converter") {
-        match (sum, super::converter::sum()) {
-            ("none", Some(ours)) => {
-                out.insert("converter", Piece::new("none", "", short(&ours)));
+        let pin = super::converter::release().version;
+        let ours = super::converter::sums();
+        match sum {
+            // a server with no pinned release yet offers nothing to a tablet without it
+            "none" if ours.is_empty() => {}
+            "none" => {
+                out.insert("converter", Piece::new("none", "", pin));
             }
-            (s, Some(ours)) if s == ours => {
-                out.insert("converter", Piece::new("current", short(&ours), short(&ours)));
+            s if ours.contains(&s) => {
+                out.insert("converter", Piece::new("current", pin, pin));
             }
-            (s, Some(ours)) => {
-                out.insert("converter", Piece::new("update", short(s), short(&ours)));
-            }
-            ("none", None) => {}
-            (s, None) => {
+            // one this server never pinned, such as the build an older server's image held: kept as it is until a
+            // release is pinned, then an update to it
+            s if ours.is_empty() => {
                 out.insert("converter", Piece::new("current", short(s), short(s)));
+            }
+            s => {
+                out.insert("converter", Piece::new("update", short(s), pin));
             }
         }
     }

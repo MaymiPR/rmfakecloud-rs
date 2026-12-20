@@ -2915,19 +2915,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rm-convert"
-version = "1.1.0"
-dependencies = [
- "anyhow",
- "lopdf",
- "rmapi",
- "rmconvert",
- "serde_json",
- "tempfile",
- "uuid",
-]
-
-[[package]]
 name = "rmapi"
 version = "0.1.0"
 source = "git+https://github.com/MaymiPR/rmapi-rs?rev=1d61d4cefcab82ecdcaf47fb3456fc4c894d1e20#1d61d4cefcab82ecdcaf47fb3456fc4c894d1e20"
@@ -2947,10 +2934,10 @@ dependencies = [
 
 [[package]]
 name = "rmconvert"
-version = "1.1.0"
+version = "1.0.0"
+source = "git+https://github.com/MaymiPR/rmConverter?rev=c4433fbe3d095f9d1d079d4d23cb779768a04cfe#c4433fbe3d095f9d1d079d4d23cb779768a04cfe"
 dependencies = [
  "anyhow",
- "hex",
  "lopdf",
  "regex",
  "rmapi",

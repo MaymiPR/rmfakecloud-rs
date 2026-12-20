@@ -1,6 +1,6 @@
 # Convert on the reMarkable
 
-`rm-convert` is a small program that runs on the reMarkable itself. It makes a notebook of a PDF and a PDF of a
+[rmConverter](https://github.com/MaymiPR/rmConverter) (`rm-convert`) is a small program that runs on the reMarkable itself. It makes a notebook of a PDF and a PDF of a
 notebook from the reMarkable's own files: no server is asked and no Wi-Fi is needed. It is an add-on of its own;
 a reMarkable without it converts through the server, as [the Obsidian page](obsidian.md) describes.
 
@@ -55,8 +55,10 @@ nothing is written to the system partition; after a boot it runs again once xovi
 `state.json` (which document is which form) and `kept/` (the replaced forms). An owner who has their own copies of
 the reMarkable's fonts can put them in `/home/root/rm-convert/fonts`; typed text in a PDF is then set in them.
 
-The server's image holds the program, built for the reMarkable's processor, at `/tablet/rm-convert`; CI keeps the
-same file as the artifact `rm-convert-aarch64`. The hook, the patch and the program's source are in [`tablet/convert`](../../tablet/convert). To remove the add-on, delete the three
+The three files come from the [rmConverter](https://github.com/MaymiPR/rmConverter) release this server pins, which
+also holds the program's source; the tablet's page downloads them and checks each against its pinned sha256. A
+tablet with the converter an older server installed keeps it as it is until a release is pinned, and then shows an
+update. To remove the add-on, delete the three
 files, run `systemctl stop rm-convert` and restart xovi. `kept/` holds the documents that were replaced; delete it
 only when none of them is wanted back.
 

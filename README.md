@@ -64,7 +64,7 @@ original Go server stays in the repository as the reference: every change is che
   OS image; **Over Tailscale** reaches the tablet at its Tailscale address, at home or away
   ([remarkable/tablet-link.md](docs/remarkable/tablet-link.md)). Not yet run on a real tablet: the OS slot controls,
   putting a backup back and Over Tailscale. **Install anyway**, for software not tested, is built and stays off.
-- **Convert on the reMarkable.** `rm-convert` runs on the tablet itself and makes a notebook of a PDF or a PDF of a
+- **Convert on the reMarkable.** [rmConverter](https://github.com/MaymiPR/rmConverter) runs on the tablet itself and makes a notebook of a PDF or a PDF of a
   notebook, with no server and no Wi-Fi ([usage/convert.md](docs/usage/convert.md)).
 - **Mods.** Vellum's mods for a linked tablet, in Discover, Installed and Upgrades, with what an install,
   upgrade or removal brings or takes with it shown first; the package list is used only when Vellum's signature checks

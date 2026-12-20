@@ -125,4 +125,29 @@ else
         fi
     done
 fi
+# rmConverter's release files the tablet link installs (src/link/converter.rs, RELEASE), each at its sha256: the program
+# for each board, the start hook and the patch. Until rmConverter publishes its first release the pin is empty, and
+# this fails on purpose: a server is not released without the converter it installs.
+cfield() { # field of RELEASE
+    sed -n "s/^pub const RELEASE: Release = Release {.* $1: \"\([^\"]*\)\".*/\1/p" src/link/converter.rs
+}
+cversion=$(cfield version)
+if [ -z "$cversion" ]; then
+    echo "FAIL rmConverter has no pinned release in src/link/converter.rs"
+    rc=1
+else
+    for entry in "rm-convert-$cversion-aarch64:$(cfield aarch64)" "rm-convert-$cversion-armv7:$(cfield armv7)" \
+        "rm-convert.sh:$(cfield hook)" "rm-convert-3.29.qmd:$(cfield patch)"; do
+        name=${entry%%:*}
+        sum=${entry#*:}
+        url="https://github.com/MaymiPR/rmConverter/releases/download/v$cversion/$name"
+        if curl -fsSL --retry 3 --retry-all-errors -o "$tmp/converter" "$url"; then
+            got=$(sha256sum "$tmp/converter" | cut -d' ' -f1)
+            if [ "$got" = "$sum" ]; then echo "ok   $url"; else echo "FAIL $url: sha256 $got, the pin says ${sum:-none}"; rc=1; fi
+        else
+            echo "FAIL $url"
+            rc=1
+        fi
+    done
+fi
 exit $rc

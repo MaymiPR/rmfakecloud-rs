@@ -31,7 +31,7 @@ const EXTRAS: &[(&str, &str, &str)] = &[
     ("tripletap", "Triple-tap", "install-tripletap"),
     ("obsidian", "rmObsidian", "install-obsidian"),
     ("paprika", "rmPaprika", "install-paprika"),
-    ("converter", "rm-convert", "install-converter"),
+    ("converter", "rmConverter", "install-converter"),
 ];
 
 /// What the read of a tablet (as the tablet's page has it) says is wrong. An empty list: all is well.
