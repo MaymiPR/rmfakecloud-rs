@@ -1950,14 +1950,14 @@ impl Links {
         self.dir.join(device)
     }
 
+    /// The link record of `device`; none when there is none, or when it cannot be read ([`crate::kept`] logs that,
+    /// and keeps a record whose words do not parse aside, where health lists it).
     pub fn info(&self, device: &str) -> Option<LinkInfo> {
-        let data = std::fs::read(self.folder(device).join("link.json")).ok()?;
-        serde_json::from_slice(&data).ok()
+        crate::kept::load(&self.folder(device).join("link.json")).ok().flatten()
     }
 
     pub(crate) fn save(&self, device: &str, info: &LinkInfo) -> Result<(), LinkError> {
-        let data = serde_json::to_vec_pretty(info).map_err(|e| LinkError::Failed(e.to_string()))?;
-        crate::storage::write_atomic(&self.folder(device).join("link.json"), &data).map_err(|e| LinkError::Failed(format!("cannot keep the link: {e}")))
+        crate::kept::save(&self.folder(device).join("link.json"), info).map_err(|e| LinkError::Failed(format!("cannot keep the link: {e}")))
     }
 
     /// A link for a tablet that is not paired yet, made by `owner`: its id, `new-` and 12 hex digits.

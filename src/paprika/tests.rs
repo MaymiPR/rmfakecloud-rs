@@ -556,8 +556,25 @@ async fn adding_with_the_pen_is_gone() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("state.json");
     std::fs::write(&file, r#"{"review": {"L1": [{"id": "ab", "text": "mlk"}]}, "page": {"doc": "D1", "drawn": "x"}, "interval": 75, "pending_groceries": [{"uid": "G1", "purchased": true}]}"#).unwrap();
-    let core = Core::load(file);
+    let core = Core::load(file).unwrap();
     assert_eq!((core.state.interval, core.pending_count()), (75, 1));
+}
+
+#[test]
+fn a_state_file_that_does_not_parse_keeps_its_edits_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("state.json");
+    let torn = br#"{"interval": 75, "pending_groceries": [{"uid": "G1", "purch"#;
+    std::fs::write(&file, torn).unwrap();
+    let core = Core::load(file.clone()).unwrap();
+    assert_eq!(core.pending_count(), 0);
+    let aside: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("state.json.broken-")).collect();
+    assert_eq!(aside.len(), 1);
+    assert_eq!(std::fs::read(aside[0].path()).unwrap(), torn);
+    // a state written by a newer server is refused and left as it is
+    std::fs::write(&file, br#"{"format": 99, "interval": 75}"#).unwrap();
+    assert!(Core::load(file.clone()).is_err());
+    assert!(file.exists());
 }
 
 #[tokio::test]
@@ -755,7 +772,7 @@ fn changes_not_sent_yet_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("state.json");
     let status = json!({});
-    let mut core = Core::load(file.clone());
+    let mut core = Core::load(file.clone()).unwrap();
     core.store("grocery_lists", vec![json!({"uid": "L1", "name": "Groceries", "is_default": true})], &status);
     core.store("groceries", vec![json!({"uid": "G1", "name": "Tea", "ingredient": "tea", "list_uid": "L1", "purchased": false})], &status);
     core.store("aisles", vec![], &status);
@@ -767,7 +784,7 @@ fn changes_not_sent_yet_survive_a_restart() {
     drop(core);
 
     // the server starts again and reads Paprika, which has not heard of the tick
-    let mut core = Core::load(file);
+    let mut core = Core::load(file).unwrap();
     assert!(core.pending_since.is_some());
     core.store("grocery_lists", vec![json!({"uid": "L1", "name": "Groceries", "is_default": true})], &status);
     core.store("groceries", vec![json!({"uid": "G1", "name": "Tea", "ingredient": "tea", "list_uid": "L1", "purchased": false})], &status);
@@ -825,20 +842,20 @@ fn a_kept_change_is_dropped_when_paprika_changed_since() {
         core.rebuild();
     };
     let tick: BTreeSet<_> = [("L1".to_string(), "G1".to_string())].into();
-    let mut core = Core::load(file.clone());
+    let mut core = Core::load(file.clone()).unwrap();
     ready(&mut core, vec![tea.clone()]);
     core.apply(&tick, &[]);
     core.save();
     drop(core);
 
     // after a restart, Paprika's copy is as it was: the tick goes out
-    let mut core = Core::load(file.clone());
+    let mut core = Core::load(file.clone()).unwrap();
     let merged = core.merge("groceries", std::slice::from_ref(&tea));
     assert_eq!((merged.send.len(), merged.dropped), (1, 0));
     assert_eq!(merged.send[0]["purchased"], true);
 
     // after a restart, Paprika's copy changed in another field: the kept tick is older and is dropped
-    let mut core = Core::load(file.clone());
+    let mut core = Core::load(file.clone()).unwrap();
     let mut renamed = tea.clone();
     renamed["name"] = json!("Green tea");
     ready(&mut core, vec![renamed.clone()]);
@@ -849,13 +866,13 @@ fn a_kept_change_is_dropped_when_paprika_changed_since() {
     assert_eq!(core.ticked("L1", "G1"), Some(false), "Paprika's copy shows");
 
     // in the same run, another field changed in Paprika is kept and the tick is laid on it
-    let mut core = Core::load(dir.path().join("other.json"));
+    let mut core = Core::load(dir.path().join("other.json")).unwrap();
     ready(&mut core, vec![tea.clone()]);
     core.apply(&tick, &[]);
     let merged = core.merge("groceries", std::slice::from_ref(&renamed));
     assert_eq!(merged.send, vec![json!({"uid": "G1", "name": "Green tea", "ingredient": "tea", "list_uid": "L1", "purchased": true})]);
     // the same field changed in Paprika too: Paprika's wins
-    let mut core = Core::load(dir.path().join("third.json"));
+    let mut core = Core::load(dir.path().join("third.json")).unwrap();
     ready(&mut core, vec![tea.clone()]);
     core.apply(&tick, &[]);
     let mut bought = tea.clone();
