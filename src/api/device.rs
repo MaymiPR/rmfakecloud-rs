@@ -48,10 +48,11 @@ pub fn routes() -> Router<S> {
         .route("/token/json/3/device/delete", post(delete_device))
         .route("/service/json/1/{service}", get(locate_service))
         .route("/settings/v1/beta", get(|| async { Json(json!({"enrolled": false, "available": true})) }).post(|| async { StatusCode::OK }))
-        // device management: an unmanaged device has no instructions
-        .route("/mdm/devices/v0/instruction", get(|| async { StatusCode::NO_CONTENT }))
-        .route("/mdm/v1/instruction", get(|| async { StatusCode::NO_CONTENT }))
-        .route("/mdm/v1/instruction/status", post(|| async { StatusCode::NO_CONTENT }))
+        // device management (upstream PR #526): 204 makes the tablet's mdm-agent mark it enterprise-managed, and 403
+        // makes it retry every 10 s; 404 keeps it unmanaged
+        .route("/mdm/devices/v0/instruction", get(|| async { StatusCode::NOT_FOUND }))
+        .route("/mdm/v1/instruction", get(|| async { StatusCode::NOT_FOUND }))
+        .route("/mdm/v1/instruction/status", post(|| async { StatusCode::NOT_FOUND }))
         // the tablet's own handwriting search (ddvk/rmfakecloud issue 518)
         .route("/search/v1/settings", get(search_settings))
         .route("/search/v1/delta", get(search_delta))
@@ -1595,6 +1596,24 @@ mod tests {
         assert!(!refused(post("/integrations/v2/storage/i/files/f", over).await));
         assert!(refused(post("/share/v1/email", MAIL_BODY + 1).await));
         assert!(!refused(post("/share/v1/email", over).await));
+    }
+
+    /// The device management poll is answered 404, which keeps the tablet unmanaged (upstream PR #526).
+    #[tokio::test]
+    async fn device_management_is_answered_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::for_tests();
+        cfg.data_dir = dir.path().to_path_buf();
+        let app = super::super::App::new(std::sync::Arc::new(cfg)).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = super::super::router(app).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let http = reqwest::Client::new();
+        for r in [http.get(format!("{base}/mdm/devices/v0/instruction")), http.get(format!("{base}/mdm/v1/instruction")), http.post(format!("{base}/mdm/v1/instruction/status")).body("{}")] {
+            let r = r.send().await.unwrap();
+            assert_eq!((r.status().as_u16(), r.bytes().await.unwrap().len()), (404, 0));
+        }
     }
 
     /// A pairing that names a device of another account pairs, but leaves that device's tablet link as it is.

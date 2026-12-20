@@ -269,12 +269,17 @@ squeezed = page.evaluate("() => [...document.querySelectorAll('.k-row .main')].f
 check(wide <= 375 and squeezed == 0, "the Obsidian page fits a 375 px phone: %d, %d squeezed" % (wide, squeezed))
 shot("obsidian-phone")
 page.set_viewport_size({"width": 1280, "height": 800})
-# the menu entries on a linked tablet: their state, Repair when the key is refused, else Open Tools
+# the rmObsidian patches on a linked tablet, above Pause everything: their state, version and one button, Install,
+# Update or Repair, as on the tablet's Tools
 vault["switch"] = {"token": False, "lastAsked": None}
 page.reload()
 menu = page.locator("details.k-fold", has_text="Menu entries on the tablet")
 menu.locator("summary").click()
-check("Link a tablet in Devices" in menu.inner_text() and menu.get_by_role("button", name="Download the files").count() == 1, "with no linked tablet, the menu entries say to link one, and are put on by hand")
+patches = page.locator(".ob-now .k-row", has_text="rmObsidian patches")
+check("No linked tablet" in patches.inner_text() and patches.get_by_role("link", name="Devices").count() == 1 and menu.get_by_role("button", name="Download the files").count() == 1,
+      "with no linked tablet, the patches row says so and links Devices, and the menu entries are put on by hand")
+check(page.locator(".ob-now .k-row").nth(1).inner_text().startswith("rmObsidian patches") and "Pause everything" in page.locator(".ob-now .k-row").nth(2).inner_text(),
+      "the rmObsidian patches row is right above Pause everything")
 linked = {"device": "RM03B0000000000", "linked": True, "unpaired": False, "current": True, "version": "3.29.1.0", "product": "reMarkable Paper Pro Move", "tripletap": "", "obsidian": "", "paprika": "", "pairing": None, "pairExpired": False,
           "pieces": {"obsidian": {"state": "current", "installed": "7e2981fb", "pinned": "7e2981fb"}}}
 page.route("**/ui/api/tablets", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"links": [linked]})))
@@ -284,13 +289,13 @@ tab_ready = {"reachable": True, "lastSeen": None, "battery": None, "restarts": {
 tab_now = dict(tab_ready)
 page.route("**/ui/api/tablets/RM03B0000000000/readiness", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(tab_now)))
 page.reload()
-menu.locator("summary").click()
-menu.locator(".k-row", has_text="The menu entries on the tablet").wait_for(timeout=15000)
-entries = menu.locator(".k-row", has_text="The menu entries on the tablet")
-check("Installed" in entries.inner_text() and "Version 7e2981fb." in entries.inner_text() and entries.get_by_role("link", name="Open Tools").count() == 1, "installed: the state, its version and Open Tools")
+entries = page.locator(".ob-now .k-row", has_text="rmObsidian patches")
+entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
+check("Installed" in entries.inner_text() and "Version 7e2981fb" in entries.inner_text() and entries.get_by_role("button").count() == 1 and entries.get_by_role("link").count() == 0,
+      "installed: the state, its version and the one button Repair")
+check(menu.locator(".k-row", has_text="Installed as an extra").count() == 0 and menu.locator(".k-row", has_text="rmObsidian patches").count() == 0, "the menu entries' fold no longer repeats the patches row")
 linked["configs"] = {"rmobsidian": {"state": "refused"}}
 page.reload()
-menu.locator("summary").click()
 entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
 repaired = []
 page.route("**/actions/repair-config*", lambda r: (repaired.append(r.request.url), r.fulfill(status=200, content_type="application/json", body="{}")))
@@ -305,7 +310,6 @@ queued = []
 tab_now.update({"reachable": False, "goodTime": False, "reason": "Not now: the tablet is asleep or off the network. Wake it, then try again."})
 page.route("**/ui/api/tablets/RM03B0000000000/queue**", lambda r: (queued.append(r.request.post_data), r.fulfill(status=200, content_type="application/json", body='{"id": 3, "runAt": null}')))
 page.reload()
-menu.locator("summary").click()
 entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
 page.wait_for_timeout(500)
 entries.get_by_role("button", name="Repair").click()
@@ -322,7 +326,6 @@ linked["pieces"] = {"obsidian": {"state": "none", "installed": "", "pinned": "7e
 installs = []
 page.route("**/actions/install-obsidian*", lambda r: (installs.append((r.request.method, r.request.url)), r.fulfill(status=200, content_type="application/json", body="{}")))
 page.reload()
-menu.locator("summary").click()
 entries.get_by_role("button", name="Install").wait_for(timeout=15000)
 entries.get_by_role("button", name="Install").click()
 check("restarts its interface" in page.inner_text("dialog[open]"), "Install asks first and says the tablet's interface restarts")
@@ -331,10 +334,27 @@ page.wait_for_timeout(500)
 check(len(installs) == 1 and installs[0][0] == "POST" and "/RM03B0000000000/actions/install-obsidian" in installs[0][1],
       "Install puts the menu entries on that tablet: %s" % installs)
 page.unroute("**/actions/install-obsidian*")
+# installed and working, Repair puts it on again, the files replaced
+installs = []
+linked["pieces"] = {"obsidian": {"state": "current", "installed": "7e2981fb", "pinned": "7e2981fb"}}
+page.route("**/actions/install-obsidian*", lambda r: (installs.append(r.request.url), r.fulfill(status=200, content_type="application/json", body="{}")))
+page.reload()
+entries.get_by_role("button", name="Repair").wait_for(timeout=15000)
+entries.get_by_role("button", name="Repair").click()
+check("restarts its interface" in page.inner_text("dialog[open]") and "again" in page.inner_text("dialog[open]"), "Repair of a working install asks first and says it puts it on again")
+page.locator("dialog[open]").get_by_role("button", name="Repair").click()
+page.wait_for_timeout(500)
+check(len(installs) == 1 and "install-obsidian?replace=true" in installs[0], "Repair of a working install runs install-obsidian with its files replaced: %s" % installs)
+page.unroute("**/actions/install-obsidian*")
+# an update waiting: Update
+linked["pieces"] = {"obsidian": {"state": "update", "installed": "7e2981fb", "pinned": "0123abcd"}}
+page.reload()
+entries.get_by_role("button", name="Update").wait_for(timeout=15000)
+check(entries.get_by_role("button").count() == 1, "an update waiting: the one button is Update")
+linked["pieces"] = {"obsidian": {"state": "none", "installed": "", "pinned": "7e2981fb"}}
 # on software the install was not tested on, it is left to the tablet's Tools
 linked["tested"] = False
 page.reload()
-menu.locator("summary").click()
 entries.get_by_role("link", name="Open Tools").wait_for(timeout=15000)
 check(entries.get_by_role("button", name="Install").count() == 0, "on untested software Install is left to the tablet's Tools")
 linked.pop("tested")
@@ -368,9 +388,10 @@ page.wait_for_selector(".pk-status .k-dot.ok", timeout=30000)
 read = page.locator(".pk-status .k-row").first.inner_text()
 check("2 in the pantry" in read and "1 to buy on Groceries" in read, "the Paprika page says what it read in one line: " + read.replace("\n", ", "))
 shot("paprika")
-check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["The app on the tablet", "How often", "Account"], "under the status, three sections: the app, how often, the account")
+check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["How often", "Account"], "under the status, two sections: how often and the account")
+app_row = page.locator(".pk-status .k-row", has_text="rmPaprika app")
+check("No linked tablet" in app_row.inner_text() and app_row.get_by_role("link", name="Devices").count() == 1, "with no linked tablet, the rmPaprika app row says so and links Devices")
 check(page.get_by_role("switch").count() == 0 and page.locator("input[name=paprikafolder]").count() == 0 and not re.search(r"\bpen\b|handwrit", page.locator(".page").inner_text()), "the page offers neither a document in the library nor anything about handwriting")
-check("Link a tablet in Devices" in page.inner_text(".page"), "with no linked tablet, the page says to link one in Devices")
 fold = page.locator("details.k-fold", has_text="Without a linked tablet")
 check(fold.get_attribute("open") is not None, "with no linked tablet and no key yet, the way by hand is open")
 check([h.strip() for h in fold.locator(".k-setup-steps > li > h3").all_inner_texts()] == ["Download the app", "Download config.qml", "Copy both to the tablet", "Open it"], "the app is put on by hand in four steps")
