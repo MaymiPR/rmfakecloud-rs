@@ -370,7 +370,7 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
               <Row title="Vellum" sub="The mod installer is not on the tablet." meta={<Mark tone="unknown">Not installed</Mark>}>
                 <Action spec={{
                   title: "Install Vellum?",
-                  does: "Vellum, the mod installer, goes on the tablet with its own installer, the release this server pins: apk, Vellum and Vellum's key from GitHub, each checked against a sum it pins. A Tailscale that Vellum installed before and that lost its program with Vellum's folder is added again, with its settings, and tailscaled restarts onto it; a link over Tailscale drops for a moment and comes back.",
+                  does: "Vellum, the mod installer, goes on the tablet with its own installer, the release this server pins: apk, Vellum and Vellum's key from GitHub, each checked against a sum it pins. It installs no mods and starts nothing.",
                   tablet: "No restart. The tablet's app keeps running.", go: "Install Vellum", steps: ["Installing Vellum"],
                   run: tool("vellum-install", "Vellum installed", true),
                   waitOn: { device: id, action: "vellum-install", args: {} },

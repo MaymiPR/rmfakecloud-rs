@@ -66,10 +66,6 @@ pub const VELLUM_BOOTSTRAP_SUM: &str = "ae062f89dad4e3d5e6e44c1314293d966013a0d7
 
 /// vellum-cli's installer, downloaded once and checked against its pinned sha256.
 pub async fn vellum_bootstrap() -> Result<Vec<u8>, String> {
-    #[cfg(test)]
-    if let Some(boot) = VELLUM_BOOT_STAND_IN.lock().unwrap().clone() {
-        return Ok(boot);
-    }
     fetch("Vellum's installer", VELLUM_BOOTSTRAP_URL.to_string(), VELLUM_BOOTSTRAP_SUM).await
 }
 
@@ -136,10 +132,6 @@ pub fn installed(said: &str) -> Option<(String, String)> {
 /// pinned sums.
 #[cfg(test)]
 static APP_STAND_IN: Mutex<Option<Vec<AppFile>>> = Mutex::new(None);
-
-/// Vellum's installer, standing in for the release's: the tests, which reach no network.
-#[cfg(test)]
-pub static VELLUM_BOOT_STAND_IN: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 
 /// Downloads as if they had been fetched before: the tests.
 #[cfg(test)]
