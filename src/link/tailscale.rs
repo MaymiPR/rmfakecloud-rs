@@ -40,14 +40,14 @@ pub fn archive(board: &str) -> (String, &'static str) {
 }
 
 #[cfg(test)]
-static PRELOADED: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
+static PRELOADED: crate::sync::Mutex<Option<Vec<u8>>> = crate::sync::Mutex::new(None);
 
 /// The pinned archive for a board, checked against its pinned sha256, with that sum. Never kept here after it is
 /// sent: it is fetched again for the next install.
 pub async fn fetch(board: &str) -> Result<(Vec<u8>, &'static str), String> {
     let (url, sum) = archive(board);
     #[cfg(test)]
-    if let Some(data) = PRELOADED.lock().unwrap().clone() {
+    if let Some(data) = PRELOADED.lock().clone() {
         let s = if sha256(&data) == SHA256_ARM { SHA256_ARM } else { SHA256_ARM64 };
         return Ok((data, s));
     }
@@ -87,7 +87,7 @@ pub async fn fetch(board: &str) -> Result<(Vec<u8>, &'static str), String> {
 /// of the board it is sent to.
 #[cfg(test)]
 pub fn preload(data: &[u8]) {
-    *PRELOADED.lock().unwrap() = Some(data.to_vec());
+    *PRELOADED.lock() = Some(data.to_vec());
 }
 
 /// What the tablet's `tailscale-setup state` line says: never what was asked.

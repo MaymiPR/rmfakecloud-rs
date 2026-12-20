@@ -8,7 +8,7 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 /// A page found by search: document, page number, typed text, handwriting.
 pub type FoundPage = (String, i64, String, Option<String>);
@@ -92,7 +92,7 @@ impl Db {
     }
 
     fn rows(&self, sql: &str, args: &[&dyn rusqlite::ToSql], map: impl Fn(&rusqlite::Row) -> rusqlite::Result<Value>) -> Result<Vec<Value>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut stmt = conn.prepare(sql)?;
         let out = stmt.query_map(args, |r| map(r))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(out)
@@ -102,7 +102,7 @@ impl Db {
 
     pub fn add_event(&self, uid: &str, kind: &str, data: &Value) -> Result<(i64, String)> {
         let at = now();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         conn.execute("INSERT INTO events (at, uid, kind, data) VALUES (?1, ?2, ?3, ?4)", params![at, uid, kind, data.to_string()])?;
         let id = conn.last_insert_rowid();
         // the history is a convenience, not an audit log: keep the newest 1000 per user
@@ -120,7 +120,7 @@ impl Db {
     // ---- emails
 
     pub fn add_email(&self, uid: &str, recipients: &[String], subject: &str, attachments: &[String], error: Option<&str>) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "INSERT INTO emails (at, uid, recipients, subject, attachments, ok, error) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![now(), uid, json!(recipients).to_string(), subject, json!(attachments).to_string(), error.is_none(), error.unwrap_or("")],
         )?;
@@ -138,7 +138,7 @@ impl Db {
     // ---- shares
 
     pub fn add_share(&self, owner: &str, doc_id: &str, doc_name: &str, target: &str, new_doc_id: &str) -> Result<()> {
-        self.conn.lock().unwrap().execute("INSERT INTO shares (at, owner, doc_id, doc_name, target, new_doc_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![now(), owner, doc_id, doc_name, target, new_doc_id])?;
+        self.conn.lock().execute("INSERT INTO shares (at, owner, doc_id, doc_name, target, new_doc_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![now(), owner, doc_id, doc_name, target, new_doc_id])?;
         Ok(())
     }
 
@@ -153,7 +153,7 @@ impl Db {
 
     pub fn device_paired(&self, uid: &str, device_id: &str, description: &str) -> Result<()> {
         let at = now();
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "INSERT INTO devices (uid, device_id, description, paired_at, last_seen) VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT (uid, device_id) DO UPDATE SET description = ?3, paired_at = ?4, last_seen = ?4",
             params![uid, device_id, description, at],
@@ -164,7 +164,7 @@ impl Db {
     /// Records activity of a device; devices paired before the database existed are added on the way.
     pub fn device_seen(&self, uid: &str, device_id: &str, description: &str) -> Result<()> {
         let at = now();
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "INSERT INTO devices (uid, device_id, description, paired_at, last_seen) VALUES (?1, ?2, ?3, '', ?4)
              ON CONFLICT (uid, device_id) DO UPDATE SET last_seen = ?4",
             params![uid, device_id, description, at],
@@ -174,7 +174,7 @@ impl Db {
 
     /// Records activity of a device that has its record; one unpaired stays away.
     pub fn device_active(&self, uid: &str, device_id: &str, _description: &str) -> Result<()> {
-        self.conn.lock().unwrap().execute("UPDATE devices SET last_seen = ?3 WHERE uid = ?1 AND device_id = ?2", params![uid, device_id, now()])?;
+        self.conn.lock().execute("UPDATE devices SET last_seen = ?3 WHERE uid = ?1 AND device_id = ?2", params![uid, device_id, now()])?;
         Ok(())
     }
 
@@ -194,7 +194,7 @@ impl Db {
         if uid.is_empty() {
             anyhow::bail!("no account");
         }
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut bytes = [0u8; 16];
         rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut bytes);
         let fresh: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
@@ -204,22 +204,22 @@ impl Db {
 
     /// Gives a device a name; an empty name returns to the device's own.
     pub fn rename_device(&self, uid: &str, device_id: &str, name: &str) -> Result<bool> {
-        Ok(self.conn.lock().unwrap().execute("UPDATE devices SET name = ?3 WHERE uid = ?1 AND device_id = ?2", params![uid, device_id, name])? > 0)
+        Ok(self.conn.lock().execute("UPDATE devices SET name = ?3 WHERE uid = ?1 AND device_id = ?2", params![uid, device_id, name])? > 0)
     }
 
     /// Whether the account has a record of the device: it paired it, or the device synced before pairing was recorded.
     pub fn has_device(&self, uid: &str, device_id: &str) -> Result<bool> {
-        Ok(self.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM devices WHERE uid = ?1 AND device_id = ?2", params![uid, device_id], |r| r.get::<_, i64>(0))? > 0)
+        Ok(self.conn.lock().query_row("SELECT COUNT(*) FROM devices WHERE uid = ?1 AND device_id = ?2", params![uid, device_id], |r| r.get::<_, i64>(0))? > 0)
     }
 
     pub fn remove_device(&self, uid: &str, device_id: &str) -> Result<bool> {
-        Ok(self.conn.lock().unwrap().execute("DELETE FROM devices WHERE uid = ?1 AND device_id = ?2", params![uid, device_id])? > 0)
+        Ok(self.conn.lock().execute("DELETE FROM devices WHERE uid = ?1 AND device_id = ?2", params![uid, device_id])? > 0)
     }
 
     // ---- archive index
 
     pub fn archive_add(&self, uid: &str, doc_id: &str, name: &str, doc_type: &str, size: i64) -> Result<()> {
-        self.conn.lock().unwrap().execute("INSERT OR REPLACE INTO archive (uid, doc_id, name, doc_type, archived_at, size) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![uid, doc_id, name, doc_type, now(), size])?;
+        self.conn.lock().execute("INSERT OR REPLACE INTO archive (uid, doc_id, name, doc_type, archived_at, size) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![uid, doc_id, name, doc_type, now(), size])?;
         Ok(())
     }
 
@@ -230,14 +230,14 @@ impl Db {
     }
 
     pub fn archive_remove(&self, uid: &str, doc_id: &str) -> Result<bool> {
-        Ok(self.conn.lock().unwrap().execute("DELETE FROM archive WHERE uid = ?1 AND doc_id = ?2", params![uid, doc_id])? > 0)
+        Ok(self.conn.lock().execute("DELETE FROM archive WHERE uid = ?1 AND doc_id = ?2", params![uid, doc_id])? > 0)
     }
 
     // ---- the text of pages, for search
 
     /// What a document's pages were last read from (see `search`).
     pub fn doc_indexed(&self, uid: &str, doc_id: &str) -> Result<Option<String>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut stmt = conn.prepare("SELECT mark FROM doc_index WHERE uid = ?1 AND doc_id = ?2")?;
         let mut rows = stmt.query(params![uid, doc_id])?;
         Ok(match rows.next()? {
@@ -247,13 +247,13 @@ impl Db {
     }
 
     pub fn set_doc_indexed(&self, uid: &str, doc_id: &str, mark: &str) -> Result<()> {
-        self.conn.lock().unwrap().execute("INSERT OR REPLACE INTO doc_index (uid, doc_id, mark) VALUES (?1, ?2, ?3)", params![uid, doc_id, mark])?;
+        self.conn.lock().execute("INSERT OR REPLACE INTO doc_index (uid, doc_id, mark) VALUES (?1, ?2, ?3)", params![uid, doc_id, mark])?;
         Ok(())
     }
 
     /// page id -> (hash of the page it was read from, the handwriting read from it, its words for the tablet)
     pub fn page_hashes(&self, uid: &str, doc_id: &str) -> Result<std::collections::HashMap<String, KnownPage>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut stmt = conn.prepare("SELECT page_id, hash, handwriting, words FROM page_text WHERE uid = ?1 AND doc_id = ?2")?;
         let rows = stmt.query_map(params![uid, doc_id], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, String>(1)?, r.get(2)?, r.get(3)?))))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -263,7 +263,7 @@ impl Db {
     /// generation, so the tablet fetches it again.
     #[allow(clippy::too_many_arguments)]
     pub fn put_page_text(&self, uid: &str, doc_id: &str, page_id: &str, page_no: i64, hash: &str, typed: &str, handwriting: Option<&str>, words: Option<&str>, digital: Option<&str>, authors: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         type Old = (String, Option<String>, Option<String>, Option<String>, i64);
         let old: Option<Old> = conn
             .query_row("SELECT typed, handwriting, words, digital, gen FROM page_text WHERE uid = ?1 AND doc_id = ?2 AND page_id = ?3", params![uid, doc_id, page_id], |r| {
@@ -286,12 +286,12 @@ impl Db {
 
     /// The account's latest generation of search text.
     pub fn search_generation(&self, uid: &str) -> Result<i64> {
-        Ok(self.conn.lock().unwrap().query_row("SELECT gen FROM search_gen WHERE uid = ?1", params![uid], |r| r.get(0)).optional()?.unwrap_or(0))
+        Ok(self.conn.lock().query_row("SELECT gen FROM search_gen WHERE uid = ?1", params![uid], |r| r.get(0)).optional()?.unwrap_or(0))
     }
 
     /// Pages that changed after generation `after` and hold something to search: (document, page, generation).
     pub fn search_changes(&self, uid: &str, after: i64, limit: i64) -> Result<Vec<(String, String, i64)>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             "SELECT doc_id, page_id, gen FROM page_text WHERE uid = ?1 AND gen > ?2 AND ((words IS NOT NULL AND words != '') OR digital IS NOT NULL) ORDER BY gen LIMIT ?3",
         )?;
@@ -304,7 +304,6 @@ impl Db {
         Ok(self
             .conn
             .lock()
-            .unwrap()
             .query_row("SELECT words, digital, authors FROM page_text WHERE uid = ?1 AND doc_id = ?2 AND page_id = ?3", params![uid, doc_id, page_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?)
     }
@@ -312,7 +311,7 @@ impl Db {
     /// Forgets the pages of a document that are not in `keep`.
     pub fn drop_pages_except(&self, uid: &str, doc_id: &str, keep: &std::collections::HashSet<String>) -> Result<()> {
         let have: Vec<String> = self.page_hashes(uid, doc_id)?.into_keys().collect();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         for p in have.iter().filter(|p| !keep.contains(*p)) {
             conn.execute("DELETE FROM page_text WHERE uid = ?1 AND doc_id = ?2 AND page_id = ?3", params![uid, doc_id, p])?;
         }
@@ -321,7 +320,7 @@ impl Db {
 
     /// Forgets the text of documents that are gone.
     pub fn drop_docs_except(&self, uid: &str, keep: &std::collections::HashSet<String>) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let docs: Vec<String> = {
             let mut stmt = conn.prepare("SELECT DISTINCT doc_id FROM page_text WHERE uid = ?1 UNION SELECT doc_id FROM doc_index WHERE uid = ?1")?;
             let rows = stmt.query_map(params![uid], |r| r.get(0))?;
@@ -337,7 +336,7 @@ impl Db {
     /// Pages whose text holds `needle` (lower case).
     pub fn find_text(&self, uid: &str, needle: &str) -> Result<Vec<FoundPage>> {
         let pattern = format!("%{}%", needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             "SELECT doc_id, page_no, typed, handwriting FROM page_text WHERE uid = ?1 AND (lower(typed) LIKE ?2 ESCAPE '\\' OR lower(handwriting) LIKE ?2 ESCAPE '\\') ORDER BY doc_id, page_no LIMIT 500",
         )?;
@@ -347,7 +346,7 @@ impl Db {
 
     /// Pages sent to MyScript for search in `month` ("2026-12").
     pub fn recognition_used(&self, month: &str) -> Result<i64> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         let mut stmt = conn.prepare("SELECT pages FROM recognition_use WHERE month = ?1")?;
         let mut rows = stmt.query(params![month])?;
         Ok(match rows.next()? {
@@ -357,7 +356,7 @@ impl Db {
     }
 
     pub fn add_recognition_use(&self, month: &str, pages: i64) -> Result<()> {
-        self.conn.lock().unwrap().execute(
+        self.conn.lock().execute(
             "INSERT INTO recognition_use (month, pages) VALUES (?1, ?2) ON CONFLICT(month) DO UPDATE SET pages = pages + ?2",
             params![month, pages],
         )?;
@@ -366,7 +365,7 @@ impl Db {
 
     /// History and paired devices follow an account to its new name.
     pub fn rename_user(&self, old: &str, new: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         for table in ["events", "emails", "archive", "devices", "page_text", "doc_index", "search_gen", "accounts"] {
             conn.execute(&format!("UPDATE {table} SET uid = ?2 WHERE uid = ?1"), params![old, new])?;
         }
@@ -377,7 +376,7 @@ impl Db {
 
     /// Everything stored about a user goes with the user.
     pub fn remove_user(&self, uid: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock();
         for table in ["events", "emails", "devices", "archive", "page_text", "doc_index", "search_gen", "accounts"] {
             conn.execute(&format!("DELETE FROM {table} WHERE uid = ?1"), params![uid])?;
         }

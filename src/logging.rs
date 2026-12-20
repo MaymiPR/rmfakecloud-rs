@@ -4,7 +4,8 @@
 use crate::config::{ENV_LOG_FILE, ENV_LOG_FORMAT, ENV_LOG_LEVEL};
 use std::fmt::Write as _;
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::fmt::format::Writer;
@@ -87,14 +88,14 @@ static RECENT: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::colle
 const RECENT_LINES: usize = 500;
 
 pub fn recent() -> Vec<String> {
-    RECENT.lock().unwrap().iter().cloned().collect()
+    RECENT.lock().iter().cloned().collect()
 }
 
 impl Write for Tee {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let _ = std::io::stderr().write_all(buf);
         {
-            let mut recent = RECENT.lock().unwrap();
+            let mut recent = RECENT.lock();
             for line in String::from_utf8_lossy(buf).lines().filter(|l| !l.is_empty()) {
                 if recent.len() == RECENT_LINES {
                     recent.pop_front();
@@ -103,7 +104,7 @@ impl Write for Tee {
             }
         }
         if let Some(f) = &self.file {
-            let _ = f.lock().unwrap().write_all(buf);
+            let _ = f.lock().write_all(buf);
         }
         Ok(buf.len())
     }

@@ -98,6 +98,7 @@ nothing.
 | Path | Holds |
 |---|---|
 | `src/main.rs`, `cli.rs`, `logging.rs`, `config.rs` | Start, the command line (`setuser`, `listusers`, `s3push`, `s3pull`, `root`, `blobs`, `backups`), the log, the settings |
+| `src/sync.rs`, `supervise.rs` | The locks every part takes (a panic while one is held does not stop later requests), and the background loops' passes, each of which may panic without ending its loop |
 | `src/auth.rs`, `user.rs` | The four kinds of token (device, user, web, storage address); accounts, passwords (argon2), revoked devices |
 | `src/storage/` | Everything on disk: accounts, sync 1.0 documents (`mod.rs`), sync 1.5 blobs and the root (`blob.rs`), the hash tree, a read-only mirror of the library and its Go-compatible cache (`tree.rs`), changes made from the web ui (`docs15.rs`), one account's blobs as the store of the [rmapi library](https://github.com/MaymiPR/rmapi-rs) through which the server commits its changes (`remote.rs`) |
 | `src/pages.rs` | Pages and PDFs drawn with the [rmapi library](https://github.com/MaymiPR/rmapi-rs) (`rmapi::lines` reads `.rm` pages, `rmapi::export` draws them): the templates folder, the fonts folder, `RM_PAGE_SIZE`, the export's options |

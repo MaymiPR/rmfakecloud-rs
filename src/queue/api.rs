@@ -359,7 +359,7 @@ impl plan::Steps for AppSteps {
         // waited for: a failed backup stops the run
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            let job = self.app.links.jobs.lock().unwrap().get(&self.device).map(|j| (j.kind, j.ended.clone(), j.error.clone()));
+            let job = self.app.links.jobs.lock().get(&self.device).map(|j| (j.kind, j.ended.clone(), j.error.clone()));
             match job {
                 Some(("backup", ended, _)) if ended.is_empty() => continue,
                 Some(("backup", ended, error)) if ended == "failed" => return Err(format!("the backup failed: {error}")),

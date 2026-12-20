@@ -12,7 +12,8 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
+use crate::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::api::{Admin, S};
@@ -59,7 +60,7 @@ fn file() -> Option<PathBuf> {
 }
 
 fn load() -> Saved {
-    let mut held = SAVED.lock().unwrap();
+    let mut held = SAVED.lock();
     if held.is_none() {
         *held = Some(file().map(|f| crate::kept::load_or_default(&f)).unwrap_or_default());
     }
@@ -67,7 +68,7 @@ fn load() -> Saved {
 }
 
 fn store(s: &Saved) {
-    *SAVED.lock().unwrap() = Some(s.clone());
+    *SAVED.lock() = Some(s.clone());
     if let Some(f) = file() {
         if let Err(e) = serde_json::to_vec_pretty(s).map_err(std::io::Error::other).and_then(|b| std::fs::write(&f, b)) {
             tracing::warn!("update check: {} was not written: {e}", f.display());
@@ -145,7 +146,7 @@ pub fn start(data_dir: PathBuf) {
         loop {
             let s = load();
             if s.auto && now().saturating_sub(s.tried_at) >= DAY {
-                check().await;
+                crate::supervise::pass("update check", check()).await;
             }
             tokio::time::sleep(Duration::from_secs(60 * 60)).await;
         }

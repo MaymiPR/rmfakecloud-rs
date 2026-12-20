@@ -24,7 +24,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use crate::sync::{Mutex, RwLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The bucket's key, encrypted with the passphrase.
@@ -563,11 +564,11 @@ impl Backup {
     }
 
     pub fn status(&self) -> Status {
-        self.status.read().unwrap().clone()
+        self.status.read().clone()
     }
 
     fn recipient(&self) -> Option<age::pq::Recipient> {
-        self.recipient.read().unwrap().clone()
+        self.recipient.read().clone()
     }
 
     /// Opens (or makes) the bucket's key, when there is a passphrase and it is not open yet. A wrong passphrase is
@@ -581,29 +582,29 @@ impl Backup {
             Ok(Some(id)) => {
                 let to = id.to_public();
                 let print = fingerprint(&to);
-                let mut known = self.sent_key.lock().unwrap();
+                let mut known = self.sent_key.lock();
                 if *known != print {
                     // another key than the one the record was sent with: every encrypted file goes again
                     if !known.is_empty() {
                         tracing::warn!("S3 backup: the bucket's key is not the one the last copies were made with; sending everything again");
                     }
-                    self.sent.lock().unwrap().retain(|_, e| e.kind == Kind::Plain);
+                    self.sent.lock().retain(|_, e| e.kind == Kind::Plain);
                     *known = print;
                 }
                 drop(known);
                 self.sealed.store(2, std::sync::atomic::Ordering::Relaxed);
-                *self.recipient.write().unwrap() = Some(to);
-                self.status.write().unwrap().scope = "everything".into();
+                *self.recipient.write() = Some(to);
+                self.status.write().scope = "everything".into();
             }
             Ok(None) => {}
             Err(KeyError::WrongPassphrase) => {
                 self.sealed.store(2, std::sync::atomic::Ordering::Relaxed);
                 self.wrong_passphrase.store(true, std::sync::atomic::Ordering::Relaxed);
-                self.status.write().unwrap().scope = "wrongPassphrase".into();
+                self.status.write().scope = "wrongPassphrase".into();
                 tracing::error!("S3 backup: the passphrase does not open this bucket's key; only the documents are copied");
             }
             Err(KeyError::Other(e)) => {
-                self.status.write().unwrap().scope = "keyUnreachable".into();
+                self.status.write().scope = "keyUnreachable".into();
                 tracing::warn!("S3 backup: cannot open the bucket's key yet ({e}); only the documents are copied");
             }
         }
@@ -667,7 +668,7 @@ impl Backup {
 
     /// Once a profile is in the bucket encrypted, its plain copy from before the passphrase is taken out.
     async fn take_out_plain_profile(&self, relative: &str) {
-        if !relative.ends_with(&format!("/{}", crate::storage::PROFILE_NAME)) || self.plain_profiles_gone.lock().unwrap().contains(relative) {
+        if !relative.ends_with(&format!("/{}", crate::storage::PROFILE_NAME)) || self.plain_profiles_gone.lock().contains(relative) {
             return;
         }
         match self.s3.delete(&self.s3.key(relative)).await {
@@ -675,7 +676,7 @@ impl Backup {
             Err(e) => tracing::warn!("S3 backup: cannot take the plain copy of {relative} out of the bucket: {e}"),
         }
         // asked once per run: a bucket that refuses is told once
-        self.plain_profiles_gone.lock().unwrap().insert(relative.to_string());
+        self.plain_profiles_gone.lock().insert(relative.to_string());
     }
 
     /// The mirror: a file the server just wrote. Retried, then left to the next pass.
@@ -684,7 +685,7 @@ impl Backup {
         for attempt in 1..=4 {
             match self.send(relative).await {
                 Ok(Some(entry)) => {
-                    self.sent.lock().unwrap().insert(relative.to_string(), entry);
+                    self.sent.lock().insert(relative.to_string(), entry);
                     return;
                 }
                 Ok(None) => return,
@@ -705,7 +706,7 @@ impl Backup {
         self.ensure_key().await;
         let mut report = PassReport::default();
         let mut first_error: Option<String> = None;
-        let fresh = self.sent.lock().unwrap().is_empty();
+        let fresh = self.sent.lock().is_empty();
         let in_bucket: HashSet<String> = if full || fresh {
             match self.s3.list().await {
                 Ok(keys) => keys.into_iter().collect(),
@@ -731,7 +732,7 @@ impl Backup {
             }
             present.insert(relative.clone());
             let seen = format!("{size}:{time}");
-            let known = self.sent.lock().unwrap().get(&relative).cloned().filter(|k| k.kind == kind);
+            let known = self.sent.lock().get(&relative).cloned().filter(|k| k.kind == kind);
             if let Some(k) = &known {
                 if immutable(&relative) || size > SUMMED_UP_TO {
                     if k.seen == seen {
@@ -742,7 +743,7 @@ impl Backup {
                     let p = self.data_dir.join(&relative);
                     if let Ok(Ok((sha256, n))) = tokio::task::spawn_blocking(move || sum_file(&p)).await {
                         if sha256 == k.sha256 && n == k.size {
-                            self.sent.lock().unwrap().insert(relative, Entry { seen, ..k.clone() });
+                            self.sent.lock().insert(relative, Entry { seen, ..k.clone() });
                             report.unchanged += 1;
                             continue;
                         }
@@ -752,14 +753,14 @@ impl Backup {
             if kind == Kind::Plain && immutable(&relative) && in_bucket.contains(&self.s3.key(&relative)) {
                 let p = self.data_dir.join(&relative);
                 if let Ok(Ok((sha256, size))) = tokio::task::spawn_blocking(move || sum_file(&p)).await {
-                    self.sent.lock().unwrap().insert(relative, Entry { kind, size, sha256, seen, inline: None });
+                    self.sent.lock().insert(relative, Entry { kind, size, sha256, seen, inline: None });
                     report.unchanged += 1;
                     continue;
                 }
             }
             match self.send(&relative).await {
                 Ok(Some(entry)) => {
-                    self.sent.lock().unwrap().insert(relative, entry);
+                    self.sent.lock().insert(relative, entry);
                     report.sent += 1;
                 }
                 Ok(None) => {}
@@ -792,9 +793,9 @@ impl Backup {
         }
         // a file removed here leaves the manifest (its copy stays in the bucket, but a restore does not bring it back)
         let manifest = {
-            let mut sent = self.sent.lock().unwrap();
+            let mut sent = self.sent.lock();
             sent.retain(|k, _| present.contains(k));
-            Manifest { time: chrono::Utc::now().to_rfc3339(), key: self.sent_key.lock().unwrap().clone(), files: sent.clone() }
+            Manifest { time: chrono::Utc::now().to_rfc3339(), key: self.sent_key.lock().clone(), files: sent.clone() }
         };
         if let Err(e) = self.send_manifest(&manifest, recipient.as_ref()).await {
             report.failed += 1;
@@ -807,14 +808,14 @@ impl Backup {
             }
         }
         if !everything && self.sealed().await == Some(true) {
-            self.status.write().unwrap().scope = "needsPassphrase".into();
+            self.status.write().scope = "needsPassphrase".into();
         }
         self.finish(&report, first_error);
         report
     }
 
     fn finish(&self, report: &PassReport, error: Option<String>) {
-        let mut s = self.status.write().unwrap();
+        let mut s = self.status.write();
         s.last_pass = Some(chrono::Utc::now().to_rfc3339());
         s.failed = report.failed;
         s.error = error;
@@ -824,7 +825,7 @@ impl Backup {
     /// None when there is no database.
     async fn send_db(&self, to: &age::pq::Recipient) -> Result<Option<bool>> {
         let Some(seen) = db_seen(&self.data_dir) else { return Ok(None) };
-        if self.sent.lock().unwrap().get(DB_FILE).is_some_and(|e| e.seen == seen) {
+        if self.sent.lock().get(DB_FILE).is_some_and(|e| e.seen == seen) {
             return Ok(Some(false));
         }
         // a work file (`.tmp-`, never copied), removed on every way out
@@ -832,7 +833,7 @@ impl Backup {
         let (db, out) = (self.data_dir.join(DB_FILE), snap.0.clone());
         tokio::task::spawn_blocking(move || snapshot_db(&db, &out)).await??;
         let (sha256, size) = put_encrypted(&self.s3, &self.s3.key(&object_of(DB_FILE, Kind::Age)), &snap.0, to, DB_FILE).await?;
-        self.sent.lock().unwrap().insert(DB_FILE.into(), Entry { kind: Kind::Age, size, sha256, seen, inline: None });
+        self.sent.lock().insert(DB_FILE.into(), Entry { kind: Kind::Age, size, sha256, seen, inline: None });
         Ok(Some(true))
     }
 
@@ -840,7 +841,7 @@ impl Backup {
     /// apart, not a pass apart. It waits for a pass, so an older manifest from that pass never lands after it.
     pub async fn publish_manifest(&self) {
         let _one = self.pass_lock.lock().await;
-        let manifest = Manifest { time: chrono::Utc::now().to_rfc3339(), key: self.sent_key.lock().unwrap().clone(), files: self.sent.lock().unwrap().clone() };
+        let manifest = Manifest { time: chrono::Utc::now().to_rfc3339(), key: self.sent_key.lock().clone(), files: self.sent.lock().clone() };
         if let Err(e) = self.send_manifest(&manifest, self.recipient().as_ref()).await {
             tracing::warn!("S3 backup: the manifest: {e}");
         }
@@ -866,15 +867,18 @@ pub fn start(backup: Arc<Backup>) -> tokio::sync::mpsc::UnboundedSender<String> 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let mirror = backup.clone();
     tokio::spawn(async move {
+        // a panic in one file's copy is logged and counted, and the mirror goes on
         while let Some(relative) = rx.recv().await {
-            mirror.mirror(&relative).await;
+            crate::supervise::pass("s3 mirror", mirror.mirror(&relative)).await;
             // the manifest follows once nothing more came for a few seconds
             loop {
                 match tokio::time::timeout(MANIFEST_AFTER, rx.recv()).await {
-                    Ok(Some(next)) => mirror.mirror(&next).await,
+                    Ok(Some(next)) => {
+                        crate::supervise::pass("s3 mirror", mirror.mirror(&next)).await;
+                    }
                     Ok(None) => return,
                     Err(_) => {
-                        mirror.publish_manifest().await;
+                        crate::supervise::pass("s3 mirror", mirror.publish_manifest()).await;
                         break;
                     }
                 }
@@ -883,9 +887,10 @@ pub fn start(backup: Arc<Backup>) -> tokio::sync::mpsc::UnboundedSender<String> 
     });
     tokio::spawn(async move {
         loop {
-            let r = backup.pass(false).await;
-            if r.sent > 0 || r.failed > 0 {
-                tracing::info!("S3 backup: sent {}, failed {}", r.sent, r.failed);
+            if let Some(r) = crate::supervise::pass("s3 backup", backup.pass(false)).await {
+                if r.sent > 0 || r.failed > 0 {
+                    tracing::info!("S3 backup: sent {}, failed {}", r.sent, r.failed);
+                }
             }
             tokio::time::sleep(PASS_EVERY).await;
         }
@@ -1338,7 +1343,7 @@ mod tests {
         assert_eq!((first.failed, first.held), (0, 0), "{first:?}");
         assert_eq!(backup.status().scope, "everything");
         {
-            let objects = store.objects.lock().unwrap();
+            let objects = store.objects.lock();
             assert!(objects.contains_key("backup/.rmfakecloud/key.age") && objects.contains_key("backup/.rmfakecloud/manifest.age"));
             assert!(objects.contains_key("backup/rmfakecloud.db.age") && objects.contains_key("backup/jwt.key.age"));
             assert!(objects.contains_key("backup/tablets/tablet1/backups/20260101T000000Z.tar.age"));
@@ -1398,7 +1403,7 @@ mod tests {
         put(dir.path(), "users/u/sync/root", b"r");
         put(dir.path(), "jwt.key", b"0123456789abcdef0123456789abcdef");
         assert_eq!(backup_of(&s3, dir.path(), Some(PASS)).pass(true).await.failed, 0);
-        let key_before = store.objects.lock().unwrap()["backup/.rmfakecloud/key.age"].clone();
+        let key_before = store.objects.lock()["backup/.rmfakecloud/key.age"].clone();
 
         let fresh = tempfile::tempdir().unwrap();
         let err = restore(&s3, fresh.path(), Some(&pass("CHANGE_ME wrong passphrase"))).await.unwrap_err().to_string();
@@ -1412,8 +1417,8 @@ mod tests {
         let r = wrong.pass(false).await;
         assert_eq!(wrong.status().scope, "wrongPassphrase");
         assert_eq!((r.sent, r.held), (1, 1), "{r:?}");
-        assert_eq!(store.objects.lock().unwrap()["backup/.rmfakecloud/key.age"], key_before, "the key is never replaced");
-        assert!(!store.objects.lock().unwrap().contains_key("backup/queue.json") && !store.objects.lock().unwrap().contains_key("backup/queue.json.age"));
+        assert_eq!(store.objects.lock()["backup/.rmfakecloud/key.age"], key_before, "the key is never replaced");
+        assert!(!store.objects.lock().contains_key("backup/queue.json") && !store.objects.lock().contains_key("backup/queue.json.age"));
         assert!(!format!("{:?}", wrong.status()).contains("wrong passphrase"));
     }
 
@@ -1428,7 +1433,7 @@ mod tests {
         put(dir.path(), "mods/settings.json", b"{}");
         assert_eq!(backup_of(&s3, dir.path(), Some(PASS)).pass(true).await.failed, 0);
         for key in ["backup/queue.json.age", "backup/users/u/archive/d.rmdoc", "backup/users/u/sync/root"] {
-            let mut objects = store.objects.lock().unwrap();
+            let mut objects = store.objects.lock();
             let o = objects.get_mut(key).unwrap();
             let last = o.len() - 1;
             o[last] ^= 1;
@@ -1459,11 +1464,11 @@ mod tests {
         let r = plain.pass(true).await;
         assert_eq!((r.sent, r.failed), (2, 0), "{r:?}");
         assert_eq!(plain.status().scope, "documents");
-        let keys: Vec<String> = store.objects.lock().unwrap().keys().cloned().collect();
+        let keys: Vec<String> = store.objects.lock().keys().cloned().collect();
         assert_eq!(keys, ["backup/.rmfakecloud/manifest.json", "backup/users/u/.userprofile", "backup/users/u/sync/root"]);
 
         // a bucket from before, restored with or without a passphrase
-        store.objects.lock().unwrap().remove("backup/.rmfakecloud/manifest.json");
+        store.objects.lock().remove("backup/.rmfakecloud/manifest.json");
         for p in [None, Some(pass(PASS))] {
             let fresh = tempfile::tempdir().unwrap();
             let report = restore(&s3, fresh.path(), p.as_ref()).await.unwrap();
@@ -1475,10 +1480,10 @@ mod tests {
         let all = backup_of(&s3, dir.path(), Some(PASS));
         let r = all.pass(false).await;
         assert_eq!(r.failed, 0, "{r:?}");
-        let objects = store.objects.lock().unwrap().clone();
+        let objects = store.objects.lock().clone();
         assert!(objects.contains_key("backup/users/u/.userprofile.age") && objects.contains_key("backup/jwt.key.age") && objects.contains_key("backup/tablets/t/id_ed25519.age"));
         assert!(!objects.contains_key("backup/users/u/.userprofile"), "the plain profile was taken out");
-        assert_eq!(*store.deleted.lock().unwrap(), ["backup/users/u/.userprofile"]);
+        assert_eq!(*store.deleted.lock(), ["backup/users/u/.userprofile"]);
         let fresh = tempfile::tempdir().unwrap();
         let report = restore(&s3, fresh.path(), Some(&pass(PASS))).await.unwrap();
         assert!(report.ok(), "{}", report.line());
@@ -1510,7 +1515,7 @@ mod tests {
     #[tokio::test]
     async fn a_failed_read_of_the_key_makes_no_new_key() {
         let (s3, store) = bucket().await;
-        store.failing.lock().unwrap().push("backup/.rmfakecloud/key.age".into());
+        store.failing.lock().push("backup/.rmfakecloud/key.age".into());
         let dir = tempfile::tempdir().unwrap();
         put(dir.path(), "queue.json", b"[]");
         put(dir.path(), "users/u/.userprofile", b"profile");
@@ -1518,9 +1523,9 @@ mod tests {
         let r = b.pass(true).await;
         assert_eq!((r.sent, r.held), (0, 2), "{r:?}");
         assert_eq!(b.status().scope, "keyUnreachable");
-        assert!(store.objects.lock().unwrap().keys().all(|k| !k.contains("key.age") && !k.contains("userprofile")));
+        assert!(store.objects.lock().keys().all(|k| !k.contains("key.age") && !k.contains("userprofile")));
         // once the store answers, the key is made and everything goes
-        store.failing.lock().unwrap().clear();
+        store.failing.lock().clear();
         assert_eq!(b.pass(false).await.sent, 2);
     }
 
@@ -1534,7 +1539,7 @@ mod tests {
         put(dir.path(), "users/u/sync/root", b"r");
         assert_eq!(backup_of(&s3, dir.path(), Some(PASS)).pass(true).await.sent, 3);
         assert_eq!(backup_of(&s3, dir.path(), Some(PASS)).pass(false).await.sent, 0, "the record holds across starts");
-        store.objects.lock().unwrap().remove("backup/.rmfakecloud/key.age");
+        store.objects.lock().remove("backup/.rmfakecloud/key.age");
         let r = backup_of(&s3, dir.path(), Some(PASS)).pass(false).await;
         assert_eq!((r.sent, r.unchanged), (2, 1), "{r:?}");
         let fresh = tempfile::tempdir().unwrap();
@@ -1555,7 +1560,7 @@ mod tests {
             let b = backup_of(&s3, dir.path(), p);
             b.pass(false).await;
             b.mirror("users/u/.userprofile").await;
-            assert!(!store.objects.lock().unwrap().contains_key("backup/users/u/.userprofile"), "{p:?}");
+            assert!(!store.objects.lock().contains_key("backup/users/u/.userprofile"), "{p:?}");
             assert_eq!(b.status().scope, if p.is_none() { "needsPassphrase" } else { "wrongPassphrase" });
         }
     }
@@ -1587,7 +1592,7 @@ mod tests {
         let fresh = tempfile::tempdir().unwrap();
         let without = restore(&s3, fresh.path(), None).await.unwrap();
         assert!(!without.ok() && without.line().contains("RM_S3_PASSPHRASE"), "{}", without.line());
-        store.objects.lock().unwrap().remove("backup/.rmfakecloud/manifest.age");
+        store.objects.lock().remove("backup/.rmfakecloud/manifest.age");
         let fresh = tempfile::tempdir().unwrap();
         let report = restore(&s3, fresh.path(), Some(&pass(PASS))).await.unwrap();
         assert!(!report.ok() && report.line().contains("no manifest"), "{}", report.line());
@@ -1609,7 +1614,7 @@ mod tests {
         let b = backup_of(&s3, dir.path(), Some(PASS));
         assert_eq!(b.pass(true).await.sent, 1);
         b.mirror("users/u/sync/inner").await;
-        assert!(store.objects.lock().unwrap().keys().all(|k| !k.contains("mods.json") && !k.contains("inner")));
+        assert!(store.objects.lock().keys().all(|k| !k.contains("mods.json") && !k.contains("inner")));
     }
 
     /// Objects the manifest does not list, or lists in the other form, are not written, and the restore says so.
@@ -1621,7 +1626,7 @@ mod tests {
         put(dir.path(), "users/u/sync/root", b"r");
         backup_of(&s3, dir.path(), Some(PASS)).pass(true).await;
         {
-            let mut objects = store.objects.lock().unwrap();
+            let mut objects = store.objects.lock();
             objects.insert("backup/users/intruder/.userprofile".into(), b"is_admin: true".to_vec());
             objects.insert("backup/queue.json".into(), b"[]".to_vec());
             objects.insert("backup/users/u/.userprofile".into(), b"is_admin: true".to_vec());
@@ -1648,11 +1653,11 @@ mod tests {
         put(dir.path(), "queue.json", b"[1]");
         let b = backup_of(&s3, dir.path(), Some(PASS));
         b.pass(true).await;
-        let old_queue = store.objects.lock().unwrap()["backup/queue.json.age"].clone();
+        let old_queue = store.objects.lock()["backup/queue.json.age"].clone();
         std::fs::write(dir.path().join("queue.json"), b"[2]").unwrap();
         b.pass(false).await;
         {
-            let mut objects = store.objects.lock().unwrap();
+            let mut objects = store.objects.lock();
             let v = objects["backup/users/v/.userprofile.age"].clone();
             objects.insert("backup/users/u/.userprofile.age".into(), v);
             objects.insert("backup/queue.json.age".into(), old_queue);

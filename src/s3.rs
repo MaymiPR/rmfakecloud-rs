@@ -440,7 +440,7 @@ pub(crate) mod tests {
                 "/bucket",
                 axum::routing::get(|State(s): State<Store>, q: Q| async move {
                     let prefix = q.get("prefix").cloned().unwrap_or_default();
-                    let keys: String = s.objects.lock().unwrap().keys().filter(|k| k.starts_with(&prefix)).map(|k| format!("<Contents><Key>{k}</Key></Contents>")).collect();
+                    let keys: String = s.objects.lock().keys().filter(|k| k.starts_with(&prefix)).map(|k| format!("<Contents><Key>{k}</Key></Contents>")).collect();
                     format!("<ListBucketResult>{keys}</ListBucketResult>")
                 }),
             )
@@ -451,10 +451,10 @@ pub(crate) mod tests {
                         return StatusCode::FORBIDDEN.into_response();
                     }
                     if let (Some(n), Some(id)) = (q.get("partNumber"), q.get("uploadId")) {
-                        s.parts.lock().unwrap().entry(id.clone()).or_default().insert(n.parse().unwrap(), body.to_vec());
+                        s.parts.lock().entry(id.clone()).or_default().insert(n.parse().unwrap(), body.to_vec());
                         return ([("etag", format!("\"{id}-{n}\""))], "").into_response();
                     }
-                    let mut objects = s.objects.lock().unwrap();
+                    let mut objects = s.objects.lock();
                     if h.get("if-none-match").is_some() && objects.contains_key(&key) {
                         return StatusCode::PRECONDITION_FAILED.into_response();
                     }
@@ -462,31 +462,31 @@ pub(crate) mod tests {
                     StatusCode::OK.into_response()
                 })
                 .get(|State(s): State<Store>, P(key): P<String>| async move {
-                    if s.failing.lock().unwrap().contains(&key) {
+                    if s.failing.lock().contains(&key) {
                         return Err(StatusCode::SERVICE_UNAVAILABLE);
                     }
-                    s.objects.lock().unwrap().get(&key).cloned().ok_or(StatusCode::NOT_FOUND)
+                    s.objects.lock().get(&key).cloned().ok_or(StatusCode::NOT_FOUND)
                 })
                 .delete(|State(s): State<Store>, P(key): P<String>, q: Q| async move {
                     match q.get("uploadId") {
                         Some(id) => {
-                            s.parts.lock().unwrap().remove(id);
+                            s.parts.lock().remove(id);
                         }
                         None => {
-                            s.objects.lock().unwrap().remove(&key);
-                            s.deleted.lock().unwrap().push(key);
+                            s.objects.lock().remove(&key);
+                            s.deleted.lock().push(key);
                         }
                     }
                     StatusCode::NO_CONTENT
                 })
                 .post(|State(s): State<Store>, P(key): P<String>, q: Q| async move {
                     if q.contains_key("uploads") {
-                        let id = format!("up{}", s.parts.lock().unwrap().len() + s.multiparts.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+                        let id = format!("up{}", s.parts.lock().len() + s.multiparts.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
                         return format!("<InitiateMultipartUploadResult><UploadId>{id}</UploadId></InitiateMultipartUploadResult>").into_response();
                     }
                     let id = q.get("uploadId").cloned().unwrap_or_default();
-                    let parts = s.parts.lock().unwrap().remove(&id).unwrap_or_default();
-                    s.objects.lock().unwrap().insert(key, parts.into_values().flatten().collect());
+                    let parts = s.parts.lock().remove(&id).unwrap_or_default();
+                    s.objects.lock().insert(key, parts.into_values().flatten().collect());
                     "<CompleteMultipartUploadResult/>".into_response()
                 }),
             )
@@ -502,12 +502,12 @@ pub(crate) mod tests {
 
     #[derive(Clone, Default)]
     pub(crate) struct Store {
-        pub objects: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,
-        pub parts: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Parts>>>,
-        pub deleted: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        pub objects: std::sync::Arc<crate::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,
+        pub parts: std::sync::Arc<crate::sync::Mutex<std::collections::HashMap<String, Parts>>>,
+        pub deleted: std::sync::Arc<crate::sync::Mutex<Vec<String>>>,
         pub multiparts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         /// Keys whose GET fails (503), as a store that does not answer.
-        pub failing: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        pub failing: std::sync::Arc<crate::sync::Mutex<Vec<String>>>,
     }
 
     pub(crate) fn fake_config(endpoint: String) -> S3Config {
@@ -525,7 +525,7 @@ pub(crate) mod tests {
         let up = s3.multipart_start("backup/big").await.unwrap();
         let tags = vec![s3.multipart_part("backup/big", &up, 1, b"ab".to_vec()).await.unwrap(), s3.multipart_part("backup/big", &up, 2, b"c".to_vec()).await.unwrap()];
         s3.multipart_finish("backup/big", &up, &tags).await.unwrap();
-        assert_eq!(store.objects.lock().unwrap()["backup/big"], b"abc");
+        assert_eq!(store.objects.lock()["backup/big"], b"abc");
         assert!(!s3.put_bytes_if_absent("backup/a", b"two".to_vec()).await.unwrap(), "kept");
         assert_eq!(s3.get_bytes("backup/a", 10).await.unwrap().unwrap(), b"one");
         s3.delete("backup/a").await.unwrap();

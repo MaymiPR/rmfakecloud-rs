@@ -18,7 +18,7 @@
 
 use serde::{de::DeserializeOwned, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 /// The format of the files written now. A change that an older server would misread raises it.
 pub const FORMAT: u64 = 1;
@@ -60,12 +60,12 @@ static PROBLEMS: Mutex<Vec<Problem>> = Mutex::new(Vec::new());
 
 /// The files moved aside or refused since the server started, oldest first; a file refused again is listed once.
 pub fn problems() -> Vec<Problem> {
-    PROBLEMS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    PROBLEMS.lock().clone()
 }
 
 fn note(file: &Path, aside: Option<&Path>, error: String) {
     let file = file.display().to_string();
-    let mut list = PROBLEMS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut list = PROBLEMS.lock();
     list.retain(|p| p.aside.is_some() || p.file != file);
     list.push(Problem { file, aside: aside.map(|a| a.display().to_string()), error, at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true) });
     if list.len() > 100 {

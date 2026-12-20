@@ -1972,20 +1972,20 @@ mod tests {
         // plenty of room
         assert_eq!(receive(&app, chunks(3), &tmp).await.unwrap().0, 3 << 20);
         // over the cap: 413, and the file is gone
-        *app.st.fake_cap.lock().unwrap() = Some(2 << 20);
+        *app.st.fake_cap.lock() = Some(2 << 20);
         let r = receive(&app, chunks(3), &tmp).await.unwrap_err();
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert!(!tmp.exists());
-        *app.st.fake_cap.lock().unwrap() = None;
+        *app.st.fake_cap.lock() = None;
         // below the floor before it starts, and when the disk fills while it arrives: 507
-        *app.st.fake_free.lock().unwrap() = Some(10 << 20);
+        *app.st.fake_free.lock() = Some(10 << 20);
         assert_eq!(receive(&app, chunks(1), &tmp).await.unwrap_err().status(), StatusCode::INSUFFICIENT_STORAGE);
         let mut upload = {
-            *app.st.fake_free.lock().unwrap() = Some(u64::MAX);
+            *app.st.fake_free.lock() = Some(u64::MAX);
             app.st.upload().unwrap()
         };
         assert!(upload.take(1 << 20).is_ok());
-        *app.st.fake_free.lock().unwrap() = Some(0);
+        *app.st.fake_free.lock() = Some(0);
         let full = upload.take(64 << 20).unwrap_err();
         assert_eq!(full, crate::storage::NoRoom::DiskFull(crate::storage::disk_floor()));
         assert_eq!(full.to_string(), "the server's disk has less than 1024 MB free");

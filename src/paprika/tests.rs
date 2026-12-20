@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 const PASSWORD: &str = "the-right-one";
@@ -81,7 +82,7 @@ fn gate(f: &mut Fake, headers: &HeaderMap, what: &str) -> Option<Response> {
 }
 
 async fn fake_login(State(f): State<Shared>, headers: HeaderMap, body: String) -> Response {
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     f.logins += 1;
     let basic = headers.get("authorization").and_then(|h| h.to_str().ok()).unwrap_or("").to_string();
     if body.contains(&format!("password={PASSWORD}")) && body.contains("email=cook%40example.com") && basic.starts_with("Basic ") {
@@ -92,7 +93,7 @@ async fn fake_login(State(f): State<Shared>, headers: HeaderMap, body: String) -
 }
 
 async fn fake_list(f: Shared, headers: HeaderMap, name: &'static str) -> Response {
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     if let Some(r) = gate(&mut f, &headers, name) {
         return r;
     }
@@ -104,7 +105,7 @@ async fn fake_list(f: Shared, headers: HeaderMap, name: &'static str) -> Respons
 }
 
 async fn fake_status(State(f): State<Shared>, headers: HeaderMap) -> Response {
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     if let Some(r) = gate(&mut f, &headers, "status") {
         return r;
     }
@@ -117,7 +118,7 @@ async fn fake_upload(f: Shared, headers: HeaderMap, mut form: Multipart, name: &
     let mut plain = String::new();
     flate2::read::GzDecoder::new(&field.bytes().await.unwrap()[..]).read_to_string(&mut plain).unwrap();
     let records: Vec<Value> = serde_json::from_str(&plain).unwrap();
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     if let Some(r) = gate(&mut f, &headers, name) {
         return r;
     }
@@ -134,7 +135,7 @@ async fn fake_upload(f: Shared, headers: HeaderMap, mut form: Multipart, name: &
 }
 
 async fn fake_notify(State(f): State<Shared>, headers: HeaderMap) -> Response {
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     if let Some(r) = gate(&mut f, &headers, "notify") {
         return r;
     }
@@ -147,7 +148,7 @@ fn signed_in(headers: &HeaderMap) -> bool {
 }
 
 async fn fake_recipe_index(State(f): State<Shared>, headers: HeaderMap) -> Response {
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     f.recipe_calls.push("index".into());
     if !signed_in(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -157,7 +158,7 @@ async fn fake_recipe_index(State(f): State<Shared>, headers: HeaderMap) -> Respo
 }
 
 async fn fake_recipe(State(f): State<Shared>, headers: HeaderMap, axum::extract::Path(uid): axum::extract::Path<String>) -> Response {
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     f.recipe_calls.push(uid.clone());
     if !signed_in(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -176,7 +177,7 @@ async fn fake_recipe_save(State(f): State<Shared>, headers: HeaderMap, axum::ext
     let mut plain = String::new();
     flate2::read::GzDecoder::new(&field.bytes().await.unwrap()[..]).read_to_string(&mut plain).unwrap();
     let recipe: Value = serde_json::from_str(&plain).unwrap();
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     if !signed_in(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -189,7 +190,7 @@ async fn fake_recipe_save(State(f): State<Shared>, headers: HeaderMap, axum::ext
 
 /// The signed photo address: no session needed.
 async fn fake_photo(State(f): State<Shared>, headers: HeaderMap) -> Response {
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     f.recipe_calls.push("photo".into());
     assert!(headers.get("authorization").is_none(), "a photo is fetched without Paprika's session");
     f.photo.clone().into_response()
@@ -227,7 +228,7 @@ async fn serve_fake(f: Shared) -> String {
         .with_state(f.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let host = format!("http://{}", listener.local_addr().unwrap());
-    f.lock().unwrap().host = host.clone();
+    f.lock().host = host.clone();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     host
 }
@@ -313,7 +314,7 @@ impl Bench {
     async fn uploaded(&self, kind: &str) -> Vec<Value> {
         for _ in 0..120 {
             let found = {
-                let mut f = self.fake.lock().unwrap();
+                let mut f = self.fake.lock();
                 f.uploads.iter().position(|(k, _)| *k == kind).map(|at| f.uploads.remove(at).1)
             };
             if let Some(records) = found {
@@ -409,12 +410,12 @@ async fn a_tick_shows_at_once_and_reaches_paprika() {
     let sent = b.uploaded("pantry").await;
     assert_eq!((&sent[0]["uid"], &sent[0]["in_stock"]), (&json!("P1"), &json!(false)));
     for _ in 0..60 {
-        if b.fake.lock().unwrap().notified > 0 && b.get("state").await.1["sending"] == false {
+        if b.fake.lock().notified > 0 && b.get("state").await.1["sending"] == false {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(b.fake.lock().unwrap().notified, 1, "Paprika's apps are told to sync once");
+    assert_eq!(b.fake.lock().notified, 1, "Paprika's apps are told to sync once");
     assert_eq!(b.get("state").await.1["sending"], false);
     // without "value" a toggle flips
     assert_eq!(b.ok("toggle", json!({"section": "L1", "uid": "G1"})).await["summary"], "1 unbought");
@@ -540,7 +541,7 @@ async fn a_typed_item_goes_into_the_pantry() {
     assert!(banana["uid"].as_str().is_some_and(|u| u.len() == 36) && banana["purchase_date"].as_str().is_some_and(|d| d.len() == 19));
     let rice = sent.iter().find(|r| r["uid"] == "P2").unwrap();
     assert_eq!((&rice["in_stock"], &rice["quantity"]), (&json!(true), &json!("1 kg")));
-    assert!(b.fake.lock().unwrap().uploads.iter().all(|(kind, _)| *kind != "groceries"), "nothing goes onto a list");
+    assert!(b.fake.lock().uploads.iter().all(|(kind, _)| *kind != "groceries"), "nothing goes onto a list");
     assert_eq!(b.post("add", json!({"list": "pantry", "name": " "})).await.0, 400);
 }
 
@@ -593,7 +594,7 @@ async fn a_waiting_request_answers_when_the_phone_changes_something() {
     };
     tokio::time::sleep(Duration::from_millis(200)).await;
     {
-        let mut f = b.fake.lock().unwrap();
+        let mut f = b.fake.lock();
         f.lists.get_mut("groceries").unwrap().push(json!({"uid": "G9", "name": "Eggs", "ingredient": "eggs", "list_uid": "L2", "aisle": "Dairy", "aisle_uid": "A2", "purchased": false}));
         *f.counters.entry("groceries").or_default() += 1;
         f.calls.clear();
@@ -601,7 +602,7 @@ async fn a_waiting_request_answers_when_the_phone_changes_something() {
     // inside five seconds of the last check a refresh answers with what the server has
     let v = b.ok("refresh", json!({})).await;
     assert_eq!(v["state"]["version"], version.as_str());
-    b.app.paprika.runner("cook").unwrap().core.lock().unwrap().state.checked -= 10.0;
+    b.app.paprika.runner("cook").unwrap().core.lock().state.checked -= 10.0;
     let v = b.ok("refresh", json!({})).await;
     assert_eq!(rows(&v["state"], "L2"), ["Dairy: Eggs []", "Other: paper towels []"]);
     // the reMarkable's Home cloud page: connected, just synced, and nothing that names the account
@@ -611,33 +612,33 @@ async fn a_waiting_request_answers_when_the_phone_changes_something() {
     assert!(b.app.paprika.home_cloud("nobody").is_none(), "nothing for an account without Paprika");
     let state = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("the waiting request answers").unwrap();
     assert_eq!(state["version"], v["state"]["version"]);
-    assert_eq!(b.fake.lock().unwrap().calls, ["status", "groceries"], "one small question, then only the list that changed");
+    assert_eq!(b.fake.lock().calls, ["status", "groceries"], "one small question, then only the list that changed");
 }
 
 #[tokio::test]
 async fn paprika_is_left_alone_after_too_many_requests() {
     let b = Bench::start().await;
     let r = b.app.paprika.runner("cook").unwrap();
-    r.core.lock().unwrap().state.checked -= 10.0;
-    b.fake.lock().unwrap().too_many = true;
+    r.core.lock().state.checked -= 10.0;
+    b.fake.lock().too_many = true;
     assert_eq!(b.post("refresh", json!({})).await, (429, json!({"ok": false, "error": "Paprika says too many requests; leaving it alone for a few minutes"})));
     let (_, state) = b.get("state").await;
     let until = state["paprika_paused_until"].as_f64().unwrap();
     assert!(until > super::model::now() + 290.0, "the app is told until when");
-    assert_eq!(r.core.lock().unwrap().state.interval, 75, "and Paprika is asked less often afterwards");
+    assert_eq!(r.core.lock().state.interval, 75, "and Paprika is asked less often afterwards");
     assert_eq!(b.app.paprika.home_cloud("cook").unwrap()["state"], "waiting");
     // during the pause nothing is asked or sent, and the app's taps are kept
-    let calls = b.fake.lock().unwrap().calls.len();
+    let calls = b.fake.lock().calls.len();
     assert_eq!(b.post("refresh", json!({})).await, (429, json!({"ok": false, "error": "Paprika asked for a pause; it will be checked again when that ends"})));
     b.ok("toggle", json!({"section": "L1", "uid": "G1", "value": true})).await;
     tokio::time::sleep(Duration::from_millis(2600)).await;
-    assert_eq!(b.fake.lock().unwrap().calls.len(), calls);
+    assert_eq!(b.fake.lock().calls.len(), calls);
     assert_eq!(b.get("state").await.1["sending"], true);
     let (_, v) = b.ui("GET", "", json!({})).await;
     assert_eq!((&v["status"]["waiting"], v["status"]["pausedUntil"].as_f64()), (&json!(1), Some(until)));
     // when the pause ends the tap goes out
-    b.fake.lock().unwrap().too_many = false;
-    r.core.lock().unwrap().state.pause_until = 0.0;
+    b.fake.lock().too_many = false;
+    r.core.lock().state.pause_until = 0.0;
     assert_eq!(b.uploaded("groceries").await[0]["purchased"], true);
 }
 
@@ -715,15 +716,15 @@ async fn the_client_signs_in_again_and_tries_a_failing_request_again() {
     c.retry = Duration::from_millis(1);
     // the kept session has expired: one sign-in, then the answer
     assert_eq!(c.part("aisles").await.unwrap().len(), 2);
-    assert_eq!(f.lock().unwrap().logins, 1);
+    assert_eq!(f.lock().logins, 1);
     assert_eq!(std::fs::read_to_string(dir.path().join("session")).unwrap(), "session-1");
     // a server error is tried again
-    f.lock().unwrap().failing = 2;
+    f.lock().failing = 2;
     assert_eq!(c.part("pantry").await.unwrap().len(), 2);
-    f.lock().unwrap().failing = 9;
+    f.lock().failing = 9;
     assert!(matches!(c.status().await, Err(Error::Other(m)) if m.contains("HTTP 500")));
-    f.lock().unwrap().failing = 0;
-    f.lock().unwrap().too_many = true;
+    f.lock().failing = 0;
+    f.lock().too_many = true;
     assert!(matches!(c.status().await, Err(Error::RateLimited)));
     let wrong = Client::new(&format!("{host}/api"), "cook@example.com", "wrong", None, crate::integrations::net::Reach::ANY);
     match wrong.login().await {
@@ -808,7 +809,7 @@ async fn a_tick_keeps_what_paprika_changed_meanwhile() {
     let b = Bench::start().await;
     // on a phone, after the server read the lists: one item renamed, another deleted
     {
-        let mut f = b.fake.lock().unwrap();
+        let mut f = b.fake.lock();
         let groceries = f.lists.get_mut("groceries").unwrap();
         groceries[0]["name"] = json!("3 apples");
         groceries[0]["quantity"] = json!("3");
@@ -913,9 +914,9 @@ async fn the_state_is_written_only_when_it_changed() {
     assert!(file.exists(), "the first check writes it once");
     std::fs::remove_file(&file).unwrap();
     // a check that finds nothing new leaves the disk alone
-    r.core.lock().unwrap().state.checked -= 10.0;
+    r.core.lock().state.checked -= 10.0;
     b.ok("refresh", json!({})).await;
-    assert!(b.fake.lock().unwrap().calls.contains(&"status".to_string()));
+    assert!(b.fake.lock().calls.contains(&"status".to_string()));
     assert!(!file.exists(), "nothing changed, nothing written");
     // a tap is on disk before the app hears it was taken
     b.ok("toggle", json!({"section": "L1", "uid": "G1", "value": true})).await;
@@ -941,21 +942,21 @@ async fn an_unreadable_answer_from_paprika_never_empties_a_list() {
     let before = b.get("state").await.1;
     for body in [b"<html>Bad gateway</html>".to_vec(), gzip(&json!({"result": null})), gzip(&json!({"error": "busy"}))] {
         {
-            let mut f = b.fake.lock().unwrap();
+            let mut f = b.fake.lock();
             f.odd = Some(("groceries", body));
             *f.counters.entry("groceries").or_default() += 1;
         }
-        r.core.lock().unwrap().state.checked -= 10.0;
-        r.retry_at.lock().unwrap().0 = 0.0;
+        r.core.lock().state.checked -= 10.0;
+        r.retry_at.lock().0 = 0.0;
         let (code, v) = b.post("refresh", json!({})).await;
         assert_eq!(code, 502, "{v}");
         assert!(v["error"].as_str().unwrap().contains("/v2/sync/groceries/"), "{v}");
         assert_eq!(rows(&b.get("state").await.1, "L1"), rows(&before, "L1"), "the list kept is still shown");
     }
     // the next good answer is taken
-    b.fake.lock().unwrap().odd = None;
-    r.core.lock().unwrap().state.checked -= 10.0;
-    r.retry_at.lock().unwrap().0 = 0.0;
+    b.fake.lock().odd = None;
+    r.core.lock().state.checked -= 10.0;
+    r.retry_at.lock().0 = 0.0;
     b.ok("refresh", json!({})).await;
 }
 
@@ -972,7 +973,7 @@ fn the_home_cloud_page_reads_how_paprika_stands() {
 
 /// Two recipes and a category in the fake, as Paprika 4 gives them.
 fn with_recipes(f: &Shared) {
-    let mut f = f.lock().unwrap();
+    let mut f = f.lock();
     f.lists.insert("categories", vec![json!({"uid": "C1", "name": "Desserts", "order_flag": 0, "parent_uid": null})]);
     f.recipes.insert("R1".into(), json!({"uid": "R1", "hash": "h1", "name": "Test pie", "rating": 3, "categories": ["C1"], "cookbook_uid": null, "created": "2026-01-01 08:00:00",
         "ingredients": "1 1/4 cup flour\n2 eggs, beaten", "directions": "<p>Mix.</p>\n\n<p>Bake for 30 minutes.</p>", "description": "<p>A test.</p>",
@@ -988,7 +989,7 @@ fn with_recipes(f: &Shared) {
 async fn a_photo_too_large_to_decode_is_left_out_and_the_recipe_still_shows() {
     let fake = fake();
     with_recipes(&fake);
-    fake.lock().unwrap().photo = super::recipes::png_claiming(100_000);
+    fake.lock().photo = super::recipes::png_claiming(100_000);
     let b = Bench::start_with(fake).await;
     let mut list = Value::Null;
     for _ in 0..100 {
@@ -1045,25 +1046,25 @@ async fn the_recipes_are_read_once_and_shown_without_markup() {
     assert_eq!(b.ok("recipe/mark", json!({"uid": "R1", "ingredient": 1})).await["marks"], json!({"crossed": [1], "step": null}));
     assert_eq!(b.get("recipe/R1").await.1["marks"], json!({"crossed": [1], "step": null}));
     assert_eq!(b.post("recipe/mark", json!({"uid": "nope", "step": 0})).await.0, 404);
-    assert!(b.fake.lock().unwrap().uploads.is_empty(), "reading recipes writes nothing to Paprika");
+    assert!(b.fake.lock().uploads.is_empty(), "reading recipes writes nothing to Paprika");
     // the state tells the app the library's version
     assert!(b.get("state").await.1["recipes"]["version"].as_u64().is_some());
     // nothing changed: the next check asks for no recipe; a changed recipe is the only one fetched again
     let r = b.app.paprika.runner("cook").unwrap();
-    b.fake.lock().unwrap().recipe_calls.clear();
-    r.core.lock().unwrap().state.checked -= 10.0;
+    b.fake.lock().recipe_calls.clear();
+    r.core.lock().state.checked -= 10.0;
     b.ok("refresh", json!({})).await;
-    assert!(b.fake.lock().unwrap().recipe_calls.is_empty(), "{:?}", b.fake.lock().unwrap().recipe_calls);
+    assert!(b.fake.lock().recipe_calls.is_empty(), "{:?}", b.fake.lock().recipe_calls);
     {
-        let mut f = b.fake.lock().unwrap();
+        let mut f = b.fake.lock();
         let r2 = f.recipes.get_mut("R2").unwrap();
         r2["hash"] = json!("h2b");
         r2["name"] = json!("Bread, better");
         *f.counters.entry("recipes").or_default() += 1;
     }
-    r.core.lock().unwrap().state.checked -= 10.0;
+    r.core.lock().state.checked -= 10.0;
     b.ok("refresh", json!({})).await;
-    assert_eq!(b.fake.lock().unwrap().recipe_calls, ["index", "R2"]);
+    assert_eq!(b.fake.lock().recipe_calls, ["index", "R2"]);
     assert_eq!(b.get("recipe/R2").await.1["name"], "Bread, better");
     // kept on disk: the recipes and the photo
     let dir = b.app.st.user_path("cook").unwrap().join("paprika");
@@ -1088,7 +1089,7 @@ async fn timers_are_kept_on_the_server_and_never_reach_paprika() {
     assert_eq!(b.post("timers/nonsense", json!({})).await.0, 400);
     b.ok("timers/remove", json!({"id": id})).await;
     assert_eq!(b.get("timers").await.1["timers"], json!([]));
-    assert!(b.fake.lock().unwrap().uploads.is_empty(), "nothing went to Paprika");
+    assert!(b.fake.lock().uploads.is_empty(), "nothing went to Paprika");
 }
 
 #[tokio::test]
@@ -1096,7 +1097,7 @@ async fn a_recipe_goes_onto_a_grocery_list_without_what_the_pantry_has() {
     let fake = fake();
     with_recipes(&fake);
     // butter is in stock in the fake pantry
-    fake.lock().unwrap().recipes.get_mut("R1").unwrap()["ingredients"] = json!("1 1/4 cup flour\n2 eggs, beaten\n2 tbsp butter, softened");
+    fake.lock().recipes.get_mut("R1").unwrap()["ingredients"] = json!("1 1/4 cup flour\n2 eggs, beaten\n2 tbsp butter, softened");
     let b = Bench::start_with(fake).await;
     b.loaded().await;
     for _ in 0..100 {
@@ -1128,7 +1129,7 @@ async fn a_recipe_goes_onto_a_grocery_list_without_what_the_pantry_has() {
 async fn a_recipe_s_lines_go_onto_a_new_list_named_after_it_made_before_them() {
     let fake = fake();
     with_recipes(&fake);
-    fake.lock().unwrap().lists.insert("grocerylists", vec![json!({"uid": "L1", "name": "Groceries", "is_default": true, "order_flag": 5, "reminders_list": "Shopping"})]);
+    fake.lock().lists.insert("grocerylists", vec![json!({"uid": "L1", "name": "Groceries", "is_default": true, "order_flag": 5, "reminders_list": "Shopping"})]);
     let b = Bench::start_with(fake).await;
     b.loaded().await;
     for _ in 0..100 {
@@ -1152,7 +1153,7 @@ async fn a_recipe_s_lines_go_onto_a_new_list_named_after_it_made_before_them() {
     let again = b.ok("recipe/groceries", json!({"uid": "R1", "newList": true, "items": [1]})).await;
     assert_eq!(again["list"], json!(made));
     b.uploaded("groceries").await;
-    assert!(b.fake.lock().unwrap().uploads.iter().all(|(k, _)| *k != "grocerylists"), "no second list");
+    assert!(b.fake.lock().uploads.iter().all(|(k, _)| *k != "grocerylists"), "no second list");
 }
 
 #[tokio::test]
@@ -1168,14 +1169,14 @@ async fn a_small_edit_is_saved_to_paprika_with_a_new_hash() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     // a change on the phone meanwhile is kept: the server reads the recipe again before it edits
-    b.fake.lock().unwrap().recipes.get_mut("R2").unwrap()["notes"] = json!("from the phone");
+    b.fake.lock().recipes.get_mut("R2").unwrap()["notes"] = json!("from the phone");
     let v = b.ok("recipe/edit", json!({"uid": "R2", "field": "step", "i": 0, "was": "Knead.", "value": "Knead well."})).await;
     assert_eq!(v["recipe"]["steps"][0]["text"], "Knead well.", "{v}");
     let saved = b.uploaded("recipe").await;
     assert_eq!((&saved[0]["directions"], &saved[0]["notes"], &saved[0]["name"]), (&json!("Knead well."), &json!("from the phone"), &json!("Bread")));
     assert!(saved[0]["hash"].as_str().is_some_and(|h| h != "h2"), "a new hash");
     assert!(saved[0].get("photo_url").is_none());
-    assert!(b.fake.lock().unwrap().notified > 0, "Paprika's apps are told");
+    assert!(b.fake.lock().notified > 0, "Paprika's apps are told");
 
     let v = b.ok("recipe/edit", json!({"uid": "R2", "field": "pinned", "value": true})).await;
     assert_eq!(v["recipe"]["pinned"], true);
@@ -1187,7 +1188,7 @@ async fn a_small_edit_is_saved_to_paprika_with_a_new_hash() {
     assert_eq!(was, "500 g flour", "the app names the line as the answer gives it");
     let v = b.ok("recipe/edit", json!({"uid": "R2", "field": "ingredient", "i": 0, "was": was, "value": "600 g flour", "scale": "2"})).await;
     assert_eq!(v["recipe"]["ingredients"][0]["qty"], "1200", "answered at the scale the app shows");
-    assert_eq!(b.fake.lock().unwrap().recipes["R2"]["ingredients"], "600 g flour", "saved as written");
+    assert_eq!(b.fake.lock().recipes["R2"]["ingredients"], "600 g flour", "saved as written");
 
     assert_eq!(b.post("recipe/edit", json!({"uid": "R2", "field": "rating", "value": 9})).await.0, 400);
     assert_eq!(b.post("recipe/edit", json!({"uid": "R2", "field": "categories", "value": ["C9"]})).await.0, 409);
@@ -1195,10 +1196,10 @@ async fn a_small_edit_is_saved_to_paprika_with_a_new_hash() {
     assert_eq!(b.post("recipe/edit", json!({"uid": "nope", "field": "rating", "value": 1})).await.0, 404);
 
     // a line added on a phone since the app read the recipe: the line the app named is no longer at its index
-    b.fake.lock().unwrap().recipes.get_mut("R2").unwrap()["ingredients"] = json!("1 tsp salt\n600 g flour");
+    b.fake.lock().recipes.get_mut("R2").unwrap()["ingredients"] = json!("1 tsp salt\n600 g flour");
     let (code, v) = b.post("recipe/edit", json!({"uid": "R2", "field": "ingredient", "i": 0, "was": "600 g flour", "value": ""})).await;
     assert_eq!(code, 409, "{v}");
-    assert_eq!(b.fake.lock().unwrap().recipes["R2"]["ingredients"], "1 tsp salt\n600 g flour", "nothing was saved");
+    assert_eq!(b.fake.lock().recipes["R2"]["ingredients"], "1 tsp salt\n600 g flour", "nothing was saved");
     assert_eq!(b.post("recipe/edit", json!({"uid": "R2", "field": "ingredient", "i": 0, "value": ""})).await.0, 400, "the line as shown is needed");
 }
 
@@ -1207,17 +1208,17 @@ async fn disconnecting_sends_what_was_not_sent_yet_or_refuses() {
     let b = Bench::start().await;
     let r = b.app.paprika.by_token(&b.token).unwrap();
     // Paprika fails: a tick stays queued, and disconnecting refuses rather than drop it
-    b.fake.lock().unwrap().failing = 1000;
+    b.fake.lock().failing = 1000;
     b.ok("toggle", json!({"section": "L1", "uid": "G1", "value": true})).await;
-    assert_eq!(r.core.lock().unwrap().pending_count(), 1);
+    assert_eq!(r.core.lock().pending_count(), 1);
     let (code, v) = b.ui("DELETE", "", json!({})).await;
     assert_eq!(code, 409, "{v}");
     assert!(v.to_string().contains("1 change made on the reMarkable is not in Paprika yet"), "{v}");
     assert!(b.app.paprika.by_token(&b.token).is_some(), "still connected");
     // Paprika answers again: the tick is sent, then the account is disconnected
-    b.fake.lock().unwrap().failing = 0;
+    b.fake.lock().failing = 0;
     let (code, v) = b.ui("DELETE", "", json!({})).await;
     assert_eq!(code, 200, "{v}");
-    assert!(b.fake.lock().unwrap().uploads.iter().any(|(k, recs)| *k == "groceries" && recs.iter().any(|g| g["uid"] == "G1" && g["purchased"] == true)));
+    assert!(b.fake.lock().uploads.iter().any(|(k, recs)| *k == "groceries" && recs.iter().any(|g| g["uid"] == "G1" && g["purchased"] == true)));
     assert!(b.app.paprika.by_token(&b.token).is_none());
 }

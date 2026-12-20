@@ -5,7 +5,8 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use tokio::sync::mpsc;
 
 /// Messages queued per device before notifications are dropped (a stuck socket must not block the others).
@@ -130,7 +131,7 @@ pub struct Writing<'a> {
 
 impl Drop for Writing<'_> {
     fn drop(&mut self) {
-        let mut all = self.hub.traffic.lock().unwrap();
+        let mut all = self.hub.traffic.lock();
         let t = all.entry(std::mem::take(&mut self.uid)).or_default();
         t.writing = t.writing.saturating_sub(1);
         t.wrote = Some(std::time::Instant::now());
@@ -165,7 +166,7 @@ impl Hub {
 
     /// A device of the user starts writing a file or the root; the write ends when the result is dropped.
     pub fn writing(&self, uid: &str) -> Writing<'_> {
-        let mut all = self.traffic.lock().unwrap();
+        let mut all = self.traffic.lock();
         let t = all.entry(uid.to_string()).or_default();
         // the first write after a root request: how long a device takes to start sending what it has, which is the
         // least a held switch has to wait after a root request with nothing written
@@ -178,30 +179,30 @@ impl Hub {
     }
 
     pub fn traffic(&self, uid: &str) -> Traffic {
-        self.traffic.lock().unwrap().get(uid).copied().unwrap_or_default()
+        self.traffic.lock().get(uid).copied().unwrap_or_default()
     }
 
     /// The devices of the user with a notification socket open now: online, and told of every change.
     pub fn connected(&self, uid: &str) -> std::collections::HashSet<String> {
-        self.clients.lock().unwrap().get(uid).map(|list| list.iter().map(|c| c.device_id.clone()).collect()).unwrap_or_default()
+        self.clients.lock().get(uid).map(|list| list.iter().map(|c| c.device_id.clone()).collect()).unwrap_or_default()
     }
 
     pub fn client_count(&self) -> usize {
-        self.clients.lock().unwrap().values().map(|v| v.len()).sum()
+        self.clients.lock().values().map(|v| v.len()).sum()
     }
 
     /// Registers a websocket; returns its id and the queue of serialized messages to write.
     pub fn connect(&self, uid: &str, device_id: &str) -> (u64, mpsc::Receiver<Arc<String>>) {
         let (tx, rx) = mpsc::channel(CLIENT_BUFFER);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        self.clients.lock().unwrap().entry(uid.to_string()).or_default().push(Client { id, device_id: device_id.to_string(), tx });
+        self.clients.lock().entry(uid.to_string()).or_default().push(Client { id, device_id: device_id.to_string(), tx });
         (id, rx)
     }
 
     /// Closes the websockets of one device of an account, as when it is unpaired: their queues go, so each ends at
     /// once. How many it closed.
     pub fn close_device(&self, uid: &str, device_id: &str) -> usize {
-        let mut all = self.clients.lock().unwrap();
+        let mut all = self.clients.lock();
         let Some(list) = all.get_mut(uid) else { return 0 };
         let before = list.len();
         list.retain(|c| c.device_id != device_id);
@@ -213,7 +214,7 @@ impl Hub {
     }
 
     pub fn disconnect(&self, uid: &str, id: u64) {
-        let mut all = self.clients.lock().unwrap();
+        let mut all = self.clients.lock();
         if let Some(list) = all.get_mut(uid) {
             list.retain(|c| c.id != id);
             if list.is_empty() {
@@ -227,7 +228,7 @@ impl Hub {
     fn send(&self, uid: &str, from: &str, to: &str, msg: &WsMessage) -> Vec<String> {
         let Ok(text) = serde_json::to_string(msg) else { return Vec::new() };
         let text = Arc::new(text);
-        let all = self.clients.lock().unwrap();
+        let all = self.clients.lock();
         let mut reached = Vec::new();
         for c in all.get(uid).map(|v| v.as_slice()).unwrap_or(&[]) {
             if c.device_id == from || (!to.is_empty() && c.device_id != to) {
@@ -248,7 +249,7 @@ impl Hub {
             "" => "the server".into(),
             "rmfakecloud-obsidian" => "Obsidian".into(),
             "share" => "a document shared by another user".into(),
-            _ if self.clients.lock().unwrap().get(uid).is_some_and(|l| l.iter().any(|c| c.device_id == from)) => format!("a sync of device {}", short(from)),
+            _ if self.clients.lock().get(uid).is_some_and(|l| l.iter().any(|c| c.device_id == from)) => format!("a sync of device {}", short(from)),
             _ => "the web ui".into(),
         }
     }
@@ -256,8 +257,8 @@ impl Hub {
     /// A device of the user asked for the root hash: logged against each sync push it has not answered yet, with
     /// how long after the push it came.
     pub fn root_asked(&self, uid: &str, device_id: &str) {
-        self.traffic.lock().unwrap().entry(uid.to_string()).or_default().asked = Some(std::time::Instant::now());
-        let mut all = self.pushes.lock().unwrap();
+        self.traffic.lock().entry(uid.to_string()).or_default().asked = Some(std::time::Instant::now());
+        let mut all = self.pushes.lock();
         let Some(list) = all.get_mut(uid) else { return };
         expire(list);
         for p in list.iter_mut() {
@@ -275,7 +276,7 @@ impl Hub {
     /// The sync pushes of the user still waiting for a device to ask for the root hash.
     #[cfg(test)]
     fn waiting_pushes(&self, uid: &str) -> usize {
-        self.pushes.lock().unwrap().get(uid).map_or(0, |l| l.len())
+        self.pushes.lock().get(uid).map_or(0, |l| l.len())
     }
 
     pub fn notify_sync(&self, uid: &str, device_id: &str) -> String {
@@ -307,7 +308,7 @@ impl Hub {
         let who: Vec<&str> = reached.iter().map(|d| short(d)).collect();
         tracing::info!("sync push {msgid} ({origin}): sent to {}", if who.is_empty() { "no connected device".to_string() } else { format!("device {}", who.join(", ")) });
         if !reached.is_empty() {
-            let mut all = self.pushes.lock().unwrap();
+            let mut all = self.pushes.lock();
             let list = all.entry(uid.to_string()).or_default();
             expire(list);
             if list.len() >= PUSHES_KEPT {
