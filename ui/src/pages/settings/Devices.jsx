@@ -65,8 +65,8 @@ export default function Devices() {
 
   const load = useCallback((event) => {
     apiService.listDevices().then(setDevices).catch((e) => toast.error(`Could not load the devices: ${reason(e)}`));
-    // a tablet paired through the link has its link now
-    if (event && event.kind === "device.paired") loadLinks();
+    // a tablet paired through the link has its link now; so too, maybe, when events were dropped (reload)
+    if (event && (event.kind === "device.paired" || event.kind === "reload")) loadLinks();
   }, [loadLinks]);
   useEffect(() => { load(); }, [load]);
   useLiveReload(load);
