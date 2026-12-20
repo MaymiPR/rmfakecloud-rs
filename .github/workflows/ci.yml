@@ -286,9 +286,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # the link's agent at its pin, as the image builds it: a pin that does not build again to its sums fails here
-      - name: rmLink at tablet/rmlink.pin
-        run: scripts/build_rmlink.sh tablet/rmlink.pin "$RUNNER_TEMP/rmlink"
+  tools-at-pins:
+    name: Tablet tools at their pins
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      # each tool fetched by its pinned commit and built as the image builds it: a pin that does not build again to
+      # its sums fails here, before an image is made
+      - name: Every tablet/*.pin
+        run: scripts/check_tablet_tools.sh
 
   parity:
     name: Parity with the Go server

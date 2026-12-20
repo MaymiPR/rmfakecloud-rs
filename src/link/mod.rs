@@ -3560,12 +3560,13 @@ async fn status(conn: &mut Conn) -> Result<(String, u32, String), LinkError> {
 /// says it has that one, whole. A board the agent has no build for is left without it. The build comes from the image,
 /// never from the network.
 async fn put_agent(conn: &mut Conn, device: &str, board: &str) -> Result<(), LinkError> {
-    let Some((arch, sum)) = agent::for_board(board) else { return Ok(()) };
+    let Some((file, sum)) = agent::for_board(board) else { return Ok(()) };
     let said = conn.run("agent-state", b"").await?;
     if said.stdout.trim() == format!("homecloud-link agent ok {sum}") {
         return Ok(());
     }
-    let program = agent::load(arch, sum).map_err(LinkError::Failed)?;
+    // read and checked again at every send; a server without the image's builds links without it
+    let Some(program) = agent::load(file, sum).map_err(LinkError::Failed)? else { return Ok(()) };
     let out = conn.run(&format!("agent-put {sum}"), &program).await?;
     if out.code != Some(0) || !out.stdout.starts_with("homecloud-link agent-put done") {
         return Err(LinkError::Failed(format!("the tablet did not take the link's agent: {}", out.stderr.trim().trim_start_matches("homecloud-link: "))));
