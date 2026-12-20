@@ -5102,7 +5102,10 @@ impl VellumTablet {
             .replace("etc_units=/etc/systemd/system", &format!("etc_units={r}/etc/systemd/system"))
             .replace("tswork=/var/volatile", &format!("tswork={r}/var/volatile"))
             .replace("ts_wait=60", "ts_wait=2")
-            .replace("ts_settle=5", "ts_settle=1");
+            .replace("ts_settle=5", "ts_settle=1")
+            // the stand-in programs are shell scripts, which a busy machine may take longer than the tablet's 10
+            // seconds to start: each call gets 120 here, which only a program that hangs would use
+            .replace("timeout 10 ", "timeout 120 ");
         std::fs::write(t.at("link.sh"), dispatcher).unwrap();
         t
     }
