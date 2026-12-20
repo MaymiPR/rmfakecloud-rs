@@ -472,7 +472,11 @@ signed in. Nothing of it lives in Vellum's folder, so removing Vellum takes none
   for 5 seconds with the same main process and no restart (`MainPID` and `NRestarts`, from
   [`systemctl show`](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)). Otherwise the unit puts
   back what ran before: on an update, the link's earlier programs, kept aside until then; over Vellum's, it takes the
-  hook, the programs and the flags away and starts `tailscaled.service` again. It notes `restored`, and the server says
+  hook, the programs and the flags away and starts `tailscaled.service` again. Where Vellum's program is gone while
+  its daemon still runs from the deleted file, the install first keeps a copy of that running program (from
+  `/proc/<pid>/exe`) in `/home/root/.homecloud/tailscale/was`, and the way back starts that copy, with the port and
+  tun mode it ran with, as `homecloud-tailscaled` until the next boot. An install judges whether Tailscale was up
+  with the new `tailscale` program against the running daemon. It notes `restored`, and the server says
   the tablet runs Tailscale as it was; Vellum's packages stay.
 - Once the link's own runs, Vellum's own `tailscale` and `tailscale-tun` packages, where Vellum lists them, go
   through Vellum's own removal (`vellum-del`), which keeps what Vellum had for a take back. Their unit is stopped

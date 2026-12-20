@@ -1184,6 +1184,19 @@ case $action in
                     printf 'PORT=%s\nFLAGS="%s"\n' "$port" "$flags" >"$ts/flags.homecloud"
                     mv -f "$ts/flags.homecloud" "$ts/flags"
                 fi
+                # the way back over Vellum's: where Vellum's program is gone while its daemon still runs (from a file
+                # deleted under it), a copy of that running program, from /proc, kept until the new daemon holds
+                rm -rf "${ts:?}/was"
+                pid=$(pidof tailscaled 2>/dev/null | cut -d' ' -f1)
+                if [ ! -d "$ts/bin" ] && [ ! -x "$vellum/bin/tailscaled" ] && [ -n "$pid" ]; then
+                    mkdir -p "$ts/was"
+                    if cat "/proc/$pid/exe" >"$ts/was/tailscaled.homecloud" 2>/dev/null && chmod 755 "$ts/was/tailscaled.homecloud" &&
+                        timeout 10 "$ts/was/tailscaled.homecloud" --version >/dev/null 2>&1; then
+                        mv -f "$ts/was/tailscaled.homecloud" "$ts/was/tailscaled"
+                    else
+                        rm -rf "${ts:?}/was"
+                    fi
+                fi
                 ;;
             repair | uninstall)
                 [ -x "$ts/bin/tailscaled" ] || { echo "homecloud-link: Tailscale is not installed" >&2; exit 3; }
@@ -1207,17 +1220,23 @@ HOOK
             mv -f "$tshook.homecloud" "$tshook"
         fi
         rm -f "$ts/result"
-        # whether Tailscale was up before: then the new daemon has to be up again, not only started
-        before=$(ts_up)
+        # whether Tailscale was up before: then the new daemon has to be up again, not only started. An install asks
+        # the running daemon with the new tailscale program, as a tablet may have no tailscale program of its own left
+        if [ "$arg" = install ] && timeout 10 "$ts/new/tailscale.prog" status --json 2>/dev/null | grep -q '"BackendState"[[:space:]]*:[[:space:]]*"Running"'; then
+            before=up
+        else
+            before=$(ts_up)
+        fi
         # the switch, in a unit of its own, which writes how it went whatever becomes of the link. Install keeps the
         # programs that ran aside, moves the new ones in and starts the daemon on them, stopping the one that runs
         # (one stop and start); repair starts it only where it does not run; uninstall stops it and takes the programs
         # and the hook away. A daemon counts as running only once it holds: up again where it was up before, then
         # active for ts_settle seconds with the same process and no restart. Otherwise what ran before is put back
-        # and started: the link's own earlier programs, or Vellum's tailscaled.service. The result is running,
+        # and started: the link's own earlier programs, the copy of Vellum's running program, or Vellum's
+        # tailscaled.service. The result is running,
         # restored (it did not hold, and what ran before runs again), down (nor did that) or uninstalled.
         systemd-run --unit=homecloud-tailscale-setup --collect --wait --quiet -p StandardInput=null \
-            --setenv=TS="$ts" --setenv=HOOK="$tshook" --setenv=VERB="$arg" --setenv=BEFORE="$before" \
+            --setenv=TS="$ts" --setenv=HOOK="$tshook" --setenv=VERB="$arg" --setenv=BEFORE="$before" --setenv=STATE="$tsstate/tailscaled.state" \
             --setenv=WAIT="$ts_wait" --setenv=SETTLE="$ts_settle" \
             /bin/sh -c '
                 active() {
@@ -1264,7 +1283,7 @@ HOOK
                         rm -f "$HOOK"
                         systemctl stop homecloud-tailscaled 2>/dev/null
                         systemctl reset-failed homecloud-tailscaled 2>/dev/null
-                        rm -rf "${TS:?}/bin"
+                        rm -rf "${TS:?}/bin" "${TS:?}/was"
                         rm -f "$TS/version" "$TS/flags"
                         echo uninstalled >"$TS/result"
                         sync
@@ -1273,7 +1292,7 @@ HOOK
                 esac
                 sh "$HOOK" >/dev/null 2>&1
                 if proven; then
-                    rm -rf "${TS:?}/bin.old"
+                    rm -rf "${TS:?}/bin.old" "${TS:?}/was"
                     rm -f "$TS/version.old"
                     echo running >"$TS/result"
                 elif [ "$VERB" = install ]; then
@@ -1288,9 +1307,16 @@ HOOK
                     else
                         rm -f "$HOOK"
                         rm -rf "${TS:?}/bin"
+                        . "$TS/flags"
                         rm -f "$TS/version" "$TS/flags"
-                        systemctl start tailscaled.service 2>/dev/null
-                        back=tailscaled.service
+                        if [ -x "$TS/was/tailscaled" ]; then
+                            systemd-run --unit=homecloud-tailscaled --property=Restart=on-failure --property=RestartSec=5 \
+                                "$TS/was/tailscaled" --state="$STATE" --socket=/run/tailscale/tailscaled.sock --port="$PORT" $FLAGS
+                            back=homecloud-tailscaled
+                        else
+                            systemctl start tailscaled.service 2>/dev/null
+                            back=tailscaled.service
+                        fi
                     fi
                     if active "$back" 15; then echo restored >"$TS/result"; else echo down >"$TS/result"; fi
                 else

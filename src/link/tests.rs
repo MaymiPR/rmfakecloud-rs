@@ -6117,7 +6117,8 @@ fn tailscale_stand_in(t: &VellumTablet, name: &str, daemon: &str) -> Vec<u8> {
     std::fs::create_dir_all(&dir).unwrap();
     let version = "[ \"$1\" = --version ] && { echo 1.104.5; exit 0; }";
     std::fs::write(dir.join("tailscaled"), format!("#!/bin/sh\n# {name}\necho \"tailscaled-{name} $*\" >> \"{r}/log\"\n{version}\n: > \"{r}/tsrunning\"\n{daemon}\nexit 0\n")).unwrap();
-    std::fs::write(dir.join("tailscale"), format!("#!/bin/sh\n{version}\nexit 0\n")).unwrap();
+    // its tailscale says the daemon is up while the file up is there
+    std::fs::write(dir.join("tailscale"), format!("#!/bin/sh\n{version}\n[ \"$1\" = status ] && [ -f \"{r}/up\" ] && echo '{{\"BackendState\": \"Running\"}}'\nexit 0\n")).unwrap();
     let out = std::process::Command::new("sh").arg("-c").arg(format!("cd \"{r}/make-{name}\" && tar -czf ../{name}.tgz tailscale_1.104.5_arm64")).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     std::fs::read(t.at(&format!("{name}.tgz"))).unwrap()
@@ -6158,6 +6159,22 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     assert!(back > ran.iter().rposition(|l| *l == "systemctl stop tailscaled.service").unwrap(), "Vellum's unit started after it was stopped: {log}");
     assert!(!t.at(hook).exists() && !t.at("home/root/.homecloud/tailscale/bin").exists() && !t.at("home/root/.homecloud/tailscale/flags").exists(), "{log}");
     assert_eq!(t.read("home/root/.local/var/lib/tailscale/tailscaled.state"), "signed in\n");
+    // over Vellum's where Vellum's program is gone and its daemon runs from a deleted file: a copy of the running
+    // program, from /proc, is started in its place, with the port and tun mode it ran with
+    std::fs::write(t.at("proc/123/cmdline"), "/home/root/.vellum/bin/tailscaled\0--port=41642\0").unwrap();
+    std::fs::write(t.at("proc/123/exe"), format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 1.104.5; exit 0; }}\necho \"tailscaled-was $*\" >> \"{}/log\"\n: > \"{}/tsrunning\"\n", t.root, t.root)).unwrap();
+    std::fs::write(t.at("log"), "").unwrap();
+    let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "gone", &format!("rm -f \"{}/tsrunning\"", t.root)));
+    assert_eq!(code, Some(1), "{said}\n{log}");
+    assert!(said.ends_with("active=active last=restored"), "{said}");
+    assert!(log.contains(&format!("tailscaled-was --state={}/home/root/.local/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=41642", t.root)), "{log}");
+    assert!(!log.lines().any(|l| l == "systemctl start tailscaled.service") && !t.at(hook).exists() && t.at("home/root/.homecloud/tailscale/was/tailscaled").exists(), "{log}");
+    std::fs::remove_file(t.at("proc/123/exe")).unwrap();
+    // where Tailscale was up, a new daemon that runs but does not come up again is not kept
+    std::fs::write(t.at("up"), "").unwrap();
+    let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "offline", &format!("rm -f \"{}/up\"", t.root)));
+    assert_eq!(code, Some(1), "{said}\n{log}");
+    assert!(said.ends_with("last=restored") && log.contains("--setenv=BEFORE=up"), "{said}\n{log}");
     // over Vellum's: a daemon that starts and dies after a moment is not called running
     let (code, said, _) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "dies", &format!("(sleep 0.3; rm -f \"{}/tsrunning\") &", t.root)));
     assert_eq!(code, Some(1), "{said}");
@@ -6167,11 +6184,13 @@ fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
     assert_eq!(code, Some(1), "{said}");
     assert!(said.ends_with("last=restored"), "{said}");
     std::fs::remove_file(t.at("restarts")).unwrap();
-    // one that holds is kept
-    let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "holds", ""));
+    // one that holds, and comes up again where it was up, is kept
+    std::fs::write(t.at("up"), "").unwrap();
+    let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "holds", &format!(": > \"{}/up\"", t.root)));
     assert_eq!(code, Some(0), "{said}\n{log}");
     assert!(said.ends_with("last=running") && t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# holds"), "{said}");
-    assert!(!t.at("home/root/.homecloud/tailscale/bin.old").exists());
+    assert!(!t.at("home/root/.homecloud/tailscale/bin.old").exists() && !t.at("home/root/.homecloud/tailscale/was").exists());
+    std::fs::remove_file(t.at("up")).unwrap();
     // an update of the link's own whose daemon never comes up: the programs that ran are moved back and started
     std::fs::write(t.at("log"), "").unwrap();
     let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "update", &format!("rm -f \"{}/tsrunning\"", t.root)));
