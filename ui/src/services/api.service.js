@@ -355,10 +355,6 @@ class ApiServices {
     return fetch(`${constants.ROOT_URL}/obsidian/action`, { method: "POST", headers: this.header(), body: JSON.stringify(action) })
       .then(async (r) => { await handleError(r); return r.json(); });
   }
-  obsidianToken() {
-    return fetch(`${constants.ROOT_URL}/obsidian/token`, { method: "POST", headers: this.header() })
-      .then(async (r) => { await handleError(r); return r.json(); });
-  }
   // the package manager for the tablets' mods; its actions are work on the tablet, as the link's are
   mods() { return this.getJson("mods"); }
   modsSend(method, path, body) {
