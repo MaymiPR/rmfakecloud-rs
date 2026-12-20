@@ -482,6 +482,7 @@ check(page.get_by_text("Link a tablet first, on its Overview.").count() == 1 and
 three = {"links": [{"device": d, "linked": True, "system": sysd} for d, sysd in
                    [("t-vel", {"vellum": "yes", "xovi": "yes"}), ("t-xovi", {"vellum": "no", "xovi": "yes"}), ("t-none", {"vellum": "no", "xovi": "no"})]]}
 page.route(re.compile(r"/ui/api/tablets$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(three)))
+page.route(re.compile(r"/ui/api/tablets/t-[a-z]+/check"), lambda r: r.fulfill(status=200, content_type="application/json", body="{}"))
 page.route(re.compile(r"/ui/api/devices$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
     [{"id": "t-vel", "named": True, "description": "Vellum tablet"}, {"id": "t-xovi", "named": True, "description": "Xovi tablet"}, {"id": "t-none", "named": True, "description": "Bare tablet"}])))
 page.reload()
@@ -497,6 +498,7 @@ check("No restart. The tablet's app keeps running." in asked and "installs no mo
 page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
 page.unroute(re.compile(r"/ui/api/tablets$"))
 page.unroute(re.compile(r"/ui/api/devices$"))
+page.unroute(re.compile(r"/ui/api/tablets/t-[a-z]+/check"))
 # what the server kept may be older than the tablet: the page reads each tablet as it opens, and again after an install
 late = lambda vellum: json.dumps({"links": [{"device": "t-late", "linked": True, "system": {"vellum": vellum, "xovi": "yes"}}]})
 read, installed = [], []
