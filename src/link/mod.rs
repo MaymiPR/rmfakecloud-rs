@@ -3302,6 +3302,15 @@ impl Links {
                     }
                     let input = if action == Action::VellumInstall { clients::vellum_bootstrap().await.map_err(LinkError::Failed)? } else { Vec::new() };
                     let out = conn.run_for(command, &input, VELLUM_WRITE).await?;
+                    // Vellum came or went, or was there already: the tablet's record says so at once, not at the next check
+                    if matches!(out.code, Some(0) | Some(6)) {
+                        if let (Some(sys), Some(mut now)) = (conn.run("system", b"").await.ok().and_then(|o| system_of(&o.stdout)), self.info(device)) {
+                            now.system = sys;
+                            if let Err(e) = self.save(device, &now) {
+                                tracing::warn!("tablet link: device {device}: the system read after {command} was not kept: {e}");
+                            }
+                        }
+                    }
                     match out.code {
                         Some(0) => {
                             let (output, last) = split_last(&out.stdout);
