@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useHistory, useLocation, useParams } from "react-router-dom";
 import apiService from "../services/api.service";
+import { pdfPicture } from "./documents/pdfPicture";
 import Tip from "../ui/Tip";
 import Icon from "../ui/Icon";
 import { Action } from "../ui/action";
@@ -13,7 +14,7 @@ import ActionBar from "./documents/ActionBar";
 import HeldLibrary from "./documents/HeldLibrary";
 import { DownloadDialog, MoveDialog, NameDialog, ShareDialog } from "./documents/dialogs";
 import { guardTouch, pressRow } from "./documents/drag";
-import { Button, Empty, ErrorBox, Group, Label, LinkButton, Loading, Progress, Row, Select } from "../ui/kit";
+import { Button, Check, Empty, ErrorBox, Group, Label, LinkButton, Loading, Progress, Row, Select } from "../ui/kit";
 import "./documents/documents.css";
 
 const ACCEPT = ".pdf,.epub,.zip,.rmdoc";
@@ -125,6 +126,11 @@ function Opens({ press }) {
 }
 
 const named = (items, kind = "documents") => (items.length === 1 ? `"${items[0].name}"` : `${items.length} ${kind}`);
+// what goes, for a dialog about more than one: the first five names and how many more
+const listed = (items) => {
+  const names = items.slice(0, 5).map((i) => `"${i.name}"`).join(", ");
+  return items.length > 5 ? `${names} and ${items.length - 5} more.` : `${names}.`;
+};
 
 export default function Documents() {
   const { itemId } = useParams();
@@ -265,15 +271,6 @@ export default function Documents() {
   const act = {
     rename: (it) => setDialog({ kind: "rename", items: [it] }),
     download: (items) => setDialog({ kind: "download", items }),
-    emptyTrash: () => {
-      const n = (tree.Trash || []).length;
-      ask({
-        title: "Empty the trash?", does: `${n === 1 ? "1 item is" : `${n} items are`} deleted forever, folders with what is in them. This can not be undone.`,
-        tablet: "They go from its trash at its next sync.", danger: true, go: "Empty trash", steps: ["Emptying the trash"],
-        // one request: the server removes everything in the trash in one change
-        run: () => apiService.emptyTrash().then((r) => { setPicked([]); load(); return { done: r.removed === 1 ? "Emptied the trash: 1 item deleted" : `Emptied the trash: ${r.removed} items deleted` }; }),
-      });
-    },
     move: (items) => setDialog({ kind: "move", items }),
     share: (items) => setDialog({ kind: "share", items }),
     archive: (items, after) => ask({
@@ -289,9 +286,11 @@ export default function Documents() {
       title: `Put back ${named(items, "items")}?`, does: "It goes back to My files.", tablet: "It is back on the tablet at its next sync.", go: "Put back", steps: ["Putting back"],
       run: (report) => settle(items, (it) => apiService.moveDocument(it.id, ""), report, "Put back", "Not put back:"),
     }),
+    // only what was chosen and named goes, even with everything chosen: what reaches the trash meanwhile stays
     erase: (items) => ask({
-      title: `Delete ${named(items, "items")} forever?`, does: "This can not be undone.", tablet: "It goes from its trash at its next sync.",
-      danger: true, go: "Delete forever", steps: ["Deleting"],
+      title: `Delete ${named(items, "items")} forever?`,
+      does: [items.length > 1 && listed(items), items.some((i) => i.isFolder) && "A folder goes with what is in it.", "This can not be undone."].filter(Boolean).join(" "),
+      tablet: "It goes from its trash at its next sync.", danger: true, go: "Delete forever", steps: ["Deleting"],
       run: (report) => settle(items, (it) => apiService.deleteDocument(it.id), report, "Deleted", "Not deleted:"),
     }),
   };
@@ -353,12 +352,11 @@ export default function Documents() {
       <>
         <Suspense fallback={<div className="reader"><div className="desk"><span className="spinner" aria-label="Loading" /></div></div>}>
         <Reader doc={doc} version={version} startPage={startPage} backTo={parentPath(doc)} actions={[
-          { label: "Rename", onClick: () => act.rename(doc) },
-          { label: "Move", onClick: () => act.move([doc]) },
-          { label: "Share a copy", onClick: () => act.share([doc]) },
-          { label: "Archive", onClick: leave(act.archive) },
-          "-",
-          { label: "Move to trash", danger: true, onClick: leave(act.trash) },
+          { label: "Rename", icon: "note", onClick: () => act.rename(doc) },
+          { label: "Move", icon: "right", onClick: () => act.move([doc]) },
+          { label: "Share", icon: "link", onClick: () => act.share([doc]) },
+          { label: "Archive", icon: "archive", onClick: leave(act.archive) },
+          { label: "Trash", icon: "trash", danger: true, onClick: leave(act.trash) },
         ]} />
         </Suspense>
         {pendingAction}
@@ -455,7 +453,6 @@ export default function Documents() {
     ? [
       { label: "Put back", icon: "ccw", disabled: !some, onClick: () => act.putBack(pickedItems) },
       { label: "Delete forever", icon: "x", danger: true, disabled: !some, onClick: () => act.erase(pickedItems) },
-      { label: "Empty trash", icon: "trash", danger: true, disabled: !(tree.Trash || []).length, onClick: act.emptyTrash },
     ]
     : [
       { label: "New folder", icon: "folder", onClick: () => setDialog({ kind: "folder" }) },
@@ -515,9 +512,9 @@ export default function Documents() {
           <div className="k-group docs-list" ref={table}>
             {rows.map((r) => (
               <Row key={r.id} keep icon={iconOf(r)} thumb={r.isFolder ? "folder" : "paper"}
-                picture={r.thumb ? apiService.pictureOf(r) : undefined}
+                picture={r.thumb ? apiService.pictureOf(r) : pdfPicture(r)}
                 className={`doc-row${r.isFolder ? " is-folder" : ""}${picked.includes(r.id) ? " picked" : ""}${dropOn === r.id ? " drop-target" : ""}${inTrash ? "" : " movable"}`}
-                lead={<input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} />}
+                lead={<Check checked={picked.includes(r.id)} onChange={() => toggle(r.id)} label={`Select ${r.name}`} />}
                 title={inTrash
                   ? <span className="name-cell"><span>{r.name}</span></span>
                   : <Link className="name-cell" draggable={false} to={`/documents/${r.id}`}><span>{r.name}</span></Link>}

@@ -171,8 +171,8 @@ while it does not answer, **Unpair**; then the **Log**), **Mods** (the mods of V
 [integrations.md](../usage/integrations.md#mods)), **Backups**, **reMarkable OS** (**Partition A** and **Partition B**, one **Running**, one **Standby**, a
 newer version with **Install**, **Other versions** in a fold, and **Updates from reMarkable**) and **Tools**. **Tools**
 has four groups: **Link to this server** (**Syncing** with **Sync now**, **Reconnect**, the **Home cloud patches** and
-the **Cloud proxy**), **Extras from this server** (each optional piece with its own button, and **Update all**), **On
-the tablet** (**Keep awake** when rmKeepAwake is installed, **Sleep screen** with **Choose**, **Configuration**,
+the **Cloud proxy**), **Server packages** (each package with its own button, and **Update all**), **On
+the tablet** (**Keep awake** when rmKeepAwake is installed, **Sleep screen**, **Default** or **Custom**, with **Reset** and **Choose**, **Configuration**,
 **File Browser**, **Screen share**) and **When something is off** (**reMarkable UI** with **Restart**, **Mods** with
 **Stop**, **Hashtable** with **Rebuild**, **System partition mods** with **Re-enable**, **Check OS** with **Check**,
 **xovi-extensions** with **Debug**, and **Vellum** with **Uninstall**). Every row is its name, its action, and one
@@ -192,8 +192,9 @@ These reads only read: the dispatcher's `system` action reads `/etc/os-release`,
 `--next-boot`, `/sys/devices/platform/lpgpr/swu_status`, the `AutoUpdate` line of `xochitl.conf` (the tablet's own
 switch writes it, and stops or starts `update-engine`), whether `update-engine` is active and enabled, whether xovi
 is loaded into the running interface, which of xovi, qt-resource-rebuilder, AppLoad, the hash table and Vellum are
-there, their versions from Vellum's package list, the software Vellum was last set up on, and the first 128 bytes
-of the hash table. It runs none of the updater's scripts and changes nothing.
+there, their versions from Vellum's package list, the software Vellum was last set up on, the first 128 bytes
+of the hash table, and from dispatcher 78 whether `xochitl.conf` names a sleep screen of its own (`SleepScreenPath`,
+`sleepscreen=custom` or `default`). It runs none of the updater's scripts and changes nothing.
 
 The hash table (`/home/root/xovi/exthome/qt-resource-rebuilder/hashtab`) is a run of entries, each an 8-byte key, a
 4-byte length and its bytes; one key holds the software the table was built for. **Hashtable** says **Matches**
@@ -309,7 +310,7 @@ the tablet**; a page whose user has no linked tablet says to link one in **Setti
 
 | Action | What it does |
 |---|---|
-| **Send to vault** (Obsidian, **Menu entries on the tablet**) | Writes [rmObsidian](https://github.com/MaymiPR/rmObsidian)'s menu entry at its pinned commit into `/home/root/xovi/exthome/qt-resource-rebuilder/rmobsidian-3.29.qmd`, and its `config.qml` (this server's address and a new token) into `/home/root/.config/rmobsidian/`, removes the two icons its older version used there, then restarts the interface through xovi's start. It needs this server's Home cloud patch, whose **Archive to server** it leaves to it: without it the action asks for **Install patches** first |
+| **rmObsidian patches** (Obsidian, its status block) | Writes [rmObsidian](https://github.com/MaymiPR/rmObsidian)'s menu entry at its pinned commit into `/home/root/xovi/exthome/qt-resource-rebuilder/rmobsidian-3.29.qmd`, and its `config.qml` (this server's address and a new token) into `/home/root/.config/rmobsidian/`, removes the two icons its older version used there, then restarts the interface through xovi's start. It needs this server's Home cloud patch, whose **Archive to server** it leaves to it: without it the action asks for **Install patches** first |
 | **rmPaprika app** (Paprika, **The app on the reMarkable**) | Writes [rmPaprika](https://github.com/MaymiPR/rmPaprika)'s sidebar entry when its release has one, its app from its pinned release into `/home/root/xovi/exthome/appload/rmpaprika/` where AppLoad is installed, and its `config.qml` with a new token into `/home/root/.config/rmpaprika/`, then restarts the interface through xovi's start. From software 3.29.1 on, where the sidebar entry opens the app, the AppLoad copy is not written, and one already there is moved into `/home/root/.homecloud/backup/appload-rmpaprika/` (dispatcher 58), so the tablet shows the app once |
 
 Their files are downloaded when they are installed, from the owner's own repositories at the pins in
@@ -317,7 +318,7 @@ Their files are downloaded when they are installed, from the owner's own reposit
 only at its one place under `/home/root/`. The new token works once the tablet has its `config.qml`, and the one
 before stops working then.
 
-Every read also checks each client's `config.qml` (the Home cloud page's, **Send to vault**'s and the **rmPaprika
+Every read also checks each client's `config.qml` (the Home cloud page's, the **rmObsidian patches**' and the **rmPaprika
 app**'s): the tablet says the address in it and the sha256 of its token, never the token, and the server compares them
 with the token it keeps. The row then says **Connected** in green, or **Token refused** (or **Old address**) in red
 with **Repair**. **Repair** writes that `config.qml` again with a new token, restarts the interface so the client
@@ -326,7 +327,7 @@ refused** when the client's requests were refused three times in ten minutes. A 
 Paprika page refuses the tablet's file at once, so its row asks for **Repair**; **Disconnect** keeps the token's
 sha256, so connecting again does not. An installed client keeps a quiet **Reinstall**.
 
-Each piece the link installs (the patches, the cloud proxy, triple-tap, **Send to vault**, the **rmPaprika app** and
+Each piece the link installs (the patches, the cloud proxy, triple-tap, the **rmObsidian patches**, the **rmPaprika app** and
 the link's software itself) has one row, which every read and every action bring up to date. The server compares
 the sha256 of the piece's main file on the tablet (triple-tap's version, the dispatcher's number) with its own pin:
 
@@ -344,7 +345,7 @@ triple-tap show as **Update** to 1.0.0, and so does an older Rust tool and one w
 `repair=needed` (its row says a software update took its system files, and **Update** or **Reconnect** runs its own
 `repair`). A newer one shows as **Installed** and is never taken back. Only a build this server pins is run; another
 build in place is refused untouched, and the page says to run its `uninstall` on the tablet and try again. A tablet
-whose link is older than dispatcher 78 keeps the Rust tools it has and never gets the Go proxy or the shell triple-tap
+whose link is older than dispatcher 80 keeps the Rust tools it has and never gets the Go proxy or the shell triple-tap
 over them; the link software updates itself at the next action.
 
 While an update waits, a small dot marks the tablet's row in **Devices and apps** and the integration's entry under
@@ -352,7 +353,7 @@ While an update waits, a small dot marks the tablet's row in **Devices and apps*
 
 The link goes by the tablet's software version, not its model. The **reMarkable OS** card says **Tested** on the versions
 the interface patches were built and checked on (3.29 today) and **Not tested** on any other. Only the pieces that
-change the interface depend on it: **Install patches**, **Pair**, **Send to vault**, the rmPaprika app and
+change the interface depend on it: **Install patches**, **Pair**, the rmObsidian patches, the rmPaprika app and
 **Convert**. On software they were not tested on, they wait with no button, and the server refuses them. The cloud
 proxy, templates, fonts, triple-tap, the system read and the updates switch run on any version.
 
@@ -381,13 +382,13 @@ from a tablet or added in the web ui. Fetched from a tablet, they remember the s
 A link made by an older version of this server keeps its reads and **Fetch templates**; its **Link software** row
 says **Update**, and **Update** links the tablet again, which updates its dispatcher.
 
-## Extras
+## Server packages
 
-**Extras from this server** (on **Tools**) lists the pieces this server puts on the tablet itself, by the names the
-Connections pages give them: **Triple-tap**, **Send to vault** (Obsidian), the **rmPaprika app** and **Convert**. Each
+**Server packages** (on **Tools**) lists the pieces this server puts on the tablet itself, by the names the
+Connections pages give them: **Triple-tap**, the **rmObsidian patches**, the **rmPaprika app** and **Convert**. Each
 row has its state and its own button: **Install** when it is not there (grey, no fault), **Update** when this server
-pins a newer one, **Reinstall** when it was changed on the tablet, **Repair** when its token is refused (Send to vault
-and the rmPaprika app; it writes the token again and restarts the interface) and **Remove** where the link can take
+pins a newer one, **Reinstall** when it was changed on the tablet, **Repair** when its token is refused (the
+rmObsidian patches and the rmPaprika app; it writes the token again and restarts the interface) and **Remove** where the link can take
 it off (Convert). Each asks first, as each restarts the interface. A piece that needs a Vellum package the tablet does
 not have (xovi, qt-resource-rebuilder, AppLoad) is refused with the reason; the package manager installs Vellum's
 packages and lists nothing of this server's.
@@ -419,7 +420,7 @@ once they are set up again, or when the tablet runs from the slot it came from.
 
 ## Convert
 
-**Convert** (on **Tools**, **Extras from this server**) installs [rm-convert](../usage/convert.md), the converter that runs on the tablet
+**Convert** (on **Tools**, **Server packages**) installs [rm-convert](../usage/convert.md), the converter that runs on the tablet
 itself, from this server's image: its program into `/home/root/rm-convert/rm-convert`, xovi's start hook into
 `/home/root/xovi/scripts/post-start/rm-convert.sh`, which runs it as a unit that is gone at the next boot, and the
 Convert entry into the qt-resource-rebuilder folder. The interface then restarts through xovi's start, which starts it.
@@ -743,8 +744,20 @@ of the web ui:
 - Each run of Vellum has a unit of its own, `homecloud-vellum-run`, which ends it after 10 minutes or at 256 MiB of
   memory ([`MemoryMax=`](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html#MemoryMax=bytes)).
   A run ended there counts as failed. The output of every run goes to
-  `/home/root/.vellum/state/homecloud-vellum.log`; `vellum-log` gives its last 200 lines, whether the action still
-  runs and its exit code.
+  `/home/root/.homecloud/vellum/homecloud-vellum.log`; `vellum-log` gives its last 200 lines, whether the action still
+  runs and its exit code. The log, the exit code and what is kept for a take back live in that folder of the link's
+  own from dispatcher 78, because Vellum's own uninstall deletes `/home/root/.vellum` whole; a dispatcher before 78
+  kept them in `/home/root/.vellum/state`, and the first Vellum action of 78 moves them.
+- `vellum-install SHA256` (from dispatcher 78) puts Vellum on a tablet that has no `/home/root/.vellum`. The server
+  downloads vellum-cli's installer,
+  [`bootstrap.sh`](https://github.com/vellum-dev/vellum-cli#installation) of release v0.3.3, by that release's own
+  address, checks it against the sha256 its README gives, and sends it; the dispatcher takes only that pinned
+  release, checks it again as it arrives, and runs it with `bash` in the Vellum unit, under the same limits as a run
+  of Vellum, then deletes it. The installer downloads apk, Vellum and Vellum's package key, each checked against a
+  sha256 it pins, into `/home/root/.vellum`, installs mount-utils, adds Vellum to `/home/root/.bashrc` and starts
+  nothing. A new release of vellum-cli changes nothing here until this server pins it. A successful install also
+  removes what an earlier Vellum action kept for a take back, as it describes a Vellum that is gone. Nothing
+  restarts the tablet or its interface.
 - What Vellum has (its world file and each package's version) is kept first, and noted as kept until the action
   ends. The next action that finds it still kept (a power cut, a unit ended at its limit) takes that earlier action
   back first, from what it kept, before it keeps anything new (`back=earlier`).

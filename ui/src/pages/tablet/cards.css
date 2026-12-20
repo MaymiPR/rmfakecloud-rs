@@ -1,7 +1,13 @@
 /* Cards pressed as a whole, through one link or button laid over all of the card: a tablet's Overview cards (the
    kit's tiles, three to a row, two or one when narrow) and the reMarkable OS tab's partitions. Tokens only; the
    tiles' own look is the kit's. */
-.ov-cards .k-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: var(--s-4) 0 var(--s-5); }
+/* Six cards are two rows of three. Five (no Mods card) are three, then two that share their row; one card (a tablet
+   not linked) fills the row. Two to a row when narrow, the last card of an odd count across both; one when
+   narrower still. Six columns, so three and two both divide a row. */
+.ov-cards .k-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); margin: var(--s-4) 0 var(--s-5); }
+.ov-cards .k-tile { grid-column: span 2; }
+.ov-cards .k-tile:nth-child(4):nth-last-child(2), .ov-cards .k-tile:nth-child(5):last-child { grid-column: span 3; }
+.ov-cards .k-tile:only-child { grid-column: 1 / -1; }
 .ov-cards .k-tile { position: relative; min-height: 112px; }
 .ov-cards .k-tile .act { min-height: 0; margin-top: 0; }
 .ov-cards .k-tile .act:has(.k-progress, .k-result) { margin-top: var(--s-3); position: relative; z-index: 1; }
@@ -10,6 +16,8 @@
 .ov-cards .k-tile:has(.card-press:hover), .sw-slot:has(.card-press:hover) { border-color: var(--c-line-strong); background: var(--c-raised); }
 @media (max-width: 900px) {
   .ov-cards .k-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-cards .k-tile, .ov-cards .k-tile:nth-child(4):nth-last-child(2), .ov-cards .k-tile:nth-child(5):last-child { grid-column: auto; }
+  .ov-cards .k-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 340px) {
   .ov-cards .k-tiles { grid-template-columns: minmax(0, 1fr); }

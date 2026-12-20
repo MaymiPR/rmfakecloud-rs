@@ -210,10 +210,28 @@ w = page.request.get(workers[0]) if workers else None
 check(w is not None and w.status == 200 and "javascript" in w.headers.get("content-type", ""),
       "the reader loads pdf.js's worker from a bundled file: %s" % workers[:1])
 shot("reader")
-check(page.locator(".reader-head .k-back").count() == 1 and page.locator(".reader-bar h1").inner_text() == "renamed in the browser",
-      "the reader has the way back above the document's name")
+check(page.locator(".reader-head .k-back").count() == 1 and page.locator(".reader-head h1").inner_text() == "renamed in the browser"
+      and page.evaluate("""() => { const mid = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.top + r.height / 2; };
+          const m = [mid('.reader-head .k-back'), mid('.reader-head h1'), mid('.reader-head .docs-bar-acts .btn')];
+          return Math.max(...m) - Math.min(...m) < 6 && document.querySelector('.reader-head').getBoundingClientRect().height < 72; }""")
+      and not page.locator(".doc-tabs").is_visible(),
+      "the reader puts the way back, the name and its tools on one line, and the Documents tabs give way to it")
+tools = page.locator(".reader-head .docs-bar-acts > .btn, .reader-head .docs-bar-acts > .menu-wrap > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim())")
+check(tools == ["Download", "Rename", "Move", "Share", "Archive", "Trash"] and page.get_by_role("button", name="More actions").count() == 0,
+      "the reader shows every action in one toolbar beside Download: %s" % tools)
+fill = page.evaluate("""() => { const d = document.querySelector('.desk'), c = d.querySelector('canvas').getBoundingClientRect(), s = getComputedStyle(d);
+    const w = d.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), h = d.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+    return Math.max(c.width / w, c.height / h); }""")
+check(fill > 0.97, "the page fills the height or the width it has: %.2f" % fill)
+page.set_viewport_size({"width": 800, "height": 720})
+page.locator(".reader-head").get_by_role("button", name="More", exact=True).click()
+check(page.get_by_role("menuitem", name="Trash").count() == 1 and page.locator(".reader-head").get_by_role("button", name="Download").is_visible(),
+      "at half-screen the reader keeps Download and puts the rest in More")
+page.keyboard.press("Escape")
+page.set_viewport_size({"width": 1280, "height": 720})
 page.get_by_role("link", name="Back to the folder").click()
 page.wait_for_selector(".doc-row:has-text('renamed in the browser')", timeout=15000)
+check(page.locator(".doc-tabs").is_visible(), "the Documents tabs come back with the folder")
 
 # trash and back
 bar_action("renamed in the browser", "Trash")
@@ -224,10 +242,9 @@ check(True, "a deleted document waits in the trash")
 shot("trash")
 page.set_viewport_size({"width": 375, "height": 800})
 check("Deleted here or on the tablet" not in page.inner_text("main"), "the trash has no explaining line under its tab")
-page.locator(".docs-bar").get_by_role("button", name="More", exact=True).click()
-check(page.evaluate("document.documentElement.scrollWidth") <= 375 and page.get_by_role("menuitem", name="Empty trash").is_visible(),
-      "at 375 px the trash fits the width and Empty trash is in the bar's More")
-page.keyboard.press("Escape")
+trash_bar = page.locator(".docs-bar-acts > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim())")
+check(page.evaluate("document.documentElement.scrollWidth") <= 375 and trash_bar == ["Put back", "Delete forever"],
+      "at 375 px the trash fits the width, with Put back and Delete forever and no Empty trash: %s" % trash_bar)
 page.goto(base + "/documents")
 page.get_by_role("button", name="New folder").wait_for(timeout=15000)
 check(page.get_by_role("button", name="New folder").inner_text().strip() == "New folder" and page.evaluate("document.documentElement.scrollWidth") <= 375 and page.locator(".crumbs").count() == 0 and page.get_by_role("heading", name="My files").count() == 1,
@@ -270,6 +287,15 @@ check(page.locator(".doc-row [aria-haspopup=menu]").count() == 0 and "Drop files
       "a row has no menu of its own, and My files has no explaining line")
 bar_buttons = lambda: page.locator(".docs-bar-acts > .btn, .docs-bar-acts > .menu-wrap > .btn").evaluate_all(
     "bs => bs.map(b => b.innerText.trim() + (b.disabled ? ' (off)' : ''))")
+everything = bar.get_by_role("checkbox", name="Select all", exact=True)
+check(everything.bounding_box()["x"] < bar.get_by_role("button", name="New folder").bounding_box()["x"]
+      and abs(everything.bounding_box()["y"] - bar.get_by_role("button", name="New folder").bounding_box()["y"]) < 20,
+      "Select all comes first on the bar's top line, left of New folder")
+drawn = lambda: page.evaluate("""() => [...document.querySelectorAll('.docs-bar input[type=checkbox], .doc-row input[type=checkbox]')]
+    .map(c => { const s = getComputedStyle(c); return s.appearance + ' ' + s.borderTopColor + ' ' + s.backgroundColor; })""")
+light_ticks = drawn()
+check(len(light_ticks) > 2 and all(t.startswith("none") for t in light_ticks), "the tick boxes are the kit's own, not the browser's: %s" % light_ticks[:3])
+check(everything.evaluate("c => c.indeterminate"), "Select all shows a dash while only some are chosen")
 check(bar_buttons() == ["New folder", "Upload", "Download", "Rename", "Move", "Share", "Archive", "Trash"],
       "the bar holds New folder, Upload, Download, Rename, Move, Share, Archive and Trash, all live for one document: %s" % bar_buttons())
 row("Books").locator("input[type=checkbox]").check()
@@ -286,8 +312,14 @@ page.set_viewport_size({"width": 1280, "height": 720})
 page.emulate_media(color_scheme="dark")
 dark = page.evaluate("""() => { const [r, g, b] = getComputedStyle(document.querySelector('.docs-bar')).backgroundColor.match(/\\d+/g).map(Number);
     return r + g + b < 300; }""")
+dark_ticks = drawn()
 page.emulate_media(color_scheme="light")
 check(dark, "in the dark look the bar is dark too")
+check(all(t.startswith("none") for t in dark_ticks) and dark_ticks != light_ticks, "the tick boxes are drawn for the dark look too: %s" % dark_ticks[:3])
+row("Into-open").locator("input[type=checkbox]").focus()
+page.keyboard.press("Space")
+check(row("Into-open").locator("input[type=checkbox]").is_checked(), "a tick box is ticked from the keyboard")
+page.keyboard.press("Space")
 shot("selection")
 row("Into-open").locator("input[type=checkbox]").check()
 got = []
@@ -387,27 +419,25 @@ page.locator(".doc-tabs").get_by_role("link", name="Archive").click()
 page.wait_for_selector(".k-row:has-text('renamed in the browser')", timeout=15000)
 shot("archive")
 archived = page.locator(".k-row", has_text="renamed in the browser")
-check(archived.locator(".ri.thumb.paper").count() == 1 and page.locator(".docs-bar").get_by_role("button", name="Delete forever").is_disabled()
+acts = page.locator(".docs-bar-acts > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim() + (b.disabled ? ' (off)' : ''))")
+check(archived.locator(".ri.thumb.paper").count() == 1 and acts == ["Restore (off)", "Trash (off)"]
       and "Documents kept on this server" not in page.inner_text("main"),
-      "an archived document is a row with its tile; Restore and Delete forever wait in the bar, and no line explains")
-# Delete forever for several names what goes: the first five and how many more; Cancel deletes nothing
-real = page.request.get(base + "/ui/api/archive").json()
-many = real + [dict(real[0], id="CHANGE_ME-%d" % i, name="Kept %d" % i) for i in range(6)]
-deleted = []
-page.route("**/ui/api/archive", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(many)) if r.request.method == "GET" else r.continue_())
-page.route("**/ui/api/archive/*", lambda r: (deleted.append(r.request.url), r.continue_()) if r.request.method == "DELETE" else r.continue_())
+      "an archived document is a row with its tile; Restore and Trash wait in the bar, and no line explains: %s" % acts)
+# Trash moves an archived document into the trash, in one request
+page.evaluate("""async () => { const fd = new FormData(); fd.append('parent', 'root');
+    fd.append('file', new File(['%PDF-1.4 spare'], 'Archived spare.pdf', {type: 'application/pdf'}));
+    await fetch('/ui/api/documents/upload', {method: 'POST', body: fd}); }""")
+spare = [e["id"] for e in page.request.get(base + "/ui/api/documents").json()["Entries"] if e["name"] == "Archived spare"][0]
+page.evaluate("id => fetch('/ui/api/documents/' + id + '/archive', {method: 'POST', headers: {'Content-Type': 'application/json'}})", spare)
+asked_api = []
+page.on("request", lambda r: asked_api.append((r.method, r.url.split("/ui/api/")[-1])) if "/ui/api/archive/" in r.url else None)
 page.reload()
-page.wait_for_selector(".k-row:has-text('Kept 5')", timeout=15000)
-page.locator(".docs-bar").get_by_role("checkbox", name="Select all", exact=True).check()
-page.locator(".docs-bar").get_by_role("button", name="Delete forever").click()
-asked = page.locator("dialog[open]").inner_text()
-check("Delete 7 documents forever?" in asked and '"renamed in the browser", "Kept 0", "Kept 1", "Kept 2", "Kept 3" and 2 more.' in asked,
-      "Delete forever for several names the first five and how many more: %r" % asked)
-page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
-check(deleted == [], "Cancel deletes nothing: %s" % deleted)
-page.unroute("**/ui/api/archive")
-page.unroute("**/ui/api/archive/*")
-page.reload()
+page.locator(".k-row", has_text="Archived spare").locator("input[type=checkbox]").check()
+page.locator(".docs-bar").get_by_role("button", name="Trash").click()
+page.wait_for_function("() => ![...document.querySelectorAll('.k-row')].some(r => r.innerText.includes('Archived spare'))", timeout=15000)
+check(asked_api == [("POST", "archive/%s/trash" % spare)], "Trash asks the server once to move it: %s" % asked_api)
+trash_names = [e["name"] for e in page.request.get(base + "/ui/api/documents").json()["Trash"]]
+check("Archived spare" in trash_names, "an archived document moved to Trash waits in the trash: %s" % trash_names)
 archived = page.locator(".k-row", has_text="renamed in the browser")
 archived.locator("input[type=checkbox]").check()
 page.locator(".docs-bar").get_by_role("button", name="Restore").click()
@@ -441,10 +471,20 @@ shelf = page.request.post(base + "/ui/api/folders", data={"name": "Old shelf", "
 page.request.post(base + "/ui/api/folders", data={"name": "Inner shelf", "parentId": shelf["ID"]})
 page.reload()
 page.wait_for_selector(".doc-row:has-text('Old shelf')", timeout=15000)
-page.get_by_role("button", name="Empty trash").click()
-page.locator("dialog").get_by_role("button", name="Empty trash").click()
+page.locator(".docs-bar").get_by_role("checkbox", name="Select all", exact=True).check()
+page.locator(".docs-bar").get_by_role("button", name="Delete forever").click()
+asked = page.locator("dialog").inner_text()
+check('"Old shelf"' in asked and '"Into-open"' in asked and "A folder goes with what is in it." in asked, "Delete forever names what goes: %r" % asked)
+# something trashed on the tablet while the question is open was not named, so it stays
+page.request.post(base + "/ui/api/folders", data={"name": "Late arrival", "parentId": "trash"}).json()
+page.locator("dialog").get_by_role("button", name="Delete forever").click()
+page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => r.innerText.includes('Old shelf'))", timeout=15000)
+left = [e["name"] for e in page.request.get(base + "/ui/api/documents").json()["Trash"]]
+check(left == ["Late arrival"], "an item that reaches the trash after the list loaded survives Delete forever: %s" % left)
+bar_action("Late arrival", "Delete forever")
+page.locator("dialog").get_by_role("button", name="Delete forever").click()
 page.wait_for_selector("text=The trash is empty", timeout=15000)
-check(page.get_by_role("button", name="Empty trash").is_disabled(), "Empty trash deletes everything in it")
+check(page.get_by_role("button", name="Empty trash").count() == 0, "Select all and Delete forever empty the trash, which has no Empty trash")
 listing = json.dumps(page.request.get(base + "/ui/api/documents").json())
 check("Inner shelf" not in listing and "Old shelf" not in listing, "a folder in the trash goes with what is in it")
 
@@ -490,6 +530,17 @@ with zipfile.ZipFile(buf, "w") as z:
     z.writestr(pic + ".thumbnails/p1.png", png(234, 312, 40))
     z.writestr(pic + ".thumbnails/p2.png", png(234, 312, 220))
 page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": "With a first page.rmdoc", "mimeType": "application/zip", "buffer": buf.getvalue()}})
+# a sync 1.5 tablet uploads no pictures: a notebook's first page is drawn by the server, and a PDF without a stored
+# picture is not asked for
+with open(os.path.join(os.path.dirname(__file__), "..", "fixtures", "rm6", "writing_tools.rm"), "rb") as f:
+    ink = f.read()
+for doc_id, name, file_kind in (("5e5e5e5e-0000-4000-8000-00000000e2f2", "Drawn on the server", "notebook"), ("5e5e5e5e-0000-4000-8000-00000000e2f3", "A PDF with no picture", "pdf")):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(doc_id + ".metadata", '{"visibleName": "%s", "type": "DocumentType", "parent": ""}' % name)
+        z.writestr(doc_id + ".content", '{"fileType": "%s", "formatVersion": 2, "cPages": {"pages": [{"id": "p1", "idx": {"value": "ba"}}]}}' % file_kind)
+        z.writestr(doc_id + "/p1.rm", ink)
+    page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": name + ".rmdoc", "mimeType": "application/zip", "buffer": buf.getvalue()}})
 asked = []
 page.on("request", lambda r: asked.append(r.url) if "/thumbnail" in r.url else None)
 page.goto(base + "/documents")
@@ -501,8 +552,13 @@ check(tile("With a first page") == picture and round(picture["width"]) == 36 and
 shade = page.evaluate("""() => { const i = [...document.querySelectorAll('.doc-row')].find(r => r.textContent.includes('With a first page')).querySelector('.k-pic');
   const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(5, 5, 1, 1).data[0] }""")
 check(shade == 40, "the picture is of the first page by its place, not by its file name: %s" % shade)
-check(page.locator(".doc-row:not(:has-text('With a first page')) .k-pic").count() == 0 and asked and all(pic in u for u in asked),
-      "a document the tablet made no picture of is not asked for and keeps its tile: %s" % asked)
+page.wait_for_selector(".doc-row:has-text('Drawn on the server') .k-pic.on", timeout=15000)
+drawn = page.request.get(base + "/ui/api/documents/5e5e5e5e-0000-4000-8000-00000000e2f2/thumbnail")
+check(drawn.ok and drawn.headers["content-type"] == "image/svg+xml" and "<path" in drawn.text(),
+      "a notebook without a stored picture shows its first page drawn by the server")
+page.wait_for_timeout(1000)
+check(page.locator(".doc-row", has_text="A PDF with no picture").first.locator(".k-pic").count() == 0 and not any("00000000e2f3" in u for u in asked),
+      "a PDF without a stored picture or a file of its own is not asked for a picture and keeps its tile: %s" % asked)
 page.route("**/thumbnail*", lambda r: r.fulfill(status=404, body=""))
 page.reload()
 page.wait_for_selector(".doc-row:has-text('With a first page')", timeout=15000)
@@ -510,4 +566,37 @@ page.wait_for_timeout(500)
 check(page.locator(".doc-row", has_text="With a first page").first.locator(".k-pic").count() == 0 and tile("With a first page")["height"] == 44,
       "a picture that fails leaves the plain tile")
 page.unroute("**/thumbnail*")
-page.request.patch(base + "/ui/api/documents/" + pic + "/parent", headers=OWN_PAGE, data={"parent": "trash"})
+for doc_id in (pic, "5e5e5e5e-0000-4000-8000-00000000e2f2", "5e5e5e5e-0000-4000-8000-00000000e2f3"):
+    page.request.patch(base + "/ui/api/documents/" + doc_id + "/parent", headers=OWN_PAGE, data={"parent": "trash"})
+
+# a PDF's first page is drawn in the browser from its own file, fetched in byte ranges; the picture is kept, so the
+# next visit fetches nothing
+def tiny_pdf(text):
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            None, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    draw = b"0 0 0 rg 0 0 612 792 re f BT /F1 48 Tf 1 1 1 rg 72 700 Td (" + text + b") Tj ET"
+    objs[3] = b"<< /Length %d >>\nstream\n" % len(draw) + draw + b"\nendstream"
+    out, offs = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out)); out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    return bytes(out + b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % x)
+up = page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": "Page one drawn.pdf", "mimeType": "application/pdf", "buffer": tiny_pdf(b"One")}})
+drawn_pdf = up.json()[0]["ID"]
+files = []
+page.on("request", lambda r: files.append(r.url) if r.url.endswith("/file") else None)
+page.goto(base + "/documents")
+page.wait_for_selector(".doc-row:has-text('Page one drawn') .k-pic.on", timeout=20000)
+dark = page.evaluate("""() => { const i = [...document.querySelectorAll('.doc-row')].find(r => r.textContent.includes('Page one drawn')).querySelector('.k-pic');
+  const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(2, c.height - 3, 1, 1).data[0] }""")
+check(dark < 60 and any(drawn_pdf in u for u in files), "a PDF's row shows its first page, drawn in the browser from its own file: %s %s" % (dark, files[-1:]))
+whole = page.request.get(base + "/ui/api/documents/" + drawn_pdf + "/file", headers={"Range": "bytes=0-7"})
+check(whole.status == 206 and whole.body() == b"%PDF-1.4" and "sandbox" in whole.headers.get("content-security-policy", ""),
+      "the PDF's own file comes in the byte ranges asked for, as a download that runs nothing")
+files.clear()
+page.reload()
+page.wait_for_selector(".doc-row:has-text('Page one drawn') .k-pic.on", timeout=20000)
+check(not [u for u in files if drawn_pdf in u], "a drawn PDF page is kept: the next visit fetches nothing: %s" % files)
+page.request.patch(base + "/ui/api/documents/" + drawn_pdf + "/parent", headers=OWN_PAGE, data={"parent": "trash"})

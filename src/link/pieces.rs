@@ -143,7 +143,7 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
             },
         );
     }
-    // from dispatcher 78 the link installs the Rust tools itself: the Go proxy and the shell triple-tap are the update
+    // from dispatcher 80 the link installs the Rust tools itself: the Go proxy and the shell triple-tap are the update
     // to them, an older Rust tool too, and one that wants its repair; a newer one is installed, never taken back
     if dispatcher >= super::RS_DISPATCHER {
         for (name, tool) in [("proxy", &rstools::PROXY), ("tripletap", &rstools::TRIPLETAP)] {

@@ -20,6 +20,31 @@ const RMDOC_MAX_IN_MEMORY: u64 = 64 << 20;
 
 /// Most bytes of a page picture the web ui is sent: the tablet's own are a few tens of kilobytes.
 pub const THUMBNAIL_MAX: u64 = 512 << 10;
+/// Most bytes of a notebook page drawn for its row: a page of a few thousand strokes is well under it.
+pub const PAGE_MAX: u64 = 4 << 20;
+/// Most bytes of a drawn page sent to the web ui; a larger one keeps the plain tile.
+pub const DRAWN_MAX: u64 = 2 << 20;
+
+/// Where a document's first-page picture comes from, by the hash of the file it is made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FirstPage {
+    /// The tablet's own picture of the page (a PNG).
+    Stored(String),
+    /// The page itself (`.rm`), drawn here.
+    Drawn(String),
+}
+
+impl FirstPage {
+    /// The validator of the picture: the file's hash, and for a drawn page also the drawing's version, so a change
+    /// to how pages are drawn gives every row a new picture.
+    pub fn etag(&self) -> String {
+        match self {
+            FirstPage::Stored(h) => format!("\"{h}\""),
+            FirstPage::Drawn(h) => format!("\"ink1-{h}\""),
+        }
+    }
+}
+
 /// Most bytes of a `.content` read to find a document's first page.
 const CONTENT_MAX: u64 = 4 << 20;
 
@@ -431,9 +456,19 @@ impl Storage {
 
     /// Puts an archived document back into the account, where it was (or at the top when its folder is gone).
     pub fn restore_document(&self, uid: &str, doc_id: &str) -> Result<Document> {
+        self.unarchive(uid, doc_id, "")
+    }
+
+    /// Moves an archived document into the account's trash, in one commit: it never shows in a folder on the way.
+    pub fn trash_archived(&self, uid: &str, doc_id: &str) -> Result<Document> {
+        self.unarchive(uid, doc_id, TRASH)
+    }
+
+    /// The archive's copy into the account, under `parent` ("" for where it was), then the copy is removed.
+    fn unarchive(&self, uid: &str, doc_id: &str, parent: &str) -> Result<Document> {
         let path = self.archived_path(uid, doc_id)?;
         let file = std::fs::File::open(&path).map_err(|_| anyhow!("not in the archive"))?;
-        let doc = self.import_rmdoc(uid, "", std::io::BufReader::new(file), None)?;
+        let doc = self.import_rmdoc(uid, parent, std::io::BufReader::new(file), None)?;
         std::fs::remove_file(&path)?;
         Ok(doc)
     }
@@ -492,26 +527,61 @@ impl Storage {
         Ok(buf.into_inner())
     }
 
-    /// The tablet's picture of a document's first page, as it stored it, with the hash of its file: no rendering
-    /// here. None when the tablet made no picture of that page (a file it has not opened yet), or the picture is not
-    /// a PNG of at most [`THUMBNAIL_MAX`] bytes. Only the user's own documents are looked in.
-    pub fn first_page_thumbnail(&self, uid: &str, doc_id: &str) -> Result<Option<(String, Vec<u8>)>> {
+    /// Where the picture of a document's first page comes from, found without reading the picture: the tablet's
+    /// own stored picture of that page, else for a notebook the page itself, drawn here. A sync 1.5 tablet keeps its
+    /// pictures to itself (only a `.rmdoc` from the browser brings some), so most rows are drawn. None for a PDF or
+    /// an ebook without a stored picture (this server can not draw their pages) and for a first page with nothing
+    /// written on it yet. Only the user's own documents are looked in.
+    pub fn first_page_picture(&self, uid: &str, doc_id: &str) -> Result<Option<FirstPage>> {
         let tree = self.cached_tree(uid)?;
         let doc = tree.find_doc(doc_id)?;
         let thumbs: std::collections::HashMap<&str, &super::tree::HashEntry> = doc.thumbnails().collect();
-        if thumbs.is_empty() {
+        let notebook = doc.payload_type == "notebook";
+        if thumbs.is_empty() && !notebook {
             return Ok(None);
         }
         let Some(content) = doc.files.iter().find(|f| f.is_content()) else { return Ok(None) };
-        let blobs = self.blobs(uid);
-        let Some(content) = blobs.read_at_most(&content.hash, CONTENT_MAX)? else { return Ok(None) };
+        let Some(content) = self.blobs(uid).read_at_most(&content.hash, CONTENT_MAX)? else { return Ok(None) };
         let Ok(content) = rmapi::document::Content::parse(&content) else { return Ok(None) };
-        let Some(entry) = content.pages().first().and_then(|p| thumbs.get(p.id.as_str()).copied()) else { return Ok(None) };
-        let Some(png) = blobs.read_at_most(&entry.hash, THUMBNAIL_MAX)? else { return Ok(None) };
-        if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Ok(None);
+        let Some(first) = content.pages().into_iter().next() else { return Ok(None) };
+        if let Some(entry) = thumbs.get(first.id.as_str()) {
+            return Ok(Some(FirstPage::Stored(entry.hash.clone())));
         }
-        Ok(Some((entry.hash.clone(), png)))
+        let page = format!("{doc_id}/{}.rm", first.id);
+        Ok(doc.files.iter().find(|f| notebook && f.entry_name == page).map(|f| FirstPage::Drawn(f.hash.clone())))
+    }
+
+    /// The picture [`Self::first_page_picture`] found, with its type: the stored PNG of at most [`THUMBNAIL_MAX`]
+    /// bytes, or the page of at most [`PAGE_MAX`] bytes drawn as an SVG of at most [`DRAWN_MAX`] bytes (its ink
+    /// only, as the tablet's screen shows it). None when it is larger, not a PNG, or not a page this server reads.
+    pub fn read_first_page_picture(&self, uid: &str, which: &FirstPage) -> Result<Option<(Vec<u8>, &'static str)>> {
+        let blobs = self.blobs(uid);
+        match which {
+            FirstPage::Stored(hash) => {
+                let Some(png) = blobs.read_at_most(hash, THUMBNAIL_MAX)? else { return Ok(None) };
+                Ok(png.starts_with(b"\x89PNG\r\n\x1a\n").then_some((png, "image/png")))
+            }
+            FirstPage::Drawn(hash) => {
+                let Some(page) = blobs.read_at_most(hash, PAGE_MAX)? else { return Ok(None) };
+                let Ok(svg) = rmapi::ink::svg(&page, rmapi::ink::Frame::of_page(&page)) else { return Ok(None) };
+                Ok((svg.len() as u64 <= DRAWN_MAX).then_some((svg.into_bytes(), "image/svg+xml")))
+            }
+        }
+    }
+
+    /// A PDF document's own file as the tablet uploaded it (`<id>.pdf`), for the web ui to draw its first page: the
+    /// hash, the path and the size of the stored file. None for any other document, or a PDF whose file this server
+    /// does not have. Only the user's own documents are looked in.
+    pub fn document_pdf(&self, uid: &str, doc_id: &str) -> Result<Option<(String, std::path::PathBuf, u64)>> {
+        let tree = self.cached_tree(uid)?;
+        let doc = tree.find_doc(doc_id)?;
+        let name = format!("{doc_id}{PDF_EXT}");
+        let Some(f) = doc.files.iter().find(|f| doc.payload_type == "pdf" && f.entry_name == name) else { return Ok(None) };
+        let path = self.blob_path(uid, &f.hash)?;
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => Ok(Some((f.hash.clone(), path, m.len()))),
+            _ => Ok(None),
+        }
     }
 
     /// Renders a document to pdf (pdf payload with the annotations drawn on top).
@@ -916,6 +986,19 @@ mod tests {
         assert!(s.restore_document("u", &doc.id).is_err(), "the archive copy is used up");
         assert!(s.delete_archived("u", "../../x").is_err());
         verify_account(&s);
+
+        // from the archive straight into the trash, with its content, and the archive's copy is used up
+        s.archive_document("u", &doc.id).unwrap();
+        let trashed = s.trash_archived("u", &doc.id).unwrap();
+        assert_eq!((trashed.id.as_str(), trashed.parent.as_str()), (doc.id.as_str(), TRASH));
+        let d = s.cached_tree("u").unwrap().find_doc(&doc.id).unwrap().clone();
+        assert_eq!((d.meta.parent.as_str(), d.meta.document_name.as_str()), (TRASH, "Paper"));
+        let pdf = d.files.iter().find(|f| f.entry_name.ends_with(".pdf")).unwrap();
+        assert_eq!(s.blobs("u").read(&pdf.hash).unwrap(), b"%PDF data");
+        assert!(s.trash_archived("u", &doc.id).is_err(), "the archive copy is used up");
+        assert!(s.trash_archived("u", "../../x").is_err());
+        verify_account(&s);
+        s.update_blob_document("u", &doc.id, "Paper", &folder.id).unwrap();
 
         // sharing makes an independent copy at the top level of the other account
         let copy = s.share_document("u", &doc.id, "friend").unwrap();

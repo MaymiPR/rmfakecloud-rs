@@ -1,6 +1,6 @@
-// Paprika (docs/design/spec.html; the prototype's #paprika): how the sync with Paprika is doing, the app on each
-// linked tablet, the app without a linked tablet, how often Paprika is asked, and the account. One page; the old
-// addresses of its sub-pages open it too.
+// Paprika (docs/design/spec.html; the prototype's #paprika): how the sync with Paprika is doing and the rmPaprika app
+// on each linked tablet, with its one button; how often Paprika is asked; the account, its key and the app without a
+// linked tablet. One page; the old addresses of its sub-pages open it too.
 import { useCallback, useRef, useState } from "react";
 import { useHistory } from "react-router-dom";
 import apiService from "../../services/api.service";
@@ -12,9 +12,8 @@ import { useLiveReload } from "../../ui/live";
 import useWhileVisible from "../../ui/useWhileVisible";
 import { RMPAPRIKA, download, useTablet } from "../../ui/clientFiles";
 import { Button, Empty, ErrorBox, Field, Fold, Group, LinkButton, Loading, Notice, PageHead, Row, Select, SetupSteps, Status } from "../../ui/kit";
-import { tabletPath } from "../../routes";
 import { paprikaState } from "./integrationStates";
-import { Back, Copy, Section, TabletPiece } from "./parts";
+import { Back, Copy, NoTablet, Section, TabletPiece } from "./parts";
 
 const CONFIG_DIR = "/home/root/.config/rmpaprika";
 const APP_DIR = "/home/root/xovi/exthome/appload";
@@ -39,14 +38,11 @@ function readLine(st) {
   return parts.join(" · ");
 }
 
-// The key the app signs in with, made here: config.qml downloads with it, and it shows once. A key that exists is only
-// replaced, after a question, because the app on the tablet stops until it gets the new file.
-function KeyAction({ has, onMade, label }) {
+// The key the app signs in with, made here while there is none: config.qml downloads with it, and it shows once.
+function KeyAction({ onMade }) {
   return (
-    <Action label={label} variant={has ? "quiet" : "primary"} small confirm={has} spec={{
-      title: "Make a new key?", go: "Make a new key", steps: ["Making a key"],
-      does: "config.qml downloads with the new key. The old key stops working at once.",
-      tablet: "The app on the tablet stops showing the lists until it gets the new config.qml. Repair does that for a linked tablet.",
+    <Action label="Download config.qml" variant="primary" small confirm={false} spec={{
+      title: "Make a key?", go: "Make a key", steps: ["Making a key"],
       failed: (e) => reason(e),
       run: async () => {
         const r = await apiService.paprikaToken();
@@ -81,7 +77,7 @@ function ByHand({ o, onMade }) {
       </> },
       { title: "Download config.qml", body: <>
         <p className="muted">This server's address and a key for the app.</p>
-        {o.token && !first ? <p className="faint">Made already. Make a new key below for a new file.</p> : <KeyAction has={false} label="Download config.qml" onMade={onMade} />}
+        {o.token && !first ? <p className="faint">Made already. For a new one, disconnect Paprika and connect again.</p> : <KeyAction onMade={onMade} />}
       </> },
       { title: "Copy both to the tablet", body: <>
         <Field label="The tablet's address" help="10.11.99.1 over USB. On Wi-Fi: Settings, Help, About, Copyrights and licenses." type="text" value={tablet} onChange={(e) => setTablet(e.target.value)} spellCheck="false" autoComplete="off" mono />
@@ -184,28 +180,8 @@ export default function Paprika() {
             run: async () => { await apiService.paprikaCheck(); load(); return { done: "Read just now" }; },
           }} />
         </Row>
-        {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="paprika" client="rmpaprika" what="The app" onDone={() => { load(); loadLinks(); }} />)}
-      </Group>
-
-      <Section>The app on the tablet</Section>
-      <Group>
-        {tools ? (
-          <Row title="Installed as an extra" sub="Install, update and repair it from the tablet's Tools.">
-            <LinkButton small to={tabletPath(tools.device, "tools")}>Open Tools</LinkButton>
-          </Row>
-        ) : (
-          <Row title="No linked tablet" sub="Link a tablet in Devices to install the app from here, or put it on by hand below.">
-            <LinkButton small to="/settings/devices">Devices</LinkButton>
-          </Row>
-        )}
-        <Fold title="Without a linked tablet" sub="Download the app and its settings file" open={!tools && byHand.current}>
-          <ByHand o={o} onMade={load} />
-        </Fold>
-        {o.token && (
-          <Row title="Make a new key" sub="The old one stops working at once.">
-            <KeyAction has label="New key" onMade={load} />
-          </Row>
-        )}
+        {links && linked.length === 0 && <NoTablet title="rmPaprika app" />}
+        {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="paprika" client="rmpaprika" title="rmPaprika app" onDone={() => { load(); loadLinks(); }} />)}
       </Group>
 
       <Section>How often</Section>
@@ -226,11 +202,14 @@ export default function Paprika() {
         <Row title="Change the login" sub="Another account replaces these lists on the tablet.">
           <Button small variant="quiet" onClick={() => setDialog("login")}>Change</Button>
         </Row>
+        <Fold title="Without a linked tablet" sub="Download the app and its settings file" open={!tools && byHand.current}>
+          <ByHand o={o} onMade={load} />
+        </Fold>
         <Row title="Disconnect Paprika" sub="The server forgets the login and the app's key. Nothing changes in Paprika.">
           <Action label="Disconnect" variant="danger" small spec={{
             title: "Disconnect Paprika?", go: "Disconnect", danger: true, steps: ["Disconnecting"], failed: (e) => reason(e),
             does: "The server forgets the login and the app's key. Nothing changes in Paprika.",
-            tablet: "Nothing restarts. The app on the tablet stops showing the lists until Paprika is connected again.",
+            tablet: "Nothing restarts. The app on the tablet stops until Paprika is connected again and Install or Repair gives it a new key.",
             run: async () => { await apiService.paprikaDisconnect(); history.push("/connections"); return { done: "Disconnected" }; },
           }} />
         </Row>

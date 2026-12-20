@@ -6,4 +6,4 @@
   place, and a newer Rust tool is never taken back; the first switch keeps the Go proxy aside and puts it back when
   the Rust one does not run. After a software update, **Reconnect** and triple-tap's
   **Update** run the tool's own repair; triple-tap gets a **Remove** and never restarts the interface
-  (dispatcher 78).
+  (dispatcher 80).

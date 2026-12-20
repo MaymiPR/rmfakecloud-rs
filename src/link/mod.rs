@@ -47,7 +47,7 @@ pub const DISPATCHER_PATH: &str = "/home/root/.homecloud/link.sh";
 pub const KEYS_PATH: &str = "/home/root/.ssh/authorized_keys";
 /// The dispatcher's version (`dispatcher=` in `tablet/link.sh`), which linking writes; the tests hold the two equal.
 #[cfg(test)]
-pub const DISPATCHER_VERSION: u32 = 78;
+pub const DISPATCHER_VERSION: u32 = 80;
 /// The dispatcher every action works with: 7 writes a file only when its sha256 is the one the server sent (before
 /// it, BusyBox's head without -c left every written file empty), 8 reads the interface for its fonts, 10 lists the
 /// templates again and resets the interface's start limit before each start it causes, 11 installs triple-tap, 12
@@ -111,16 +111,22 @@ pub const DISPATCHER_VERSION: u32 = 78;
 /// than failing every 15 seconds until it is, and 75 says its `facts` in one line, read only and with no lock (see
 /// [`readiness::FACTS_DISPATCHER`]), and 76 names the other link keys on the tablet and takes those named off it
 /// (see [`LINK_KEYS_DISPATCHER`]), and 77 installs, repairs and removes rmKeepAwake and says its status line, and no
-/// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), and 78 installs, repairs and removes the Rust proxy
-/// and triple-tap by their own commands from pinned builds in place of the Go proxy and the shell triple-tap (see
-/// [`RS_DISPATCHER`]).
-pub const CURRENT_DISPATCHER: u32 = 78;
+/// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), 78 keeps the Vellum unit's files in a folder of its
+/// own, installs Vellum with its pinned installer (see [`VELLUM_INSTALL_DISPATCHER`]) and says the sleep screen in
+/// `system`, and 80 installs, repairs and removes the Rust proxy and triple-tap by their own commands from pinned
+/// builds in place of the Go proxy and the shell triple-tap (see [`RS_DISPATCHER`]).
+pub const CURRENT_DISPATCHER: u32 = 80;
 
-/// From dispatcher 78 the link keeps a pinned build of a Rust tool the server sends (`rs-file`), and runs the
+/// From dispatcher 78 the link installs Vellum on a tablet without it (`vellum-install`): the release of vellum-cli's
+/// installer it pins, received from the server, run in the Vellum unit. The unit's log, exit code and snapshot live in
+/// /home/root/.homecloud/vellum, so Vellum's own uninstall, which deletes Vellum's folder, takes none of them.
+pub const VELLUM_INSTALL_DISPATCHER: u32 = 78;
+
+/// From dispatcher 80 the link keeps a pinned build of a Rust tool the server sends (`rs-file`), and runs the
 /// tools' own install and repair (`rs-proxy`), and install, repair and uninstall (`rs-tripletap`): the Go proxy and
 /// the shell triple-tap are no longer installed, and a tablet that has them is moved to the Rust tools in place. The
 /// first switch from the Go proxy keeps its folder aside and puts it back when the Rust proxy does not run.
-pub const RS_DISPATCHER: u32 = 78;
+pub const RS_DISPATCHER: u32 = 80;
 /// Where the link keeps a pinned build of a Rust tool until its own install copies it into its place.
 pub const RS_STAGED: &str = "/home/root/.homecloud/rs";
 
@@ -534,6 +540,8 @@ pub enum Action {
     VellumUninstall,
     /// Vellum taken off the tablet with every package it installed. Only on the owner's own confirmed press.
     VellumUninstallAll,
+    /// Vellum put on a tablet without it, with vellum-cli's pinned installer. Only on the owner's own confirmed press.
+    VellumInstall,
     /// The tablet unpaired on this server: the devicetoken and usertoken lines taken out of xochitl.conf, so it shows
     /// itself as not paired. Only with Unpair, never on its own, so it has no name `from_name` knows.
     Unpair,
@@ -667,6 +675,7 @@ impl Action {
             "vellum-reenable" => Some(Action::VellumReenable),
             "vellum-uninstall" => Some(Action::VellumUninstall),
             "vellum-uninstall-all" => Some(Action::VellumUninstallAll),
+            "vellum-install" => Some(Action::VellumInstall),
             "install-keepawake" => Some(Action::InstallKeepawake),
             "repair-keepawake" => Some(Action::RepairKeepawake),
             "remove-keepawake" => Some(Action::RemoveKeepawake),
@@ -699,6 +708,7 @@ impl Action {
             Action::VellumReenable => "vellum-reenable",
             Action::VellumUninstall => "vellum-uninstall",
             Action::VellumUninstallAll => "vellum-uninstall-all",
+            Action::VellumInstall => "vellum-install",
             Action::Unpair => "unpair",
             Action::InstallKeepawake => "install-keepawake",
             Action::RepairKeepawake => "repair-keepawake",
@@ -729,7 +739,7 @@ impl Action {
         }
     }
 
-    /// The piece whose Go or shell original this action installs on a dispatcher before 78: refused there where a
+    /// The piece whose Go or shell original this action installs on a dispatcher before 80: refused there where a
     /// Rust tool does that piece's work (the Rust proxy is kept and pointed at this server from dispatcher 65).
     pub fn over_rust(self) -> Option<&'static str> {
         match self {
@@ -761,6 +771,7 @@ impl Action {
             | Action::SleepScreen
             | Action::SleepScreenReset => TOOLS_DISPATCHER,
             Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll => VELLUM_UNIT_DISPATCHER,
+            Action::VellumInstall => VELLUM_INSTALL_DISPATCHER,
             Action::Unpair => UNPAIR_DISPATCHER,
             Action::InstallKeepawake | Action::RepairKeepawake | Action::RemoveKeepawake => KEEPAWAKE_DISPATCHER,
             Action::RemoveTripletap => RS_DISPATCHER,
@@ -966,14 +977,21 @@ impl Action {
                 action: self.name(),
                 steps: vec![Step::Run { command: "vellum reenable".into(), what: "Vellum sets up its mods on the system partition again after an OS update".into() }],
             },
+            Action::VellumInstall => Plan {
+                action: self.name(),
+                steps: vec![
+                    Step::Write { path: "/home/root/.homecloud/vellum/vellum-bootstrap.sh".into(), what: format!("vellum-cli's installer from github.com/vellum-dev, the release whose sha256 is {}", clients::VELLUM_BOOTSTRAP_SUM) },
+                    Step::Run { command: "bash vellum-bootstrap.sh".into(), what: "Vellum's installer: it downloads apk, Vellum and Vellum's key, each checked against a sha256 it pins, into /home/root/.vellum, installs mount-utils, adds Vellum to /home/root/.bashrc and starts nothing".into() },
+                ],
+            },
             Action::VellumUninstall | Action::VellumUninstallAll => Plan {
                 action: self.name(),
                 steps: vec![Step::Run {
                     command: if self == Action::VellumUninstallAll { "vellum self uninstall --all -y".into() } else { "vellum self uninstall -y".into() },
                     what: if self == Action::VellumUninstallAll {
-                        "Vellum and every package it installed are removed, xovi and the mods with them".into()
+                        "Vellum and every package it installed are removed with their settings and data, xovi and the mods with them".into()
                     } else {
-                        "Vellum is removed; the packages it installed stay on the tablet".into()
+                        "Vellum's folder is removed, and with it the program of every package that keeps one there (Tailscale among them); what packages put outside it, xovi and its extensions, stays, and their settings stay".into()
                     },
                 }],
             },
@@ -2732,7 +2750,7 @@ impl Links {
             // the Go proxy's installer and the shell triple-tap never go over the Rust tool that took their place: the
             // Rust proxy is kept and only pointed at this server, by its own install
             let mut rust_proxy = false;
-            // From dispatcher 78 the link installs the Rust tools itself, over the originals where they are
+            // From dispatcher 80 the link installs the Rust tools itself, over the originals where they are
             let rs = dispatcher >= RS_DISPATCHER;
             if let (Some(piece), true) = (action.over_rust(), (PIECES_DISPATCHER..RS_DISPATCHER).contains(&dispatcher)) {
                 let had = pieces(&mut conn).await?;
@@ -2805,7 +2823,7 @@ impl Links {
                     // refused while the interface fails by itself: checked first, so nothing is written for nothing
                     steady(&mut conn).await?;
                     // the installer first: without it the tablet cannot reach this server, so nothing else is written
-                    // the Rust tool from dispatcher 78 on, sent unless the tablet has it or a newer one
+                    // the Rust tool from dispatcher 80 on, sent unless the tablet has it or a newer one
                     let delivered = if rs {
                         let had = pieces(&mut conn).await?;
                         deliver_rs(&mut conn, &rstools::PROXY, &info.board, &had).await?.is_some()
@@ -3141,14 +3159,32 @@ impl Links {
                         _ => Err(LinkError::Failed(format!("the tablet did not change its sleep screen: {}", said_err(&out)))),
                     }
                 }
-                Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll => {
+                Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll | Action::VellumInstall => {
                     steady(&mut conn).await?;
+                    let install = format!("vellum-install {}", clients::VELLUM_BOOTSTRAP_SUM);
                     let command = match action {
                         Action::VellumReenable => "vellum-reenable",
                         Action::VellumUninstall => "vellum-uninstall keep",
+                        Action::VellumInstall => install.as_str(),
                         _ => "vellum-uninstall all",
                     };
-                    let out = conn.run_for(command, b"", VELLUM_WRITE).await?;
+                    // Vellum's uninstall deletes its folder, and with it the programs of every package it installed:
+                    // never while one of them is what the tablet is reached by
+                    if matches!(action, Action::VellumUninstall | Action::VellumUninstallAll) {
+                        let state = conn.run("vellum-state", b"").await?;
+                        let Some(found) = vellum_route_package(state.code, &state.stdout) else {
+                            return Err(LinkError::Refused(
+                                "Could not check what Vellum installed on this tablet, so Vellum stays: try again".into(),
+                            ));
+                        };
+                        if let Some(name) = found {
+                            return Err(LinkError::Refused(format!(
+                                "Vellum installed {name} on this tablet: removing Vellum deletes its program, so {name} stops, and a link or session that goes over it with it. Keep Vellum, or remove {name} on the tablet yourself first"
+                            )));
+                        }
+                    }
+                    let input = if action == Action::VellumInstall { clients::vellum_bootstrap().await.map_err(LinkError::Failed)? } else { Vec::new() };
+                    let out = conn.run_for(command, &input, VELLUM_WRITE).await?;
                     match out.code {
                         Some(0) => {
                             let (output, last) = split_last(&out.stdout);
@@ -3167,7 +3203,14 @@ impl Links {
                         }
                         Some(3) => Err(LinkError::Failing),
                         Some(5) => Err(LinkError::Busy),
+                        Some(6) if action == Action::VellumInstall => Err(LinkError::Refused("Vellum is on the tablet already".into())),
                         Some(6) => Err(LinkError::Refused("Vellum is not installed".into())),
+                        // Vellum's own uninstall takes its folder away, and with it the unit's log where dispatchers
+                        // keep it: the tablet's system then says how the uninstall ended
+                        Some(4) if action != Action::VellumReenable && out.stderr.contains(UNIT_LOG_LOST) => {
+                            let system = conn.run("system", b"").await.ok().and_then(|o| system_of(&o.stdout));
+                            uninstall_seen(command, system.as_ref())
+                        }
                         _ => Err(LinkError::Failed(format!("the tablet did not run {command}: {}", said_err(&out)))),
                     }
                 }
@@ -3379,7 +3422,7 @@ pub(crate) async fn pieces(conn: &mut Conn) -> Result<std::collections::BTreeMap
 /// The words of `system` the server keeps, each at most 64 characters (the hash table's head is read and dropped):
 /// what a tablet says beyond them is not kept in its link.
 const SYSTEM_KEYS: &[&str] = &[
-    "os", "active", "next", "pending", "autoupdate", "engine", "engineboot", "mods", "xovi", "xoviversion", "qrr", "qrrversion", "appload", "apploadversion", "hashtab", "vellum", "vellumversion", "vellumos", "hashtabhead", "converter", "webui",
+    "os", "active", "next", "pending", "autoupdate", "engine", "engineboot", "mods", "xovi", "xoviversion", "qrr", "qrrversion", "appload", "apploadversion", "hashtab", "vellum", "vellumversion", "vellumos", "hashtabhead", "converter", "webui", "sleepscreen",
 ];
 
 /// The other link keys the tablet names (`link-keys`), by their tags' ids; None when it did not say.
@@ -3642,6 +3685,41 @@ async fn keepawake_status(conn: &mut Conn, verb: &str) -> Result<keepawake::Stat
         (Some(0 | 3), Some(s)) => Ok(s),
         _ => Err(LinkError::Failed(format!("Keep awake did not say its state: {}", said_err(&out)))),
     }
+}
+
+/// The packages through which the tablet can be reached: removing Vellum would cut a link that goes over them.
+const VELLUM_ROUTE_PACKAGES: &[&str] = &["tailscale"];
+
+/// Of what `vellum-state` lists as installed, the first package the tablet may be reached through. `None` when the
+/// read did not answer whole (an exit other than 0, or no head line saying whether Vellum is there): then nothing is
+/// known of what Vellum installed.
+pub(crate) fn vellum_route_package(code: Option<u32>, said: &str) -> Option<Option<&'static str>> {
+    let head = said.lines().next().unwrap_or("");
+    let answered = head == "homecloud-link vellum-state present=no" || head.starts_with("homecloud-link vellum-state present=yes ");
+    if code != Some(0) || !answered {
+        return None;
+    }
+    let installed: Vec<&str> = said.lines().filter_map(|l| l.strip_prefix("installed ")?.split_whitespace().next()).collect();
+    Some(VELLUM_ROUTE_PACKAGES.iter().copied().find(|p| installed.contains(p)))
+}
+
+/// What a dispatcher says when the Vellum unit's log has no last line, as one whose log Vellum's uninstall took away.
+const UNIT_LOG_LOST: &str = "the Vellum unit ended without saying how";
+
+/// An uninstall whose unit's log went with Vellum's folder, judged by the tablet's system read after it: done when
+/// Vellum's program is gone and the interface runs.
+pub(crate) fn uninstall_seen(command: &str, system: Option<&std::collections::BTreeMap<String, String>>) -> Result<serde_json::Value, LinkError> {
+    let Some(sys) = system else {
+        return Err(LinkError::Failed(format!("{command} ended without its log, and the tablet's state could not be read: look on the tablet's page again in a minute")));
+    };
+    if sys.get("vellum").map(String::as_str) != Some("no") {
+        return Err(LinkError::Failed(format!("{command} ended without its log, and Vellum is still on the tablet")));
+    }
+    // mods is the interface's state: yes or no while it runs (with or without the mods), left out when it does not
+    if !matches!(sys.get("mods").map(String::as_str), Some("yes" | "no")) {
+        return Err(LinkError::Failed(format!("{command} removed Vellum, and the tablet's interface is not running: start it from this page in a few minutes")));
+    }
+    Ok(serde_json::json!({ "code": 0, "output": "", "reenable": "", "earlier": false }))
 }
 
 /// What the dispatcher said on its standard error, without its own prefix.
