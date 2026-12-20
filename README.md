@@ -215,7 +215,7 @@ are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every setting, the command line, the data folder |
 | [remarkable/setup.md](docs/remarkable/setup.md), [desktop-client.md](docs/remarkable/desktop-client.md), [tablet-link.md](docs/remarkable/tablet-link.md) | Pointing a reMarkable or the desktop app at the server; the tablet link |
 | [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | A reMarkable that does not sync, one link at a time |
-| [install/](docs/install) | nginx, Apache, fail2ban, Helm, access from outside your network |
+| [install/](docs/install) | nginx, Apache, fail2ban, access from outside your network |
 | [usage/](docs/usage) | Accounts and their files, integrations, Obsidian, sync 1.5, passcode reset, the browser extension |
 | [RENDERING.md](docs/RENDERING.md), [RUST-SERVER.md](docs/RUST-SERVER.md) | How notebooks are drawn; the Rust server and its differences from the original |
 
