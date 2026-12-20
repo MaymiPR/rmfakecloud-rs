@@ -2,8 +2,8 @@
 # Sets up a reMarkable for this server, on the reMarkable, over SSH. The web ui's Devices page, "Add a tablet", shows
 # the commands that copy it over and run it:
 #
-#   sh homecloud-setup.sh [--upstream URL] [CODE]     set up: patches, the cloud proxy, the pairing code
-#   sh homecloud-setup.sh --repair [--upstream URL]   after a software update: the cloud proxy only
+#   sh rmfakecloud-rs-setup.sh [--upstream URL] [CODE]     set up: patches, the cloud proxy, the pairing code
+#   sh rmfakecloud-rs-setup.sh --repair [--upstream URL]   after a software update: the cloud proxy only
 #   --plan                                            print what it would write, and write nothing
 #   --yes                                             write without asking, only under /home/root
 #
