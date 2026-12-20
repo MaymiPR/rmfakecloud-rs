@@ -431,9 +431,19 @@ impl Storage {
 
     /// Puts an archived document back into the account, where it was (or at the top when its folder is gone).
     pub fn restore_document(&self, uid: &str, doc_id: &str) -> Result<Document> {
+        self.unarchive(uid, doc_id, "")
+    }
+
+    /// Moves an archived document into the account's trash, in one commit: it never shows in a folder on the way.
+    pub fn trash_archived(&self, uid: &str, doc_id: &str) -> Result<Document> {
+        self.unarchive(uid, doc_id, TRASH)
+    }
+
+    /// The archive's copy into the account, under `parent` ("" for where it was), then the copy is removed.
+    fn unarchive(&self, uid: &str, doc_id: &str, parent: &str) -> Result<Document> {
         let path = self.archived_path(uid, doc_id)?;
         let file = std::fs::File::open(&path).map_err(|_| anyhow!("not in the archive"))?;
-        let doc = self.import_rmdoc(uid, "", std::io::BufReader::new(file), None)?;
+        let doc = self.import_rmdoc(uid, parent, std::io::BufReader::new(file), None)?;
         std::fs::remove_file(&path)?;
         Ok(doc)
     }
@@ -916,6 +926,19 @@ mod tests {
         assert!(s.restore_document("u", &doc.id).is_err(), "the archive copy is used up");
         assert!(s.delete_archived("u", "../../x").is_err());
         verify_account(&s);
+
+        // from the archive straight into the trash, with its content, and the archive's copy is used up
+        s.archive_document("u", &doc.id).unwrap();
+        let trashed = s.trash_archived("u", &doc.id).unwrap();
+        assert_eq!((trashed.id.as_str(), trashed.parent.as_str()), (doc.id.as_str(), TRASH));
+        let d = s.cached_tree("u").unwrap().find_doc(&doc.id).unwrap().clone();
+        assert_eq!((d.meta.parent.as_str(), d.meta.document_name.as_str()), (TRASH, "Paper"));
+        let pdf = d.files.iter().find(|f| f.entry_name.ends_with(".pdf")).unwrap();
+        assert_eq!(s.blobs("u").read(&pdf.hash).unwrap(), b"%PDF data");
+        assert!(s.trash_archived("u", &doc.id).is_err(), "the archive copy is used up");
+        assert!(s.trash_archived("u", "../../x").is_err());
+        verify_account(&s);
+        s.update_blob_document("u", &doc.id, "Paper", &folder.id).unwrap();
 
         // sharing makes an independent copy at the top level of the other account
         let copy = s.share_document("u", &doc.id, "friend").unwrap();
