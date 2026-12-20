@@ -1767,8 +1767,14 @@ mod tests {
         ] {
             let request = axum::http::Request::builder().method(method).uri(&uri).header("authorization", format!("Bearer {token}")).body(axum::body::Body::new(Stalls(false))).unwrap();
             let mut call = Box::pin(routes().with_state(app.clone()).oneshot(request));
-            assert!(tokio::time::timeout(Duration::from_millis(300), &mut call).await.is_err(), "{uri}: still receiving");
-            assert_eq!(transfers(), 1, "{uri}: the transfer file is there while it comes");
+            // the request is driven until its transfer file shows, however busy the machine: the body never ends, so
+            // the call must still be receiving all the while
+            let started = std::time::Instant::now();
+            while transfers() == 0 {
+                assert!(tokio::time::timeout(Duration::from_millis(50), &mut call).await.is_err(), "{uri}: still receiving");
+                assert!(started.elapsed() < Duration::from_secs(30), "{uri}: the transfer file is there while it comes");
+            }
+            assert_eq!(transfers(), 1, "{uri}: one transfer file while it comes");
             drop(call);
             assert_eq!(transfers(), 0, "{uri}: dropped, nothing is left");
         }
