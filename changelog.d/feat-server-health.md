@@ -16,4 +16,3 @@
 - A background loop that stopped on a panic is named by where it happened, in the log, in Needs you and in the
   server's health; the panic's words reach stderr only with `RUST_BACKTRACE` set.
 - The server's health cuts a tablet's id in a file's path to its first 8 characters.
-- The S3 backup leaves out the data folder's lock file `rmfakecloud.lock`.
