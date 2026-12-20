@@ -552,6 +552,16 @@ check(pieces_ran == ["install-obsidian?later=true", "install-converter"], "one r
 page.unroute("**/actions/install-*")
 for k in ("obsidian", "paprika", "converter"):
     del mine["pieces"][k]
+# Mods is optional: a tablet with neither xovi nor Vellum has no Mods tab, and the tab's address goes to its Overview
+check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Backups", "Software", "Tools"],
+      "without xovi or Vellum the tablet has no Mods tab: %s" % page.locator(".tablet-tabs a").all_inner_texts())
+page.goto(base + "/tablet/" + device + "/mods")
+page.locator(".tablet-overview").wait_for(timeout=15000)
+check(page.url.rstrip("/").endswith("/tablet/" + device) and page.locator(".mods-row").count() == 0, "the Mods tab's address goes to Overview while mods are not set up: %s" % page.url)
+mine["system"]["xovi"] = "yes"
+page.reload()
+page.locator(".tablet-tabs a").nth(4).wait_for(timeout=15000)
+check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Mods", "Backups", "Software", "Tools"], "once xovi is on the tablet, its Mods tab is there")
 del mine["system"]
 # a row of the Software tab by its title, as the kit draws it
 krow = lambda title: page.locator(".tablet-section .k-row", has=page.locator(".t").filter(has_text=re.compile("^%s$" % re.escape(title))))
@@ -1827,23 +1837,28 @@ appload_row = page.locator(".mods-row", has_text="The launcher for mod apps")
 check("The launcher for mod apps" in appload_row.inner_text() and "appload for the tablet" not in appload_row.inner_text(),
       "a part mods stand on is named as the community names it, with one plain line: %s" % appload_row.inner_text())
 check(appload_row.evaluate("e => !!e.firstElementChild.querySelector('.k-check') && !!e.firstElementChild.querySelector('.k-star')"), "the box and the star sit to the left of the name")
-check(page.locator(".mods-row", has_text="tailscale").locator(".k-tag").inner_text() == "Update" and page.locator(".mods-row", has_text="The mod loader").locator(".k-tag").inner_text() == "Installed",
-      "a row says in one tag whether it is installed or has an update")
-page.get_by_label("Only what fits 3.29.1.0").uncheck()
+check(page.locator(".mods-row", has_text="tailscale").locator(".k-tag").inner_text() == "Upgrade" and page.locator(".mods-row", has_text="The mod loader").locator(".k-tag").inner_text() == "Installed",
+      "a row says in one tag whether it is installed or has an upgrade")
+page.get_by_label("Compatible only").uncheck()
 page.wait_for_timeout(300)
 check(page.locator(".mods-row:has-text('old-mod')").count() == 0, "what is not kept up stays hidden on its own switch")
-page.get_by_label("Hide what is not kept up").uncheck()
+page.get_by_label("Hide unmaintained").uncheck()
 page.wait_for_selector(".mods-row:has-text('old-mod')", timeout=15000)
-check("Does not fit" in page.locator(".mods-row", has_text="old-mod").inner_text() and "Not kept up" in page.locator(".mods-row", has_text="old-mod").inner_text(),
+check("Does not fit" in page.locator(".mods-row", has_text="old-mod").inner_text() and "Unmaintained" in page.locator(".mods-row", has_text="old-mod").inner_text(),
       "switched off, what does not fit and is not kept up shows, marked")
-page.get_by_label("Only what fits 3.29.1.0").check()
-page.get_by_label("Hide what is not kept up").check()
-# the filters of the list, at its top: the kind (Vellum's categories) and the developer, each with how many
-page.get_by_role("button", name="Kind").click()
-page.get_by_role("option", name="Launchers (1)").click()
-check(mod_names() == ["AppLoad"], "Kind narrows the list to one of Vellum's categories: %s" % mod_names())
-page.get_by_role("button", name="Kind").click()
-page.get_by_role("option", name="Any kind").click()
+page.get_by_label("Compatible only").check()
+page.get_by_label("Hide unmaintained").check()
+# reManager's manner: the views are underlined tabs, Installed with its count; under them the categories, each a
+# button with its count: All, Starred, Home cloud, then Vellum's
+views = page.locator(".mods-views").get_by_role("tab").all_inner_texts()
+check([" ".join(v.split()) for v in views] == ["Discover", "Installed 3", "Upgrades"] and page.locator(".mods-views [aria-selected=true]").inner_text() == "Discover",
+      "the views are Discover, Installed with its count and Upgrades: %s" % views)
+cats = [" ".join(c.split()) for c in page.get_by_role("group", name="Category").get_by_role("button").all_inner_texts()]
+check(cats == ["All 4", "Starred 0", "Home cloud 3", "Utilities 3", "Launchers 1"], "the categories each say how many: %s" % cats)
+page.get_by_role("button", name=re.compile("^Launchers")).click()
+check(mod_names() == ["AppLoad"], "a category narrows the list to one of Vellum's categories: %s" % mod_names())
+page.get_by_role("button", name=re.compile("^All")).click()
+# the developer, with how many
 page.get_by_role("button", name="Developer").click()
 page.get_by_role("option", name="dev-b (2)").click()
 check(mod_names() == ["tripletap", "xovi"], "Developer narrows the list to one developer's mods: %s" % mod_names())
@@ -1852,8 +1867,8 @@ page.get_by_role("option", name="Any developer").click()
 # this server's own extras are a view of their own, chosen and installed in the same plan, with no preview
 page.get_by_role("button", name=re.compile("^Home cloud")).click()
 tap_row = page.locator(".mods-row", has_text="Triple-tap")
-check("Needs repair" in tap_row.inner_text() and "repair it on the Tools tab" in tap_row.inner_text() and tap_row.get_by_role("button").count() == 0,
-      "an extra a software update broke says Needs repair and points to Tools, with no button of its own: %s" % tap_row.inner_text())
+check("Needs repair" in tap_row.inner_text() and tap_row.get_by_role("button").count() == 0,
+      "an extra a software update broke says Needs repair, with no button of its own: %s" % tap_row.inner_text())
 check(page.locator(".mods-row").count() == 3 and page.get_by_label("Choose Convert").count() == 1 and page.get_by_label("Choose Keep awake").count() == 1
       and page.get_by_role("button", name="Preview Convert").count() == 0,
       "Extras lists this server's own pieces, choosable, with no preview: %s" % page.locator(".mods-row").all_inner_texts())
@@ -1869,15 +1884,15 @@ dialog = " ".join(page.locator("dialog").inner_text().split())
 check("No restart" in dialog and "The tablet stays unlocked and uses battery while this is on." in dialog and "Vellum works" not in dialog and link_ran == [],
       "installing Keep awake says No restart and what it costs, and nothing runs yet: %s" % dialog)
 page.locator("dialog").get_by_role("button", name="Install", exact=True).click()
-page.wait_for_selector("text=Installed Keep awake. Its app kept running.", timeout=15000)
+page.wait_for_selector("text=Installed Keep awake. reMarkable UI kept running.", timeout=15000)
 check(link_ran == ["install-keepawake"] and mods_ran == [], "confirmed, only its own action runs: %s %s" % (link_ran, mods_ran))
 link_ran.clear()
 page.get_by_role("button", name=re.compile("^All")).click()
 # the settings are not under the list: Settings, at its top, opens them as a page of their own
-check(page.get_by_text("Look for updates every day").count() == 0, "nothing of the settings is under the list")
+check(page.get_by_text("Look for upgrades every day").count() == 0, "nothing of the settings is under the list")
 page.locator(".mods-tools").get_by_role("link", name="Settings").click()
 page.wait_for_url("**/mods/settings", timeout=15000)
-page.get_by_text("Look for updates every day").wait_for(timeout=15000)
+page.get_by_text("Look for upgrades every day").wait_for(timeout=15000)
 check(page.get_by_role("button", name="Read again").count() == 1 and page.get_by_role("button", name="Turn off").count() == 1 and page.locator(".mods-row").count() == 0,
       "Settings for mods is its own page: the daily check, the mod list, Turn off, and no list")
 page.get_by_role("link", name="Mods").first.click()
@@ -1885,11 +1900,11 @@ page.wait_for_selector(".mods-row", timeout=15000)
 page.get_by_role("button", name="Order").click()
 page.get_by_role("option", name="Name").click()
 check(mod_names() == sorted(mod_names(), key=str.lower), "the one select orders the list: %s" % mod_names())
-page.get_by_role("button", name=re.compile("^Updates")).click()
-check(mod_names() == ["tailscale"], "Updates lists what has an update")
-page.get_by_role("button", name=re.compile("^Installed")).click()
+page.get_by_role("tab", name="Upgrades").click()
+check(mod_names() == ["tailscale"], "Upgrades lists what has an upgrade")
+page.get_by_role("tab", name=re.compile("^Installed")).click()
 check(sorted(mod_names()) == ["tailscale", "tripletap", "xovi"], "Installed lists what the tablet has")
-page.get_by_role("button", name=re.compile("^All")).click()
+page.get_by_role("tab", name="Discover").click()
 page.get_by_label("Search mods").fill("launchers")
 check(mod_names() == ["AppLoad"], "the search finds a mod by its category too")
 page.get_by_label("Search mods").fill("")
@@ -1937,7 +1952,7 @@ dialog = " ".join(page.locator("dialog").inner_text().split())
 check("Install xovi-extensions 19.0.1-r1 · appload needs it" in plan_text() and page.get_by_label("Also install triple-tap").is_checked() and "restarts once at the end" in dialog and mods_ran == [] and link_ran == [],
       "the plan names what it brings, offers triple-tap, ticked, says the app restarts once, and nothing runs yet")
 page.get_by_label("Also install triple-tap").uncheck()
-check("Its app may stop and start again while Vellum works: then restart it from Tools to load the change" in " ".join(page.locator("dialog").inner_text().split()),
+check("reMarkable UI may stop and start again while Vellum works: then restart it from Tools to load the change" in " ".join(page.locator("dialog").inner_text().split()),
       "without an extra, the dialog says Vellum may stop and start the app and to restart it to load the change")
 page.get_by_label("Also install triple-tap").check()
 page.locator("dialog").get_by_role("button", name="Install", exact=True).click()
@@ -1945,14 +1960,14 @@ page.wait_for_selector("text=Installed appload, Triple-tap", timeout=15000)
 check(mods_ran == ["add/appload?confirmed=add"] and link_ran == ["install-tripletap"] and mods_offers == [True],
       "confirmed, Vellum's mod installs first, then triple-tap: %s %s %s" % (mods_ran, link_ran, mods_offers))
 page.unroute("**/actions/install-*")
-# Update all: one plan that names each mod and its versions, one run
-page.get_by_role("button", name="Update all").click()
+# Upgrade all: one plan that names each mod and its versions, one run
+page.get_by_role("button", name="Upgrade all").click()
 page.wait_for_selector("dialog .k-plan", timeout=15000)
-check("Update tailscale 1.0-r0 to 2.0-r0" in plan_text(), "Update all names each mod with its versions before it runs")
-page.locator("dialog").get_by_role("button", name="Update all").click()
+check("Upgrade tailscale 1.0-r0 to 2.0-r0" in plan_text(), "Upgrade all names each mod with its versions before it runs")
+page.locator("dialog").get_by_role("button", name="Upgrade all").click()
 page.wait_for_selector("dialog", state="detached", timeout=15000)
 page.wait_for_timeout(300)
-check(mods_ran[-1] == "upgrade/all?confirmed=upgrade", "confirmed, Update all runs once: %s" % mods_ran[-1])
+check(mods_ran[-1] == "upgrade/all?confirmed=upgrade", "confirmed, Upgrade all runs once: %s" % mods_ran[-1])
 # removing two: one plan, one run; the tablet holds the rest back, and a press runs it later on the server
 page.goto(base + "/tablet/" + device + "/mods")
 page.wait_for_selector(".mods-row", timeout=15000)
@@ -2001,10 +2016,10 @@ mods_ran.clear()
 page.goto(base + "/tablet/" + device + "/mods")
 page.wait_for_selector(".mods-row", timeout=15000)
 page.wait_for_timeout(500)
-page.get_by_role("button", name="Update all").click()
+page.get_by_role("button", name="Upgrade all").click()
 page.wait_for_selector("dialog .k-plan", timeout=15000)
 away = " ".join(page.locator("dialog").inner_text().split())
-check("asleep or away" in away and "Update tailscale 1.0-r0 to 2.0-r0" in plan_text(), "an away tablet's dialog says why and still shows the plan: %s" % away)
+check("asleep or away" in away and "Upgrade tailscale 1.0-r0 to 2.0-r0" in plan_text(), "an away tablet's dialog says why and still shows the plan: %s" % away)
 page.locator("dialog").get_by_role("button", name="Run when it is back").click()
 page.wait_for_selector("text=Queued: runs when it is back", timeout=15000)
 check(queue_asks == [("POST", {"action": "mods:upgrade", "args": {"names": ["all"], "expect": ["tailscale"], "confirmed": "mods:upgrade"}, "when": "back"})] and mods_ran == [],
@@ -2020,10 +2035,10 @@ queue_asks.clear()
 page.goto(base + "/tablet/" + device + "/mods")
 page.wait_for_selector(".mods-row", timeout=15000)
 page.wait_for_timeout(500)
-page.get_by_role("button", name="Update all").click()
+page.get_by_role("button", name="Upgrade all").click()
 page.wait_for_selector("dialog .k-plan", timeout=15000)
 stale = " ".join(page.locator("dialog").inner_text().split())
-check("this list is from its last read" in stale and "reads the tablet again before it runs" in stale and plan_text() == "Update tailscale 1.0-r0 to 2.0-r0",
+check("this list is from its last read" in stale and "reads the tablet again before it runs" in stale and plan_text() == "Upgrade tailscale 1.0-r0 to 2.0-r0",
       "an away tablet's update asks with its last read and says so: %s" % stale)
 page.locator("dialog").get_by_role("button", name="Run when it is back").click()
 page.wait_for_selector("text=Queued: runs when it is back", timeout=15000)
