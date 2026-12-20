@@ -178,6 +178,8 @@ const VELLUM_READ: Duration = Duration::from_secs(60);
 const TAILSCALE_REREAD: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const TAILSCALE_REREAD: Duration = Duration::from_millis(50);
+/// The file in a tablet's folder that names the action running on it.
+const RUNNING: &str = "running";
 /// The dispatcher that reads the clients' config.qml files.
 pub const CONFIGS_DISPATCHER: u32 = 21;
 /// The clients whose config.qml the link writes, by the folder under /home/root/.config each one reads.
@@ -2785,13 +2787,36 @@ impl Links {
     /// tablet out of reach or held by another action, or what the action itself said. Only a busy tablet, where
     /// nothing happened, leaves none.
     pub async fn run(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
+        // kept while it runs: a server that stops meanwhile says at its next start that it did not finish
+        let running = self.folder(device).join(RUNNING);
+        let marked = valid_device(device) && self.info(device).is_some() && std::fs::write(&running, action.name()).is_ok();
         let result = self.run_once(device, action, input).await;
+        if marked {
+            let _ = std::fs::remove_file(&running);
+        }
         if !matches!(result, Err(LinkError::NotLinked)) {
             if let Some(e) = timeline::of_action(action.name(), &result) {
                 self.note(device, e);
             }
         }
         result
+    }
+
+    /// What was running when this server last stopped, on each tablet's timeline as not finished; called once as the
+    /// server starts.
+    pub fn note_interrupted(&self) {
+        let Ok(dirs) = std::fs::read_dir(&self.dir) else { return };
+        for d in dirs.flatten() {
+            let running = d.path().join(RUNNING);
+            let Ok(name) = std::fs::read_to_string(&running) else { continue };
+            let _ = std::fs::remove_file(&running);
+            let device = d.file_name().to_string_lossy().into_owned();
+            let cut = Err(LinkError::Failed("this server stopped while it ran: look at the tablet before you try again".into()));
+            if let Some(e) = timeline::of_action(name.trim(), &cut) {
+                tracing::info!(target: "audit", "tablet link: {} of device {device}: interrupted by a stop of this server", name.trim());
+                self.note(&device, e);
+            }
+        }
     }
 
     async fn run_once(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {

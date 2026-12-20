@@ -124,6 +124,7 @@ impl App {
         let paprika = crate::paprika::Manager::new(st.clone());
         crate::link::home::set_listed(cfg.home_networks.clone());
         let links = Arc::new(crate::link::Links::new(&cfg.data_dir));
+        links.note_interrupted();
         // backups no account owns yet: a record that named an account gets its key; the rest go to the one account
         // a server with only one has, and otherwise wait for the administrator's `backups assign`
         let accounts = st.get_users().map(|u| u.into_iter().map(|u| u.id).collect::<Vec<_>>()).unwrap_or_default();

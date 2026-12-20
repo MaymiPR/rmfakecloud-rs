@@ -5694,6 +5694,13 @@ async fn the_timeline_says_the_link_and_each_action_with_its_cause() {
         "{t:?}"
     );
     assert!(t[2].cause.contains("Home cloud page") && t[3].cause.contains("another action (restart) runs on this tablet now"), "{t:?}");
+    // an action running when this server stopped: nothing ended it, so the next start says it did not finish
+    assert!(!links.folder(DEVICE).join("running").exists(), "an action that ended leaves no mark");
+    std::fs::write(links.folder(DEVICE).join("running"), "install-tailscale").unwrap();
+    Links::new(data.path()).note_interrupted();
+    let last = links.timeline(DEVICE).pop().unwrap();
+    assert_eq!((last.title.as_str(), last.mood.as_str()), ("Installing Tailscale did not work", "bad"));
+    assert!(last.cause.contains("this server stopped while it ran") && !links.folder(DEVICE).join("running").exists(), "{last:?}");
     // the tablet's key and tokens never go into it
     let text = std::fs::read_to_string(links.timeline_file(DEVICE)).unwrap();
     assert!(!text.contains("token:") && !text.contains("PRIVATE KEY"));
