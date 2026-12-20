@@ -1702,6 +1702,8 @@ check(krow("Waiting on the tablet").locator(".k-status").inner_text().strip() ==
 tab = folder("Tools")
 check(tmarks("Mods") == ["Not running"] and tmarks("Hashtable") == ["Rebuild"] and "Built for 3.28.0.1; the tablet runs 3.29.1.0." in tab.inner_text() and tmarks("Vellum") == ["Upgrade"],
       "mods not running, an index built for other software and the mod installer set up on other software are said, in yellow and red")
+check("Set up on 3.28.0.1. Upgrade Vellum from Mods." in TOOLS_ROW("Vellum").inner_text() and "vellum upgrade" not in tab.inner_text(),
+      "a Vellum set up on other software says to upgrade it from Mods, with no line to run on the tablet: %s" % TOOLS_ROW("Vellum").inner_text())
 check(tab.locator(".k-notice", has_text="is away").count() == 1, "a tablet that does not answer: the Tools tab says it is away")
 front()
 check(page.locator(".tablet-page .state-row").count() == 0 and page.locator("[data-need]").count() == 0, "a tablet that does not answer has no header card and nothing of the link to fix on its Overview")
