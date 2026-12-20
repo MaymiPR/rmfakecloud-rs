@@ -110,7 +110,7 @@ nothing.
 | `src/link/` | The tablet link: the SSH client ([russh](https://github.com/Eugeny/russh) with ring), the keys and the pinned host key of each linked tablet, the places an action may write, and its admin routes (`api.rs`); `tablet/link.sh` is the dispatcher on the tablet |
 | `src/api/` | The router and its sign-in checks (`mod.rs`), what the reMarkable calls (`device.rs`), the web ui's api (`ui.rs`, `features.rs`) |
 | `ui/src/pages/` | The web ui's pages; `documents/` holds the reader and the dialogs of My files |
-| `ui/src/ui/` | The web ui's own components: the shell (top bar, and a bottom bar on a phone), dialogs, menus, icons, toasts, the live event stream |
+| `ui/src/ui/` | The web ui's own components: the shell (the rail on the left, and a bottom bar on a phone), dialogs, menus, icons, toasts, the live event stream |
 | `tests/` | The parity check, the end-to-end check, and sample files: `.rm` pages from rmc and files the Go server wrote |
 
 The web ui is built into the server's program when it is compiled, so the image and a release binary are one file.
