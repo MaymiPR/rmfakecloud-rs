@@ -55,13 +55,13 @@ page.locator(".crumbs").get_by_role("link", name="My files").click()
 page.wait_for_selector(".doc-row:has-text('paper')", timeout=15000)
 
 # rename, move, search
-row_action("paper", "Rename")
+bar_action("paper", "Rename")
 box = page.locator("dialog input[type=text]")
 box.fill("renamed in the browser")
 box.press("Enter")
 page.wait_for_selector(".doc-row:has-text('renamed in the browser')", timeout=15000)
 check(True, "rename dialog renames the document")
-row_action("Chosen", "Move")
+bar_action("Chosen", "Move")
 page.locator("dialog label", has_text="Books").first.click()
 page.get_by_role("button", name="Move here").click()
 page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => r.innerText.includes('Chosen'))", timeout=15000)
@@ -125,15 +125,15 @@ for _ in range(60):
 check(any(e["id"] == nb for e in tree.get("Trash") or []) and any(e["name"] == "Typed in the browser" and e["id"] != nb for e in tree["Entries"]),
       "a replace uploads the new copy and moves the old document to the trash: %s" % {k: [(e.get("id", "")[:8], e.get("name")) for e in tree.get(k) or []] for k in ("Entries", "Trash")})
 page.goto(base + "/trash")
-row_action("Typed in the browser", "Delete forever")
+bar_action("Typed in the browser", "Delete forever")
 page.locator("dialog").get_by_role("button", name="Delete forever").click()
 page.wait_for_selector("text=The trash is empty", timeout=15000)
 page.goto(base + "/documents")
 page.wait_for_selector(".doc-row:has-text('Typed in the browser')", timeout=15000)
-row_action("Typed in the browser", "Move to trash")
+bar_action("Typed in the browser", "Trash")
 page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => r.innerText.includes('Typed in the browser'))", timeout=15000)
 page.goto(base + "/trash")
-row_action("Typed in the browser", "Delete forever")
+bar_action("Typed in the browser", "Delete forever")
 page.locator("dialog").get_by_role("button", name="Delete forever").click()
 page.wait_for_selector("text=The trash is empty", timeout=15000)
 page.goto(base + "/documents")
@@ -146,7 +146,7 @@ before = docs_only()
 check(page.locator(".docs-list .doc-row.k-row").count() == len(names()) and page.locator(".docs-list table").count() == 0 and before == sorted(before, key=str.lower) and folders_first(),
       "My files lists kit rows, no table, folders first and then by name: %s" % before)
 sort_by = lambda label: (page.get_by_role("button", name=re.compile("^Sort by")).click(), page.get_by_role("option", name=label, exact=True).click(),
-                         page.wait_for_function("(l) => document.querySelector('.docs-tools .select').innerText.trim() === l", arg=label, timeout=5000))
+                         page.wait_for_function("(l) => document.querySelector('.docs-bar-tools .select').innerText.trim() === l", arg=label, timeout=5000))
 sort_by("Size")
 check(folders_first() and sorted(docs_only()) == sorted(before), "Sort by Size keeps every row and the folders first: %s" % docs_only())
 sort_by("Files")
@@ -216,25 +216,30 @@ page.get_by_role("link", name="Back to the folder").click()
 page.wait_for_selector(".doc-row:has-text('renamed in the browser')", timeout=15000)
 
 # trash and back
-row_action("renamed in the browser", "Move to trash")
+bar_action("renamed in the browser", "Trash")
 page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => r.innerText.includes('renamed in the browser'))", timeout=15000)
 page.locator(".doc-tabs").get_by_role("link", name="Trash").click()
 page.wait_for_selector(".doc-row:has-text('renamed in the browser')", timeout=15000)
 check(True, "a deleted document waits in the trash")
 shot("trash")
 page.set_viewport_size({"width": 375, "height": 800})
-check(page.evaluate("document.documentElement.scrollWidth") <= 375 and page.get_by_role("button", name="Empty trash").is_visible(),
-      "at 375 px the trash fits the width and Empty trash shows")
+check("Deleted here or on the tablet" not in page.inner_text("main"), "the trash has no explaining line under its tab")
+page.locator(".docs-bar").get_by_role("button", name="More", exact=True).click()
+check(page.evaluate("document.documentElement.scrollWidth") <= 375 and page.get_by_role("menuitem", name="Empty trash").is_visible(),
+      "at 375 px the trash fits the width and Empty trash is in the bar's More")
+page.keyboard.press("Escape")
 page.goto(base + "/documents")
 page.get_by_role("button", name="New folder").wait_for(timeout=15000)
 check(page.get_by_role("button", name="New folder").inner_text().strip() == "New folder" and page.evaluate("document.documentElement.scrollWidth") <= 375 and page.locator(".crumbs").count() == 0 and page.get_by_role("heading", name="My files").count() == 1,
       "at 375 px My files says New folder in words, and the top folder shows no path under its own tab")
-check(page.locator(".doc-row").evaluate_all("rs => rs.every(r => r.getBoundingClientRect().right <= 375 && r.querySelector('.lead input') && r.querySelector('[aria-label^=\"Actions for\"]'))"),
-      "at 375 px every row fits, with its tick and its actions")
+check(page.locator(".doc-row").evaluate_all("rs => rs.every(r => r.getBoundingClientRect().right <= 375 && r.querySelector('.lead input'))")
+      and page.locator(".docs-bar").bounding_box()["x"] + page.locator(".docs-bar").bounding_box()["width"] <= 375
+      and page.locator(".docs-bar").get_by_role("button", name="More", exact=True).is_visible(),
+      "at 375 px every row fits with its tick, and the bar fits with what does not fit in More")
 page.goto(base + "/trash")
 page.wait_for_selector(".doc-row:has-text('renamed in the browser')", timeout=15000)
 page.set_viewport_size({"width": 1280, "height": 720})
-row_action("renamed in the browser", "Put back")
+bar_action("renamed in the browser", "Put back")
 page.locator("dialog[open]").get_by_role("button", name="Put back").click()
 page.wait_for_selector("text=The trash is empty", timeout=15000)
 page.locator(".doc-tabs").get_by_role("link", name="My files").click()
@@ -256,16 +261,38 @@ check(True, "a row dragged onto the breadcrumb moves back out")
 # ticking a row shows the actions without moving the list
 before = row("renamed in the browser").bounding_box()["y"]
 row("renamed in the browser").locator("input[type=checkbox]").check()
-page.locator(".k-selbar").wait_for(timeout=5000)
+bar = page.locator(".docs-bar")
+bar.get_by_text("1 chosen").wait_for(timeout=5000)
 check(row("renamed in the browser").bounding_box()["y"] == before, "the list stays put when a row is ticked")
-bar = page.locator(".k-selbar")
-check(bar.bounding_box()["y"] > before and "1 chosen" in bar.inner_text() and bar.get_by_role("button", name="Clear").count() == 1,
-      "the chosen rows' actions sit in a bar below the list: N chosen, Clear, then what can be done")
+check(bar.bounding_box()["y"] < before and bar.get_by_role("button", name="Clear").count() == 1 and page.locator(".k-selbar").count() == 0,
+      "the chosen rows' actions sit in one bar above the list, with N chosen and Clear")
+check(page.locator(".doc-row [aria-haspopup=menu]").count() == 0 and "Drop files anywhere" not in page.inner_text("main"),
+      "a row has no menu of its own, and My files has no explaining line")
+bar_buttons = lambda: page.locator(".docs-bar-acts > .btn, .docs-bar-acts > .menu-wrap > .btn").evaluate_all(
+    "bs => bs.map(b => b.innerText.trim() + (b.disabled ? ' (off)' : ''))")
+check(bar_buttons() == ["New folder", "Upload", "Download", "Rename", "Move", "Share", "Archive", "Trash"],
+      "the bar holds New folder, Upload, Download, Rename, Move, Share, Archive and Trash, all live for one document: %s" % bar_buttons())
+row("Books").locator("input[type=checkbox]").check()
+check(bar_buttons() == ["New folder", "Upload", "Download", "Rename (off)", "Move", "Share (off)", "Archive (off)", "Trash"],
+      "with a folder chosen too, Rename waits for one, Share and Archive for documents only: %s" % bar_buttons())
+row("Books").locator("input[type=checkbox]").uncheck()
+page.set_viewport_size({"width": 800, "height": 720})
+page.wait_for_function("() => document.querySelector('.docs-bar-acts .menu-wrap')", timeout=5000)
+bar.get_by_role("button", name="More", exact=True).click()
+check(page.get_by_role("menuitem", name="Trash").count() == 1 and bar.locator(".docs-bar-acts").get_by_role("button", name="New folder").is_visible(),
+      "at half-screen the bar keeps its first actions in words and puts the rest in More: %s" % bar_buttons())
+page.keyboard.press("Escape")
+page.set_viewport_size({"width": 1280, "height": 720})
+page.emulate_media(color_scheme="dark")
+dark = page.evaluate("""() => { const [r, g, b] = getComputedStyle(document.querySelector('.docs-bar')).backgroundColor.match(/\\d+/g).map(Number);
+    return r + g + b < 300; }""")
+page.emulate_media(color_scheme="light")
+check(dark, "in the dark look the bar is dark too")
 shot("selection")
 row("Into-open").locator("input[type=checkbox]").check()
 got = []
 page.on("download", lambda d: got.append(d.suggested_filename))
-page.locator(".k-selbar").get_by_role("button", name="Download").click()
+bar.get_by_role("button", name="Download").click()
 page.locator("dialog").get_by_role("button", name="PDF").click()
 for _ in range(40):
     if len(got) >= 2:
@@ -273,13 +300,13 @@ for _ in range(40):
     page.wait_for_timeout(250)
 check(sorted(got) == ["Into-open.pdf", "renamed in the browser.pdf"], "Download saves every ticked document: %s" % got)
 row("Into-open").locator("input[type=checkbox]").uncheck()
-row_action("Into-open", "Download")
+bar_action("Into-open", "Download")
 page.locator("dialog").get_by_role("button", name="reMarkable file").click()
 for _ in range(40):
     if len(got) >= 3:
         break
     page.wait_for_timeout(250)
-check(got[-1:] == ["Into-open.rmdoc"], "Download in the row menu asks for the format and saves it: %s" % got)
+check(got[-1:] == ["Into-open.rmdoc"], "Download for one row asks for the format and saves it: %s" % got)
 # press and hold lifts a row: a card with its icon and name follows the pointer, and the row fades
 box = row("Into-open").locator(".name-cell span").bounding_box()
 page.mouse.move(box["x"] + 5, box["y"] + box["height"] / 2)
@@ -349,7 +376,7 @@ page.wait_for_selector(".doc-row:has-text('Into-open')", timeout=15000)
 check(page.evaluate("() => document.querySelector('.doc-row a.name-cell').draggable") is False, "the link inside a row is not dragged by the browser")
 check(page.evaluate("() => getComputedStyle(document.querySelector('.doc-row')).userSelect") == "none", "rows are moved, their text is not selected")
 row("renamed in the browser").locator("input[type=checkbox]").check()
-page.locator(".k-selbar").get_by_role("button", name="Archive").click()
+page.locator(".docs-bar").get_by_role("button", name="Archive").click()
 shot("confirm")
 check("It leaves the tablet at its next sync." in page.locator("dialog[open]").inner_text(), "Archive asks first and says what the tablet will do")
 page.locator("dialog").get_by_role("button", name="Archive").click()
@@ -360,9 +387,30 @@ page.locator(".doc-tabs").get_by_role("link", name="Archive").click()
 page.wait_for_selector(".k-row:has-text('renamed in the browser')", timeout=15000)
 shot("archive")
 archived = page.locator(".k-row", has_text="renamed in the browser")
-check(archived.locator(".ri.thumb.paper").count() == 1 and archived.get_by_role("button", name="Delete forever").count() == 1,
-      "an archived document is a row with its tile, Restore and Delete forever")
-archived.get_by_role("button", name="Restore").click()
+check(archived.locator(".ri.thumb.paper").count() == 1 and page.locator(".docs-bar").get_by_role("button", name="Delete forever").is_disabled()
+      and "Documents kept on this server" not in page.inner_text("main"),
+      "an archived document is a row with its tile; Restore and Delete forever wait in the bar, and no line explains")
+# Delete forever for several names what goes: the first five and how many more; Cancel deletes nothing
+real = page.request.get(base + "/ui/api/archive").json()
+many = real + [dict(real[0], id="CHANGE_ME-%d" % i, name="Kept %d" % i) for i in range(6)]
+deleted = []
+page.route("**/ui/api/archive", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(many)) if r.request.method == "GET" else r.continue_())
+page.route("**/ui/api/archive/*", lambda r: (deleted.append(r.request.url), r.continue_()) if r.request.method == "DELETE" else r.continue_())
+page.reload()
+page.wait_for_selector(".k-row:has-text('Kept 5')", timeout=15000)
+page.locator(".docs-bar").get_by_role("checkbox", name="Select all", exact=True).check()
+page.locator(".docs-bar").get_by_role("button", name="Delete forever").click()
+asked = page.locator("dialog[open]").inner_text()
+check("Delete 7 documents forever?" in asked and '"renamed in the browser", "Kept 0", "Kept 1", "Kept 2", "Kept 3" and 2 more.' in asked,
+      "Delete forever for several names the first five and how many more: %r" % asked)
+page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
+check(deleted == [], "Cancel deletes nothing: %s" % deleted)
+page.unroute("**/ui/api/archive")
+page.unroute("**/ui/api/archive/*")
+page.reload()
+archived = page.locator(".k-row", has_text="renamed in the browser")
+archived.locator("input[type=checkbox]").check()
+page.locator(".docs-bar").get_by_role("button", name="Restore").click()
 page.wait_for_selector("text=Nothing is archived", timeout=15000)
 check(True, "archive page lists it and restores it")
 page.goto(base + "/documents")
@@ -380,10 +428,11 @@ page.wait_for_selector(".doc-row:has-text('pushed-live')", timeout=15000)
 check(True, "the list updates live when something changes on the server")
 
 # delete forever from the trash, one item and then all that is left
-row_action("pushed-live", "Move to trash")
-row_action("Into-open", "Move to trash")
+bar_action("pushed-live", "Trash")
+page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => r.innerText.includes('pushed-live'))", timeout=15000)
+bar_action("Into-open", "Trash")
 page.goto(base + "/trash")
-row_action("pushed-live", "Delete forever")
+bar_action("pushed-live", "Delete forever")
 page.locator("dialog").get_by_role("button", name="Delete forever").click()
 page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => r.innerText.includes('pushed-live'))", timeout=15000)
 check(page.locator(".doc-row", has_text="Into-open").count() == 1, "Delete forever removes one item from the trash")
@@ -424,3 +473,41 @@ page.unroute("**/ui/api/events")
 page.set_viewport_size({"width": 1280, "height": 720})
 
 import re
+
+# a row shows the tablet's picture of the document's first page in its tile, at the tile's size; a row without one,
+# or whose picture fails, keeps the plain tile
+import struct, zlib
+def png(w, h, shade):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    rows = b"".join(b"\0" + bytes([shade]) * w for _ in range(h))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+pic = "5e5e5e5e-0000-4000-8000-00000000e2f1"
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z:
+    z.writestr(pic + ".metadata", '{"visibleName": "With a first page", "type": "DocumentType", "parent": ""}')
+    z.writestr(pic + ".content", '{"fileType": "notebook", "formatVersion": 2, "cPages": {"pages": [{"id": "p1", "idx": {"value": "ba"}}, {"id": "p2", "idx": {"value": "bb"}}]}}')
+    z.writestr(pic + ".thumbnails/p1.png", png(234, 312, 40))
+    z.writestr(pic + ".thumbnails/p2.png", png(234, 312, 220))
+page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": "With a first page.rmdoc", "mimeType": "application/zip", "buffer": buf.getvalue()}})
+asked = []
+page.on("request", lambda r: asked.append(r.url) if "/thumbnail" in r.url else None)
+page.goto(base + "/documents")
+page.wait_for_selector(".doc-row:has-text('With a first page') .k-pic.on", timeout=15000)
+tile = lambda name: page.locator(".doc-row", has_text=name).first.locator(".ri.thumb").bounding_box()
+picture = page.locator(".doc-row", has_text="With a first page").first.locator(".k-pic").bounding_box()
+check(tile("With a first page") == picture and round(picture["width"]) == 36 and round(picture["height"]) == 44,
+      "the first page's picture fills the paper tile at its size: %s in %s" % (picture, tile("With a first page")))
+shade = page.evaluate("""() => { const i = [...document.querySelectorAll('.doc-row')].find(r => r.textContent.includes('With a first page')).querySelector('.k-pic');
+  const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(5, 5, 1, 1).data[0] }""")
+check(shade == 40, "the picture is of the first page by its place, not by its file name: %s" % shade)
+check(page.locator(".doc-row:not(:has-text('With a first page')) .k-pic").count() == 0 and asked and all(pic in u for u in asked),
+      "a document the tablet made no picture of is not asked for and keeps its tile: %s" % asked)
+page.route("**/thumbnail*", lambda r: r.fulfill(status=404, body=""))
+page.reload()
+page.wait_for_selector(".doc-row:has-text('With a first page')", timeout=15000)
+page.wait_for_timeout(500)
+check(page.locator(".doc-row", has_text="With a first page").first.locator(".k-pic").count() == 0 and tile("With a first page")["height"] == 44,
+      "a picture that fails leaves the plain tile")
+page.unroute("**/thumbnail*")
+page.request.patch(base + "/ui/api/documents/" + pic + "/parent", headers=OWN_PAGE, data={"parent": "trash"})

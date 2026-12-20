@@ -6,13 +6,13 @@ import { toast } from "../../ui/toast";
 import TabletBackups from "../../ui/TabletBackups";
 import { useTabletBusy } from "../../ui/tabletBusy";
 import useWhileVisible from "../../ui/useWhileVisible";
-import { BackLink, Group, Label, PageHead, Row } from "../../ui/kit";
+import { BackLink, Group, PageHead } from "../../ui/kit";
 import { SLUG_OF, tabletPath } from "../../routes";
 import { nameOf, SECTIONS, status } from "./shared";
 import { LinkDialog } from "./AddTablet";
 import NeedsYou from "./NeedsYou";
+import Cards from "./Cards";
 import WhatHappened from "./WhatHappened";
-import UpdateEverything from "./UpdateEverything";
 import { Backups } from "./Backups";
 import { Manage } from "./Manage";
 import { Software } from "./Software";
@@ -98,15 +98,10 @@ export default function TabletPage({ device, admin, link, section, onLinks, onCh
         <>
           <NeedsYou device={device} link={link} admin={admin} sync={state} own={own} onRelink={relink}
             onGo={(s) => (s === "mods" ? history.push(tabletPath(device.id, "mods")) : s ? go(s) : window.scrollTo(0, 0))} />
-          {admin && link && <UpdateEverything device={device} name={name} />}
-          {/* the tabs open everything else; Manage has no tab, and an unlinked tablet's backups stay listed here */}
-          <div className="tablet-more">
-            <Label>This tablet</Label>
-            <Group>
-              {admin && !link && <TabletBackups device={device.id} name={name} busy={busy} unlinked />}
-              <Row icon={SECTIONS.manage.icon} title={SECTIONS.manage.name} sub={admin && link ? "Rename, link again, unlink, unpair" : "Rename, unpair"} to={tabletPath(device.id, "manage")} />
-            </Group>
-          </div>
+          {/* six cards, each opening its tab or, for Upgrades, its dialog; This tablet opens Manage, which has no tab */}
+          <Cards device={device} link={link} admin={admin} sync={state} name={name} />
+          {/* an unlinked tablet's backups stay listed here */}
+          {admin && !link && <div className="tablet-more"><Group><TabletBackups device={device.id} name={name} busy={busy} unlinked /></Group></div>}
           <WhatHappened device={device} />
         </>
       )}

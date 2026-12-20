@@ -99,7 +99,7 @@ export function Users() {
             {users.map((u) => (
               <tr key={u.userid}>
                 <td><span className="name-cell"><Icon name="user" /><span>{u.userid}</span></span></td>
-                <td className="hide-small">{u.email}</td>
+                <td className="hide-small cell-email" title={u.email}>{u.email}</td>
                 <td className="num">{u.isAdmin ? "Admin" : "User"}</td>
                 <td className="num hide-small">{u.CreatedAt && !u.CreatedAt.startsWith("0001") ? new Date(u.CreatedAt).toLocaleDateString() : ""}</td>
                 <td className="tight">

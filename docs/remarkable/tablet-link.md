@@ -164,19 +164,19 @@ sending it anything:
 ## Actions
 
 A linked tablet's page (**Tablet**) has a header line (its name, model and software, and the link's state) and five
-tabs, each with its own address: **Overview** (what needs you, what happened, and **This tablet**, which opens
-**Manage**: name, details, **Over Tailscale**, **Other link keys**, **Link again**, **Unlink**, **Forget this tablet**
-while it does not answer, **Unpair**), **Mods** (the mods of Vellum and this server's own pieces, see
-[integrations.md](../usage/integrations.md#mods)), **Backups**, **Software** (what runs now and **Your way back**, a
+tabs, each with its own address: **Overview** (what needs you; six cards, each pressed as a whole: **Sync**,
+**Backup**, **reMarkable OS**, **Mods** once mods are set up, **Upgrades**, which opens **Update everything**, and
+**This tablet**, which opens **Manage**: name, details, **Over Tailscale**, **Other link keys**, **Link again**, **Unlink**, **Forget this tablet**
+while it does not answer, **Unpair**; then the **Log**), **Mods** (the mods of Vellum and this server's own pieces, see
+[integrations.md](../usage/integrations.md#mods)), **Backups**, **reMarkable OS** (**Partition A** and **Partition B**, one **Running**, one **Standby**, a
 newer version with **Install**, **Other versions** in a fold, and **Updates from reMarkable**) and **Tools**. **Tools**
 has four groups: **Link to this server** (**Syncing** with **Sync now**, **Reconnect**, the **Home cloud patches** and
 the **Cloud proxy**), **Extras from this server** (each optional piece with its own button, and **Update all**), **On
-the tablet** (**Keep awake** when rmKeepAwake is installed, **Sleep screen**, **Its settings**, **Files**, **Screen
-share**) and **When something is off** (**Restart its app**, **Run without mods**, **Mods stopped loading** with
-**Rebuild**, **After a software update** with **Set up again**, **Before a software update** with **Check**, **For a
-bug report** with **Collect**, and the **Mod installer**, Vellum, with **Remove**). Every row is
-its name with at most one line, then its action, then its state in one column at the right, so the states line
-up. Each state is a word with its
+the tablet** (**Keep awake** when rmKeepAwake is installed, **Sleep screen** with **Choose**, **Configuration**,
+**File Browser**, **Screen share**) and **When something is off** (**reMarkable UI** with **Restart**, **Mods** with
+**Stop**, **Hashtable** with **Rebuild**, **System partition mods** with **Re-enable**, **Check OS** with **Check**,
+**xovi-extensions** with **Debug**, and **Vellum** with **Uninstall**). Every row is its name, its action, and one
+state word in one column at the right, so the states line up; a line under the name only says what needs you. Each state is a word with its
 colour, the same on every page: green when it is there and right, yellow for an update or something to do, red
 when it is missing or broken, a grey ring when it is not known or the tablet does not answer. Rows show only what
 the tablet has, and a row that is done keeps at most a quiet button to do it again.
@@ -196,7 +196,7 @@ there, their versions from Vellum's package list, the software Vellum was last s
 of the hash table. It runs none of the updater's scripts and changes nothing.
 
 The hash table (`/home/root/xovi/exthome/qt-resource-rebuilder/hashtab`) is a run of entries, each an 8-byte key, a
-4-byte length and its bytes; one key holds the software the table was built for. **Hash table** says **Matches**
+4-byte length and its bytes; one key holds the software the table was built for. **Hashtable** says **Matches**
 when that is the tablet's software, **Rebuild** when it is another (after a software update the patches find
 nothing until it is rebuilt on the tablet), and **Missing** when there is none.
 
@@ -350,7 +350,7 @@ over them; the link software updates itself at the next action.
 While an update waits, a small dot marks the tablet's row in **Devices and apps** and the integration's entry under
 **Connections**.
 
-The link goes by the tablet's software version, not its model. The **Software** row says **Tested** on the versions
+The link goes by the tablet's software version, not its model. The **reMarkable OS** card says **Tested** on the versions
 the interface patches were built and checked on (3.29 today) and **Not tested** on any other. Only the pieces that
 change the interface depend on it: **Install patches**, **Pair**, **Send to vault**, the rmPaprika app and
 **Convert**. On software they were not tested on, they wait with no button, and the server refuses them. The cloud
@@ -410,8 +410,8 @@ The line stays until both are set up again, by it or by their own buttons, and g
 version it came from.
 
 A restart into the other slot is the same on the same software: that slot's system has none of the cloud connection.
-Check link reads the running slot (`os-state`), and **Reboot** on the **Software** tab notes the slot it restarts into at once.
-**Link to this server** then shows **Restarted into slot A** (or B), and **Software** a notice that it started from its way back, each
+Check link reads the running slot (`os-state`), and **Reboot** on the **reMarkable OS** tab notes the slot it restarts into at once.
+**Link to this server** then shows **Restarted into slot A** (or B), and **reMarkable OS** a notice that it started from the standby partition, each
 with one **Reconnect** button: it reinstalls the patches, then
 re-enables the system partition mods when the tablet has Vellum (Tailscale is one of them), then re-applies the cloud
 proxy. **Restart** alone brings the mods back, not the hosts entries, the proxy and its certificate. The line goes
@@ -584,19 +584,20 @@ Over Tailscale has not yet run on a real tablet, only on a stand-in.
 
 ## Slots
 
-On a Paper Pro on 3.22 or later, the **Software** tab (dispatcher 28) reads the tablet's two system slots and changes
-them only on the owner's own confirmed press. **Running now** names the running slot's version and how many of the
-installed mods work on it; **Your way back** names the other slot's, with **Switch back**, which checks it and sets
-it to start next. **Newer version** offers reMarkable's newest version for the tablet with one **Install** press, and
+On a Paper Pro on 3.22 or later, the **reMarkable OS** tab (dispatcher 28) reads the tablet's two system slots and
+changes them only on the owner's own confirmed press. They are two cards, **Partition A** (the lower slot) and
+**Partition B**, each with **Running** or **Standby**, its **Version** and its **Compatibility**: **Not tested**, how
+many of the installed mods work on it, or **Compatible**. A press on the **Standby** card checks that partition and
+sets it to start next, after its dialog. **Newer version** offers reMarkable's newest version for the tablet with one **Install** press, and
 **Other versions** (a fold) every version it offers and an image from a file. Once a new slot waits, **Reboot**
-restarts the tablet as a press of its own, and **Stay on** sets the running slot to start next again. Nothing else
-restarts it. Install, Switch back and Reboot each have their own dialog, which says what the tablet will do; when
+restarts the tablet as a press of its own, and a press on the **Running** card sets it to start next again. Nothing
+else restarts it. Install, the switch and Reboot each have their own dialog, which says what the tablet will do; when
 the tablet can not take one now (away, another action holds it, a low battery), the dialog says why, and nothing is
 kept to run later.
 
 - `os-state` reads the software, the running slot, the slot the next restart boots, whether an installed update
   waits (`swu_status`), an install's state, and the tablet's battery and whether it charges (dispatcher 74), which
-  the Software tab shows next to Install.
+  the reMarkable OS tab shows next to Install.
 - `os-check N` checks the slot that is not running: `e2fsck -fn` and a read-only mount (`ro,noload`, so no journal
   is replayed) under `/run` that reads the version it holds. A slot that is mounted, or that `fuser` finds held,
   is neither installed into nor switched to, and without `fuser` neither happens.

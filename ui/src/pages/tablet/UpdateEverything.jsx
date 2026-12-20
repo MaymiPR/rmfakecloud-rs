@@ -2,12 +2,12 @@
 // tablet can update, and one press that runs it. The plan is GET /ui/api/tablets/{id}/update-plan: { plan: { id,
 // steps: [{ kind, action?, title, packages?, from?, to?, ownPress }], breaks, notes }, run }. The press runs exactly
 // that plan by its id (POST .../update-plan/{id}/run), so the dialog lists every step read-only: there is nothing to
-// pick. A newer software version is listed, but runs only on its own press on the Software tab.
+// pick. A newer reMarkable OS is listed, but runs only on its own press on the reMarkable OS tab.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import apiService from "../../services/api.service";
 import { Action } from "../../ui/action";
-import { Group, Label, Notice, Plan, Row } from "../../ui/kit";
+import { Group, Label, Notice, Plan, Row, Tile } from "../../ui/kit";
 import { tabletPath } from "../../routes";
 
 const plansOf = (device) => `/${encodeURIComponent(device)}/update-plan`;
@@ -36,7 +36,7 @@ export function planSteps(plan) {
     if (s.kind === "backup") out.push({ k: "Back up", text: "The tablet's documents and settings, first" });
     else if (s.kind === "mods") for (const p of s.packages || []) out.push({ k: "Update", text: `${p.name} ${versions(p.from, p.to)}`.trim() });
     else if (s.kind === "extra") out.push({ k: "Update", text: `${s.title.replace(/^Update /, "")} ${versions(s.from, s.to)}`.trim() });
-    else if (s.kind === "software") out.push({ k: "Not here", text: `${s.title}: its own press on the Software tab` });
+    else if (s.kind === "software") out.push({ k: "Not here", text: `${s.title}: its own press on the reMarkable OS tab` });
   }
   return out;
 }
@@ -50,7 +50,7 @@ export function summary(plan) {
   if (mods) parts.push(mods === 1 ? "1 package" : `${mods} packages`);
   if (extras) parts.push(extras === 1 ? "1 extra" : `${extras} extras`);
   const sw = plan.steps.find((s) => s.kind === "software");
-  if (sw) parts.push(`software ${sw.to} on its own press`);
+  if (sw) parts.push(`reMarkable OS ${sw.to} on its own press`);
   return parts.join(", ");
 }
 
@@ -62,25 +62,19 @@ function ended(run) {
   return { done: "Updated", sub: done === 1 ? "1 step done" : `${done} steps done` };
 }
 
-export default function UpdateEverything({ device, name }) {
-  const id = device.id;
+// the tablet's plan, read as the page opens; `load` reads it again
+function usePlan(id) {
   const [plan, setPlan] = useState(null);
   const [failed, setFailed] = useState("");
   const load = useCallback(() => {
     readPlan(id).then((r) => { setPlan(r.plan); setFailed(""); }).catch((e) => setFailed(e.message));
   }, [id]);
   useEffect(load, [load]);
+  return { plan, setPlan, failed, load };
+}
 
-  if (!plan && !failed) return null;
-  const title = "Updates for mods, extras and software";
-  if (failed) {
-    return (
-      <div className="update-everything">
-        <Label>Updates</Label>
-        <Group><Row icon="alert" title={title} sub={`Could not read what can be updated: ${failed}`} /></Group>
-      </div>
-    );
-  }
+// Update everything's one press, with its dialog, for the plan read
+function planSpec(id, name, plan, setPlan, load) {
   const steps = runs(plan);
   const extras = plan.steps.some((s) => s.kind === "extra");
   const packages = plan.steps.some((s) => s.kind === "mods");
@@ -95,7 +89,7 @@ export default function UpdateEverything({ device, name }) {
     extra: (
       <>
         <Plan label="What it updates" steps={planSteps(plan)} />
-        {software && <p className="sheet-text">Software {software.to} is not part of this: install it from <Link to={tabletPath(id, "software")}>Software</Link>.</p>}
+        {software && <p className="sheet-text">reMarkable OS {software.to} is not part of this: install it from <Link to={tabletPath(id, "software")}>reMarkable OS</Link>.</p>}
         {plan.notes.map((n) => <Notice key={n} kind="warn">{n}</Notice>)}
       </>
     ),
@@ -132,6 +126,43 @@ export default function UpdateEverything({ device, name }) {
       }
     },
   };
+  return { steps, software, spec };
+}
+
+// The Overview's Upgrades card: what the plan holds, and the whole card opens Update everything's dialog. With
+// nothing to run it only says so.
+export function UpgradesCard({ device, name }) {
+  const id = device.id;
+  const { plan, setPlan, failed, load } = usePlan(id);
+  if (failed) return <Tile name="Upgrades" icon="download" mood="bad" value="Not read" sub={failed} />;
+  if (!plan) return <Tile name="Upgrades" icon="download" value="Reading" />;
+  const { steps, software, spec } = planSpec(id, name, plan, setPlan, load);
+  if (!steps.length) return <Tile name="Upgrades" icon="check" mood="ok" value="Up to date" sub={software ? `reMarkable OS ${software.to}` : ""} />;
+  const what = summary(plan);
+  return (
+    <Tile name="Upgrades" icon="download" mood="warn" value={`${steps.length} to run`} sub={what}>
+      <Action spec={spec} label="Update everything">
+        {(press) => <button type="button" className="card-press" aria-label={`Upgrades: ${what}. Update everything`} onClick={press} />}
+      </Action>
+    </Tile>
+  );
+}
+
+export default function UpdateEverything({ device, name }) {
+  const id = device.id;
+  const { plan, setPlan, failed, load } = usePlan(id);
+
+  if (!plan && !failed) return null;
+  const title = "Updates for mods, extras and software";
+  if (failed) {
+    return (
+      <div className="update-everything">
+        <Label>Updates</Label>
+        <Group><Row icon="alert" title={title} sub={`Could not read what can be updated: ${failed}`} /></Group>
+      </div>
+    );
+  }
+  const { steps, software, spec } = planSpec(id, name, plan, setPlan, load);
 
   return (
     <div className="update-everything">

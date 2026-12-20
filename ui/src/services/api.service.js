@@ -143,6 +143,10 @@ class ApiServices {
     return fetch(`${constants.ROOT_URL}/trash/empty`, { method: "POST", headers: this.header() })
       .then(async (r) => { await handleError(r); return r.json(); });
   }
+  // the tablet's picture of a document's first page; a new address when the document changed
+  pictureOf(doc) {
+    return `${constants.ROOT_URL}/documents/${encodeURIComponent(doc.id)}/thumbnail?v=${encodeURIComponent(doc.lastModified || "")}`;
+  }
   deleteDocument(id) {
     return fetch(`${constants.ROOT_URL}/documents/${id}`, {
       method: "DELETE",

@@ -1,6 +1,7 @@
 // The owner's own projects' icons, the same drawings as in each project's repository (docs/branding/<name>-icon.svg in
-// MaymiPR/rmObsidian and MaymiPR/rmPaprika): a tablet with the project's sign on its colour. Each has its own
-// background, so it reads the same in light and dark. A kit row, fold or empty state takes one by its name as `icon`.
+// MaymiPR/rmObsidian, MaymiPR/rmPaprika and this one; the power sign and three presses of xovi-tripletap-rs's
+// docs/branding banner): a tablet with the project's sign on its colour. Each has its own background, so it reads the
+// same in light and dark. A kit row, fold or empty state takes one by its name as `icon`.
 const TABLET = <rect x="19" y="7" width="58" height="82" rx="11" stroke="#FFFFFF" strokeWidth="5" />;
 
 const BRANDS = {
@@ -22,6 +23,29 @@ const BRANDS = {
         <path d="M40 41 C34 45 33 55 38 63 C43 70.5 52 74 62.5 73 C57 68 54.5 62 54.5 54 C54.5 46.5 52.5 41 47.5 39.5 C44.5 38.6 42 39.5 40 41 Z" fill="#FFFFFF" stroke="#FFFFFF" strokeWidth="3" strokeLinejoin="round" />
         <path d="M44.5 38.5 C44 33.5 46 29.5 51 27.5" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="round" />
         <path d="M40.5 50 C40 55 42 60 45.5 63.5" stroke="#C2301C" strokeWidth="2.4" strokeLinecap="round" />
+      </>
+    ),
+  },
+  tripletap: {
+    colour: "#1E8C75",
+    sign: (
+      <>
+        {TABLET}
+        <path d="M40.5 33.5 a12 12 0 1 0 15 0" stroke="#FFFFFF" strokeWidth="4.5" strokeLinecap="round" />
+        <line x1="48" y1="27" x2="48" y2="41" stroke="#FFFFFF" strokeWidth="4.5" strokeLinecap="round" />
+        <circle cx="38" cy="70" r="3.5" fill="#FFFFFF" />
+        <circle cx="48" cy="70" r="3.5" fill="#FFFFFF" />
+        <circle cx="58" cy="70" r="3.5" fill="#FFFFFF" />
+      </>
+    ),
+  },
+  // the converter is this server's own program (tablet/convert), so it has this repository's icon
+  rmfakecloud: {
+    colour: "#2447B8",
+    sign: (
+      <>
+        {TABLET}
+        <path d="M36.5 63.5 H59.5 A8.5 8.5 0 0 0 60.6 46.6 A12 12 0 0 0 37.6 43.2 A10.2 10.2 0 0 0 36.5 63.5 Z" fill="#FFFFFF" />
       </>
     ),
   },

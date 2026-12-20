@@ -39,9 +39,8 @@
 .mods-more { display: flex; gap: var(--s-3); flex-wrap: wrap; }
 .mods-offer { display: flex; gap: var(--s-2); align-items: flex-start; margin-top: var(--s-3); }
 
-/* the selection bar follows the theme; a run in it (the kit's progress and steps, or its result) takes its full width */
-.mods-page .k-selbar { background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-line); margin-top: var(--s-4); }
-.mods-page .k-selbar .btn.quiet { color: var(--c-text); }
+/* a run in the selection bar (the kit's progress and steps, or its result) takes its full width */
+.mods-page .k-selbar { margin-top: var(--s-4); }
 .mods-page .k-selbar > .k-progress, .mods-page .k-selbar > .k-result { flex: 1 1 100%; min-width: 0; padding: var(--s-2) 0 0; background: none; }
 .mods-page .k-selbar .k-result .main { min-width: 0; }
 /* room between Update all, Update everything and the list */

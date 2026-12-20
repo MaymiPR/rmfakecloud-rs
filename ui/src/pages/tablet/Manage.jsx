@@ -148,7 +148,7 @@ export function Manage({ device, admin, link, busy, name, onLinks, onChanged, on
 
   const details = [
     ["Model", device.product || "reMarkable"],
-    linked && link.version && ["Software", link.version],
+    linked && link.version && ["reMarkable OS", link.version],
     ["Device id", <code key="id">{device.id}</code>],
     linked && link.address && ["Address", <code key="a">{link.address}</code>],
     linked && link.fingerprint && ["Tablet's key", <code key="k" aria-label="The tablet's key">{link.fingerprint}</code>],

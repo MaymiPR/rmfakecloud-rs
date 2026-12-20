@@ -6,7 +6,7 @@ import apiService from "./services/api.service";
 import { useAuthState } from "./common/useAuthContext";
 
 // A tablet's five tabs; the empty one is Overview.
-export const TABLET_TABS = [["", "Overview"], ["mods", "Mods"], ["backups", "Backups"], ["software", "Software"], ["tools", "Tools"]];
+export const TABLET_TABS = [["", "Overview"], ["mods", "Mods"], ["backups", "Backups"], ["software", "reMarkable OS"], ["tools", "Tools"]];
 // Mods is optional: its tab shows once the tablet has the mods' loader or installer (xovi or Vellum), and while the
 // link has not said yet; removing them takes the tab away.
 export const modsSetUp = (link) => !link?.system || link.system.xovi === "yes" || link.system.vellum === "yes";

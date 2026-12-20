@@ -91,7 +91,7 @@ export default function Glance() {
       )}
       <Facts items={[
         ["Sync", sync.title],
-        ["Software", link?.version || "Not read yet"],
+        ["reMarkable OS", link?.version || "Not read yet"],
         ["Battery", ready?.battery ? `${ready.battery.percent}%${ready.battery.charging ? ", charging" : ""}` : "Not known"],
         ["Seen", ready?.lastSeen ? ago(ready.lastSeen) : sync.title],
       ]} />
@@ -103,7 +103,7 @@ export default function Glance() {
           }} />
         </div>
       )}
-      {happened.length > 0 && <><Label>What happened</Label><Timeline days={byDay(happened)} /></>}
+      {happened.length > 0 && <><Label>Log</Label><Timeline days={byDay(happened)} label="Log" /></>}
       <p className="faint gl-foot">Add this page to your phone's home screen. It shows the tablet you picked last.</p>
     </main>
   );
