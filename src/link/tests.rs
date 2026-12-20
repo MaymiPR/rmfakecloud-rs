@@ -4354,7 +4354,7 @@ async fn a_put_back_is_cancelled_while_it_is_sent() {
     }
     // another account with a client under the same id sees nothing of it, and does not cancel it
     assert!(links.backup_list(DEVICE, "other")["job"].is_null() && links.backup_list(DEVICE, "")["job"].is_null());
-    assert!(matches!(links.backup_cancel(DEVICE, "other"), Err(LinkError::Refused(ref e)) if e == "no backup or put back runs"));
+    assert!(matches!(links.backup_cancel(DEVICE, "other"), Err(LinkError::Refused(ref e)) if e == "no backup or restore runs"));
     assert_eq!(links.backup_list(DEVICE, ACCOUNT)["job"]["ended"], "", "still running");
     links.backup_cancel(DEVICE, ACCOUNT).unwrap();
     assert!(links.backup_list(DEVICE, "other")["job"].is_null(), "nor its error");

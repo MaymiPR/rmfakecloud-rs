@@ -9,8 +9,9 @@ import "./documents.css";
 // those as a menu, and in More they are listed under its label. What does not fit the width goes, from the end, into
 // one More at the end, which lists only what applies now. `children` (the order) sit at the right end and never fold:
 // the bar is one row at any width. Without anything listed (`total` 0) there is no Select all. `bare`: the buttons
-// alone, for the reader's line. The count and Clear are under the list, in `ListFoot`.
-export default function ActionBar({ actions, count = 0, total = 0, onAll, label = "Actions", bare = false, children }) {
+// alone, for the reader's line. The count and Clear are under the list, in `ListFoot`. `keep`: how many of the first
+// actions never fold, however narrow.
+export default function ActionBar({ actions, count = 0, total = 0, onAll, label = "Actions", bare = false, keep = 0, children }) {
   const acts = useRef(null);
   const sizer = useRef(null);
   const [fit, setFit] = useState(actions.length);
@@ -26,26 +27,29 @@ export default function ActionBar({ actions, count = 0, total = 0, onAll, label 
       const upTo = (k) => widths.slice(0, k).reduce((s, w) => s + w + gap, 0);
       if (upTo(widths.length) - gap <= room) { setFit(widths.length); return; }
       let k = widths.length - 1;
-      while (k > 0 && upTo(k) + more > room) k--;
+      while (k > keep && upTo(k) + more > room) k--;
       setFit(k);
     };
     measure();
     const seen = new ResizeObserver(measure);
     seen.observe(acts.current);
     return () => seen.disconnect();
-  }, [shape]);
+  }, [shape, keep]);
 
   const button = (a, i, sizing) => {
     const variant = a.danger ? "danger quiet" : "quiet";
     if (a.items && !sizing) {
       return (
         <Menu key={i} className={`btn ${variant} docs-bar-btn`} label={a.label}
-          button={<><Icon name={a.icon} /><span>{a.label}</span></>} items={a.items} floating />
+          button={<><Icon name={a.icon} /><span className="docs-bar-lbl">{a.label}</span></>} items={a.items} floating />
       );
     }
     return (
       <Button key={i} variant={variant} icon={a.icon} className="docs-bar-btn"
-        disabled={sizing ? undefined : a.disabled} tabIndex={sizing ? -1 : undefined} onClick={sizing ? undefined : a.onClick}>{a.label}</Button>
+        disabled={sizing ? undefined : a.disabled} tabIndex={sizing ? -1 : undefined} onClick={sizing ? undefined : a.onClick}>
+        {/* a menu's label may give way to its icon on a phone (the menu keeps its name); measured the same way */}
+        {sizing && a.items ? <span className="docs-bar-lbl">{a.label}</span> : a.label}
+      </Button>
     );
   };
   const shown = actions.slice(0, fit);

@@ -3,7 +3,8 @@ import apiService from "../services/api.service";
 import { toast, reason } from "../ui/toast";
 import { useLiveReload } from "../ui/live";
 import { ago, fullDate } from "../ui/time";
-import { Chips, Empty, Group, Loading, Row, Status } from "../ui/kit";
+import "./documents/documents.css";
+import { Chips, Empty, Fold, Group, Loading, Row, Status } from "../ui/kit";
 
 const When = ({ t }) => <span className="docs-when" title={fullDate(t)}>{ago(t)}</span>;
 
@@ -35,11 +36,7 @@ const describe = (e) => {
 };
 
 const LISTS = [{ value: "history", label: "History" }, { value: "emails", label: "Sent emails" }, { value: "shares", label: "Shares" }];
-const EMPTY = {
-  history: ["Nothing has happened yet", "Uploads, changes and syncs from your tablet are listed here."],
-  emails: ["No emails sent yet", "Documents you send by email from the tablet are listed here."],
-  shares: ["Nothing shared yet", "To share a document, open its menu in My files and choose Share a copy."],
-};
+const EMPTY = { history: "Nothing has happened yet", emails: "No emails sent yet", shares: "Nothing shared yet" };
 
 // What happened to the documents, as the design draws it (docs/design/screens-more.js, activity): three lists picked
 // by chips, each a group of rows, newest first. The documents bar stays at the top while a long list scrolls.
@@ -60,11 +57,13 @@ export default function Activity() {
   const list = { history: events, emails, shares }[tab];
   const rows = !list ? null
     : tab === "history" ? list.map((e) => <Row key={e.id} icon={iconOf(e.kind)} title={describe(e)} meta={<When t={e.at} />} />)
-      : tab === "emails" ? list.map((m) => (
-        <Row key={m.id} icon="upload" title={m.subject}
-          sub={<><When t={m.at} />{[`To ${m.to.join(", ")}`, m.attachments.join(", "), m.ok ? "" : `Not sent: ${m.error}`].filter(Boolean).map((t) => ` · ${t}`).join("")}</>}
-          meta={<Status mood={m.ok ? "ok" : "bad"}>{m.ok ? "Sent" : "Not sent"}</Status>} />
-      ))
+      : tab === "emails" ? list.map((m) => {
+        const sub = <><When t={m.at} />{[`To ${m.to.join(", ")}`, m.attachments.join(", ")].filter(Boolean).map((t) => ` · ${t}`).join("")}</>;
+        // a failure is the state word; what the mail server said is folded under it
+        return m.ok
+          ? <Row key={m.id} icon="upload" title={m.subject} sub={sub} meta={<Status mood="ok">Sent</Status>} />
+          : <Fold key={m.id} icon="upload" title={m.subject} sub={sub} meta={<Status mood="bad">Not sent</Status>}><pre className="activity-why">{m.error}</pre></Fold>;
+      })
         : list.map((x, i) => <Row key={i} icon="users" title={x.name} sub={`From ${x.from} to ${x.to}`} meta={<When t={x.at} />} />);
 
   return (
@@ -72,7 +71,7 @@ export default function Activity() {
       <h1 className="sr-only">Activity</h1>
       <Chips label="Activity" options={LISTS} value={tab} onChange={setTab} />
       {!rows && <Loading rows={3} label="Loading the activity" />}
-      {rows && rows.length === 0 && <Group><Empty icon="activity" title={EMPTY[tab][0]}>{EMPTY[tab][1]}</Empty></Group>}
+      {rows && rows.length === 0 && <Group><Empty icon="activity" title={EMPTY[tab]} /></Group>}
       {rows && rows.length > 0 && <Group>{rows}</Group>}
     </div>
   );

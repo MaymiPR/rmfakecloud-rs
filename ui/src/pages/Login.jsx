@@ -49,7 +49,7 @@ export default function Login() {
   return (
     <main className="login si" id="main">
       <div className="si-card">
-        <div className="si-brand"><Logo size={28} />rmfakecloud</div>
+        <div className="si-brand"><Logo size={28} />rmfakecloud-rs</div>
         <h1>{creating ? "Make the first account" : "Sign in"}</h1>
         <p className="k-lead muted">{creating ? "It is the admin: it adds the other people and looks after the server." : "To your tablets, documents and connections."}</p>
         <form onSubmit={submit}>

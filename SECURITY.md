@@ -17,7 +17,7 @@ made public; the advisory then names the fixed version and credits the reporter,
 made is in [CONTRIBUTING.md](CONTRIBUTING.md#security-fixes).
 
 The image is `ghcr.io/maymipr/rmfakecloud-rs`, and each published image carries a GitHub build provenance attestation:
-`gh attestation verify oci://ghcr.io/maymipr/rmfakecloud-rs:latest --repo MaymiPR/rmfakecloud-rs`. No other image and no
+`gh attestation verify oci://ghcr.io/maymipr/rmfakecloud-rs:v1.2.0 --repo MaymiPR/rmfakecloud-rs`. No other image and no
 other download location is the project's.
 
 `.env` (with `JWT_SECRET_KEY` and any passwords) and the data folder are secrets: keep both readable by their owner

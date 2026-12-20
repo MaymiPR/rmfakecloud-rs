@@ -53,7 +53,7 @@ export default function KeepAwake({ device, link, busy, name }) {
   const unavailable = piece?.state === "unavailable";
   if ((s && !s.installed && unavailable) || NOT_RELEASED.test(failed)) {
     const why = !unavailable || !piece.pinned ? "Keep awake is not released yet." : "Keep awake is for the Paper Pro family.";
-    return <Row icon="sun" title="Keep awake" sub={`${WHAT} ${why}`} />;
+    return <Row icon="sun" title="Keep awake" sub={why} />;
   }
   if (failed) {
     return (
@@ -65,9 +65,9 @@ export default function KeepAwake({ device, link, busy, name }) {
   if (!s) return <Row icon="sun" title="Keep awake" sub="Reading the tablet." />;
   if (!s.installed) {
     return (
-      <Row icon="sun" title="Keep awake" sub={`${WHAT} Install Keep awake to use this.`} meta={<Status mood="none">Not installed</Status>}>
+      <Row icon="sun" title="Keep awake" meta={<Status mood="none">Not installed</Status>}>
         <Action spec={{
-          title: `Install Keep awake on ${name}?`, does: `Puts the Keep awake mod on the tablet, with its switch off. ${BATTERY} It also adds a Keep awake switch to the tablet's own Settings, Battery, which shows after its app next starts.`,
+          title: "Install Keep awake?", does: `${WHAT} Puts the Keep awake mod on the tablet, with its switch off. ${BATTERY} It also adds a Keep awake switch to the tablet's own Settings, Battery, which shows after reMarkable UI next starts.`,
           tablet: "No restart. A few seconds.", go: "Install", steps: ["Installing Keep awake"],
           run: () => installKeepAwake(id).then(read).then(() => ({ done: "Keep awake installed", sub: "Turn its switch on when you want it." })),
           failed: (e) => (NOT_RELEASED.test(reason(e)) ? "Keep awake is not released yet." : `Could not install Keep awake: ${reason(e)}`),
@@ -79,7 +79,7 @@ export default function KeepAwake({ device, link, busy, name }) {
   }
   if (s.repair) {
     return (
-      <Row icon="sun" title="Keep awake" sub="A software update took its service away. Repair sets it up again." meta={<Status mood="warn">Needs a repair</Status>}>
+      <Row icon="sun" title="Keep awake" meta={<Status mood="warn">Needs a repair</Status>}>
         <Action spec={{
           title: "Repair Keep awake?", does: "Sets its service up again on the tablet. The switch keeps its setting.",
           tablet: "No restart. A few seconds.", go: "Repair", steps: ["Repairing Keep awake"],
@@ -90,17 +90,19 @@ export default function KeepAwake({ device, link, busy, name }) {
       </Row>
     );
   }
-  return (
-    <Row icon="sun" title="Keep awake" sub={`${holdWords(s)} ${BATTERY}`} meta={<Status mood={s.holding ? "ok" : "none"}>{s.holding ? "Awake" : "Off"}</Status>}>
-      <Action spec={{
-        title: `Remove Keep awake from ${name}?`, does: "Takes the mod off the tablet, its switch with it. The tablet sleeps as it did before.",
-        tablet: "No restart. Its switch in Settings, Battery goes after its app next starts.", danger: true, go: "Remove", steps: ["Removing Keep awake"],
-        run: () => removeKeepAwake(id).then(read).then(() => ({ done: "Keep awake removed" })),
-      }}>
-        {(press) => <Button small disabled={busy || asking} onClick={press}>Remove</Button>}
-      </Action>
-      {/* the switch last, so it sits where the other rows' buttons end */}
+  // Remove on a row of its own under the switch, so a press that misses the switch never opens it
+  return (<>
+    <Row icon="sun" title="Keep awake" sub={s.holding && !(s.reasons || []).includes("switch") ? holdWords(s) : ""} meta={<Status mood={s.holding ? "ok" : "none"}>{s.holding ? "Awake" : "Off"}</Status>}>
       <Switch label="Keep awake" checked={s.switch === "on"} disabled={busy || asking} onChange={flip} />
     </Row>
-  );
+    <Row title="Remove Keep awake">
+      <Action spec={{
+        title: "Remove Keep awake?", does: "Takes the mod off the tablet, its switch with it. The tablet sleeps as it did before.",
+        tablet: "No restart. Its switch in Settings, Battery goes after reMarkable UI next starts.", danger: true, go: "Remove", steps: ["Removing Keep awake"],
+        run: () => removeKeepAwake(id).then(read).then(() => ({ done: "Keep awake removed" })),
+      }}>
+        {(press) => <Button small variant="danger" disabled={busy || asking} onClick={press}>Remove</Button>}
+      </Action>
+    </Row>
+  </>);
 }
