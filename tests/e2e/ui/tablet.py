@@ -2131,7 +2131,7 @@ link_ran.clear()
 narrow = {}
 for w in (375, 790, 1280):
     page.set_viewport_size({"width": w, "height": 800})
-    narrow[w] = srv("rmConverter").locator(".main").evaluate("e => e.getBoundingClientRect().width")
+    narrow[w] = srv("rmConverter").locator(":scope > .main").evaluate("e => e.getBoundingClientRect().width")
 check(all(v > 80 for v in narrow.values()), "a Server package's name keeps its width beside a press's result: %s" % narrow)
 page.set_viewport_size({"width": 1280, "height": 800})
 # an action of a package that runs, read from the server: its row says so, from any page, and its buttons are off
@@ -2141,11 +2141,11 @@ mods_ready["body"] = json.dumps({**ready_base, "goodTime": False, "reason": "Ano
 page.reload()
 page.wait_for_selector(".mods-row", timeout=15000)
 page.get_by_role("button", name=re.compile("^Server packages")).click()
-srv("Tailscale").locator(".m", has_text="Installing").wait_for(timeout=15000)
+srv("Tailscale").locator(":scope > .m", has_text="Installing").wait_for(timeout=15000)
 offs = srv("Tailscale").get_by_role("button").evaluate_all("bs => bs.map(b => b.disabled)")
 check(offs and all(offs), "while its install runs, Tailscale's row says Installing and its buttons are off: %s" % offs)
-check("12.0 of 30.0 MB sent" in srv("Tailscale").locator(".m").inner_text(), "the row says the bytes sent: %s" % srv("Tailscale").locator(".m").inner_text())
-check(srv("rmConverter").locator(".m", has_text="Installing").count() == 0, "another package's row does not say Installing")
+check("12.0 of 30.0 MB sent" in srv("Tailscale").locator(":scope > .m").inner_text(), "the row says the bytes sent: %s" % srv("Tailscale").locator(":scope > .m").inner_text())
+check(srv("rmConverter").locator(":scope > .m", has_text="Installing").count() == 0, "another package's row does not say Installing")
 mods_ready["body"] = json.dumps(ready_base)
 page.unroute("**/ui/api/tablets")
 mine["pieces"] = had_pieces
