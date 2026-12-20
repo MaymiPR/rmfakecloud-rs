@@ -27,7 +27,7 @@ restore=/home/root/.vellum/bin/mount-restore
 mods=/home/root/xovi/start
 conf=/home/root/.config/remarkable/xochitl.conf
 tripletap=/home/root/xovi-tripletap
-# the Rust tools that take the place of the two above (rmfakecloud-proxy-rs, xovi-tripletap-rs): each is one program
+# the Rust tools that take the place of the two above (rmfakecloud-proxy-rs, rmTripletap): each is one program
 # that is its own installer, with a status line for scripts (docs/INTERFACE.md in each repository). The proxy's
 # proxy.yml is its own (the Go installer never writes one); the shell triple-tap has no file named xovi-tripletap.
 proxy_rs=/home/root/rmfakecloud/rmfakecloud-proxy
@@ -522,7 +522,7 @@ upstream() {
 not_over_rs() {
     case $1 in
         proxy) if rs_proxy; then echo "homecloud-link: rmfakecloud-proxy-rs is on the tablet: the Go proxy does not replace it" >&2; exit 5; fi ;;
-        tripletap) if rs_tripletap; then echo "homecloud-link: xovi-tripletap-rs is on the tablet: the shell triple-tap does not replace it" >&2; exit 5; fi ;;
+        tripletap) if rs_tripletap; then echo "homecloud-link: rmTripletap is on the tablet: the shell triple-tap does not replace it" >&2; exit 5; fi ;;
     esac
 }
 # whether the tablet has xovi, whose start loads the mods
@@ -897,7 +897,7 @@ case $action in
         ;;
     rs-file)
         # one Rust tool's program, from the input, into the link's own folder: only a build this link pins
-        # (rmfakecloud-proxy-rs and xovi-tripletap-rs 1.0.0, aarch64 for the Paper Pro family and armv7 for
+        # (rmfakecloud-proxy-rs and rmTripletap 1.0.0, aarch64 for the Paper Pro family and armv7 for
         # reMarkable 1 and 2). It is run from there by rs-proxy and rs-tripletap install, whose own install copies it
         # into its place; nothing else runs it.
         mkdir -p "$staged"
@@ -1016,7 +1016,7 @@ case $action in
         echo "homecloud-link rs-proxy $line mods=$(loaded)$crashed"
         ;;
     rs-tripletap)
-        # triple-tap by xovi-tripletap-rs's own commands: install (by the pinned build rs-file kept, which copies
+        # triple-tap by rmTripletap's own commands: install (by the pinned build rs-file kept, which copies
         # itself into its place beside the shell version's files and puts its own service in place of theirs; with
         # none kept, by the one in place), repair (its service back after a software update) or uninstall. It never
         # stops the interface, so no guard. Only a build this link pins is run.
@@ -1026,7 +1026,7 @@ case $action in
             ! pinned_rs "$staged/xovi-tripletap" xovi-tripletap || bin=$staged/xovi-tripletap
         fi
         if [ "$bin" = "$tripletap_rs" ]; then
-            rs_tripletap || { echo "homecloud-link: xovi-tripletap-rs is not on the tablet" >&2; exit 1; }
+            rs_tripletap || { echo "homecloud-link: rmTripletap is not on the tablet" >&2; exit 1; }
             pinned_rs "$tripletap_rs" xovi-tripletap || { echo "homecloud-link: the tablet's xovi-tripletap is not a build this server knows" >&2; exit 5; }
         fi
         if ! said=$("$bin" "$arg" </dev/null 2>&1); then
@@ -1036,7 +1036,7 @@ case $action in
         line=$(printf '%s\n' "$said" | tail -n 1)
         case "$line " in
             "xovi-tripletap "*" restart="*) ;;
-            *) echo "homecloud-link: xovi-tripletap-rs did not say how it went" >&2; exit 4 ;;
+            *) echo "homecloud-link: rmTripletap did not say how it went" >&2; exit 4 ;;
         esac
         rm -f "$staged/xovi-tripletap"
         echo "homecloud-link rs-tripletap $line"

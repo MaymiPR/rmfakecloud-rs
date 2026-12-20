@@ -499,7 +499,7 @@ pub enum Action {
     Reapply,
     /// xovi-tripletap: pressing the power button three times starts xovi again, so the mods come back.
     InstallTripletap,
-    /// xovi-tripletap-rs taken off the tablet by its own uninstall: its service and its folder; the interface stays.
+    /// rmTripletap taken off the tablet by its own uninstall: its service and its folder; the interface stays.
     RemoveTripletap,
     /// rmObsidian's menu entry with its config.qml (a new token) and icons: Send to vault and Convert in the More menu.
     InstallObsidian,
@@ -2854,7 +2854,7 @@ impl Links {
                     }))
                 }
                 Action::InstallTripletap if rs => {
-                    // xovi-tripletap-rs never stops the interface, so it needs no steady one
+                    // rmTripletap never stops the interface, so it needs no steady one
                     let t = &rstools::TRIPLETAP;
                     let had = pieces(&mut conn).await?;
                     let delivered = deliver_rs(&mut conn, t, &info.board, &had).await?;
@@ -3564,7 +3564,7 @@ fn wants_repair(had: &std::collections::BTreeMap<String, String>, key: &str) -> 
     had.get(key).is_some_and(|v| v.ends_with("+repair"))
 }
 
-/// One command of xovi-tripletap-rs through the dispatcher (`rs-tripletap`), and its documented last line read: the
+/// One command of rmTripletap through the dispatcher (`rs-tripletap`), and its documented last line read: the
 /// dispatcher's whole answer after its first words. A build this server does not pin is refused untouched.
 async fn rs_tool(conn: &mut Conn, action: &str, command: &str, tool: &rstools::Tool) -> Result<String, LinkError> {
     let out = conn.run(&format!("{action} {command}"), b"").await?;

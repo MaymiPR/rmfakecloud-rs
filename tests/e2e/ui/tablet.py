@@ -496,13 +496,13 @@ page.unroute("**/actions/install-patches*")
 # install or repair, and the triple-tap that wants its repair shows Update, which runs it, and Remove, its uninstall
 original = dict(mine["pieces"])
 mine["pieces"].update({"proxy": {"state": "current", "installed": "1.0.0", "pinned": "1.0.0", "tool": "rmfakecloud-proxy-rs"},
-                       "tripletap": {"state": "update", "installed": "1.0.0", "pinned": "1.0.0", "tool": "xovi-tripletap-rs", "repair": True}})
+                       "tripletap": {"state": "update", "installed": "1.0.0", "pinned": "1.0.0", "tool": "rmTripletap", "repair": True}})
 tab = folder("Tools")
 tools_text("By rmfakecloud-proxy-rs.")
 check(TOOLS_ROW("Cloud proxy").get_by_role("button").count() == 0 and "Version 1.0.0." in TOOLS_ROW("Cloud proxy").text_content() and tbuttons("Reconnect") == ["Reconnect"],
       "the Rust proxy shows its own version, and Reconnect runs its own install or repair")
 tools_text("A software update took its system files: Update puts them back.")
-check(sorted(tbuttons("Triple-tap")) == ["Remove", "Update"] and "By xovi-tripletap-rs." in TOOLS_ROW("Triple-tap").text_content(),
+check(sorted(tbuttons("Triple-tap")) == ["Remove", "Update"] and "By rmTripletap." in TOOLS_ROW("Triple-tap").text_content(),
       "the Rust triple-tap that wants its repair shows Update and Remove: %s" % tbuttons("Triple-tap"))
 TOOLS_ROW("Triple-tap").get_by_role("button", name="Remove").click()
 asked = page.locator("dialog[open]").inner_text()

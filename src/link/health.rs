@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn a_rust_tool_is_repaired_by_its_own_button_and_a_stopped_interface_is_restarted() {
-        let link = json!({"current": true, "pieces": {"proxy": {"state": "update", "tool": "rmfakecloud-proxy-rs", "repair": true}, "tripletap": {"state": "update", "tool": "xovi-tripletap-rs", "repair": true}},
+        let link = json!({"current": true, "pieces": {"proxy": {"state": "update", "tool": "rmfakecloud-proxy-rs", "repair": true}, "tripletap": {"state": "update", "tool": "rmTripletap", "repair": true}},
             "system": {"mods": "none", "qrr": "yes", "hashtab": "no"}});
         assert_eq!(ids(link.clone()), ["proxy-repair", "tripletap-repair", "interface-stopped", "hashtable-missing"]);
         let found = findings(&link);

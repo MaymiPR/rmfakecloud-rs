@@ -1,5 +1,5 @@
 //! The owner's Rust tools, which the tablet link installs in place of ddvk's Go proxy and rmitchellscott's shell
-//! triple-tap: rmfakecloud-proxy-rs and xovi-tripletap-rs, each one static program that is its own installer
+//! triple-tap: rmfakecloud-proxy-rs and rmTripletap, each one static program that is its own installer
 //! (`install`, `repair`, `status`, `uninstall`), with lines for scripts that each repository's `docs/INTERFACE.md`
 //! keeps stable from 1.0.0 on. Each program is downloaded from its GitHub release when it is needed, never kept in
 //! this repository or the image, through the server's outbound guard, and checked against the sha256 pinned here
@@ -35,7 +35,7 @@ pub const PROXY: Tool = Tool {
 
 pub const TRIPLETAP: Tool = Tool {
     name: "xovi-tripletap",
-    repository: "xovi-tripletap-rs",
+    repository: "rmTripletap",
     version: "1.0.0",
     builds: &[
         ("aarch64", "d9843bb51e6c5bbe8ba56d4804b2d3d0f9d610c56d646caf1fc009b15ca9153d"),
@@ -153,7 +153,7 @@ mod tests {
         assert_eq!(TRIPLETAP.for_board("reMarkable 2.0"), Some(("armv7", TRIPLETAP.builds[1].1)));
         assert_eq!(PROXY.for_board("something else"), None);
         assert_eq!(PROXY.url("aarch64"), "https://github.com/MaymiPR/rmfakecloud-proxy-rs/releases/download/v1.0.0/rmfakecloud-proxy-1.0.0-aarch64");
-        assert_eq!(TRIPLETAP.url("armv7"), "https://github.com/MaymiPR/xovi-tripletap-rs/releases/download/v1.0.0/xovi-tripletap-1.0.0-armv7");
+        assert_eq!(TRIPLETAP.url("armv7"), "https://github.com/MaymiPR/rmTripletap/releases/download/v1.0.0/xovi-tripletap-1.0.0-armv7");
         // the dispatcher runs only the builds pinned here, and pins no other
         let dispatcher = include_str!("../../tablet/link.sh");
         let body = dispatcher.split("pinned_rs() {").nth(1).unwrap().split("\n}").next().unwrap();

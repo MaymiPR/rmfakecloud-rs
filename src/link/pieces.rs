@@ -26,7 +26,7 @@ const RMOBSIDIAN_OLDER: &[(&str, &str)] = &[
 
 /// The Rust tools by their repositories' names.
 pub const RUST_PROXY: &str = "rmfakecloud-proxy-rs";
-pub const RUST_TRIPLETAP: &str = "xovi-tripletap-rs";
+pub const RUST_TRIPLETAP: &str = "rmTripletap";
 
 /// The Rust tool on the tablet that does a piece's work (`proxy` or `tripletap`), by what the tablet said: the server
 /// never runs the Go proxy's installer or the shell triple-tap over it.
@@ -44,7 +44,7 @@ pub struct Piece {
     pub installed: String,
     /// The version this server installs.
     pub pinned: String,
-    /// The Rust tool that does this piece's work on the tablet (rmfakecloud-proxy-rs, xovi-tripletap-rs), when it is
+    /// The Rust tool that does this piece's work on the tablet (rmfakecloud-proxy-rs, rmTripletap), when it is
     /// there: the server never replaces it with the Go proxy or the shell triple-tap.
     #[serde(skip_serializing_if = "str::is_empty")]
     pub tool: &'static str,
@@ -136,7 +136,7 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
                 "none" | "" => Piece::new("none", "", tripletap::VERSION),
                 v if v == tripletap::VERSION => Piece::new("current", v, tripletap::VERSION),
                 // a dispatcher before 49 says only the version.txt: the shell triple-tap's versions start with a v
-                // (its tags), xovi-tripletap-rs writes its bare version
+                // (its tags), rmTripletap writes its bare version
                 v if !v.starts_with('v') && get("tripletaprs").is_none() => Piece::rust(RUST_TRIPLETAP, v),
                 // a version is all the tablet says of it: any other one is the update to this server's
                 v => Piece::new("update", v, tripletap::VERSION),

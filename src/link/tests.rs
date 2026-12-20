@@ -67,7 +67,7 @@ struct State {
     proxyrs_restarts: bool,
     /// its install fails midway, and the dispatcher puts its settings before back
     proxyrs_fails: bool,
-    /// xovi-tripletap-rs on the tablet, as `pieces` says its version (empty: not there); the pinned builds the link
+    /// rmTripletap on the tablet, as `pieces` says its version (empty: not there); the pinned builds the link
     /// kept (`rs-file`), by name; and every rs-proxy and rs-tripletap command that ran
     tripletaprs: &'static str,
     rs_files: Vec<String>,
@@ -424,7 +424,7 @@ impl Tablet {
                     let verb = c.split(' ').nth(1).unwrap_or("");
                     let kept = verb == "install" && st.rs_files.iter().any(|f| f == "xovi-tripletap");
                     if !kept && st.tripletaprs.is_empty() {
-                        return (1, String::new(), "homecloud-link: xovi-tripletap-rs is not on the tablet\n".into());
+                        return (1, String::new(), "homecloud-link: rmTripletap is not on the tablet\n".into());
                     }
                     st.rs_ran.push(c.to_string());
                     let word = match verb {
@@ -1403,7 +1403,7 @@ async fn triple_tap_is_installed_from_its_pinned_files_and_shows_its_version() {
     let (address, state) = tablet_with(host_key(3), "SSH-2.0-dropbear_2025.89", false, DISPATCHER_VERSION).await;
     links.probe(DEVICE, &address).await.unwrap();
     assert_eq!(confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap().tripletap, "", "not installed yet");
-    // xovi-tripletap-rs's pinned build, as if downloaded (the tests reach no network)
+    // rmTripletap's pinned build, as if downloaded (the tests reach no network)
     let (_, sum) = super::rstools::TRIPLETAP.for_board("reMarkable Chiappa").unwrap();
     super::rstools::preload(sum, b"made up triple-tap");
     // it never stops the interface, so a failing one does not hold it back, and nothing restarts
