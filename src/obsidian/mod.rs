@@ -33,7 +33,8 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 /// A pass at least this often, whatever else happens.
@@ -135,7 +136,7 @@ struct Outcome {
 
 impl Runner {
     fn outcome(&self, request: &str, id: &str, to: &str, state: &'static str, message: String) {
-        let mut all = self.outcomes.lock().unwrap();
+        let mut all = self.outcomes.lock();
         all.retain(|o| o.request != request);
         all.push(Outcome { request: request.into(), id: id.into(), to: to.into(), state, message });
         let over = all.len().saturating_sub(OUTCOMES_KEPT);
@@ -152,18 +153,18 @@ impl Runner {
     }
 
     fn menu_asked(&self, what: &'static str) {
-        *self.menu.lock().unwrap() = Some((chrono::Utc::now().timestamp(), what));
+        *self.menu.lock() = Some((chrono::Utc::now().timestamp(), what));
     }
 
     /// Marks the document as being switched, until what is returned is dropped. None: it is being switched already.
     fn begin_switch(&self, id: &str) -> Option<Switching<'_>> {
-        self.switching.lock().unwrap().insert(id.to_string()).then(|| Switching(self, id.to_string()))
+        self.switching.lock().insert(id.to_string()).then(|| Switching(self, id.to_string()))
     }
 }
 
 impl Drop for Switching<'_> {
     fn drop(&mut self) {
-        self.0.switching.lock().unwrap().remove(&self.1);
+        self.0.switching.lock().remove(&self.1);
     }
 }
 
@@ -191,8 +192,7 @@ impl Manager {
     }
 
     fn config(&self, uid: &str) -> Option<Config> {
-        let p = self.dir(uid).ok()?.join("config.json");
-        serde_json::from_slice(&std::fs::read(p).ok()?).ok()
+        crate::kept::load(&self.dir(uid).ok()?.join("config.json")).ok().flatten()
     }
 
     fn save_config(&self, uid: &str, c: &Config) -> anyhow::Result<()> {
@@ -204,7 +204,7 @@ impl Manager {
     }
 
     fn runner(&self, uid: &str) -> Option<Arc<Runner>> {
-        self.runners.lock().unwrap().get(uid).cloned()
+        self.runners.lock().get(uid).cloned()
     }
 
     /// Whether the user linked a vault.
@@ -218,7 +218,7 @@ impl Manager {
         let r = self.runner(uid).ok_or_else(|| anyhow::anyhow!("Obsidian is not set up for this account"))?;
         let mut g = tokio::time::timeout(Duration::from_secs(120), r.engine.lock()).await.map_err(|_| anyhow::anyhow!("the Obsidian sync is busy; try again in a moment"))?;
         let Some(e) = g.as_mut() else {
-            anyhow::bail!("{}", r.error.lock().unwrap().clone().unwrap_or_else(|| "the vault is not open yet".into()))
+            anyhow::bail!("{}", r.error.lock().clone().unwrap_or_else(|| "the vault is not open yet".into()))
         };
         e.refresh_index().await.map_err(|x| anyhow::anyhow!("the Obsidian vault cannot be read: {x:#}"))?;
         f(e).await
@@ -240,7 +240,7 @@ impl Manager {
         let r = self.runner(uid).ok_or_else(|| anyhow::anyhow!("Obsidian is not set up for this account"))?;
         let mut g = tokio::time::timeout(Duration::from_secs(120), r.engine.lock()).await.map_err(|_| anyhow::anyhow!("the Obsidian sync is busy; try again in a moment"))?;
         let Some(e) = g.as_mut() else {
-            anyhow::bail!("{}", r.error.lock().unwrap().clone().unwrap_or_else(|| "the vault is not open yet".into()))
+            anyhow::bail!("{}", r.error.lock().clone().unwrap_or_else(|| "the vault is not open yet".into()))
         };
         e.begin(format!("email {}", request_id()));
         e.audit(format!("asked for: {asked}"));
@@ -249,7 +249,7 @@ impl Manager {
             e.say(format!("Inbox: what the reMarkable sent could not be written: {x:#}"));
         }
         e.save_state();
-        *r.status.lock().unwrap() = e.status.clone();
+        *r.status.lock() = e.status.clone();
         drop(g);
         r.wake.notify_one();
         out
@@ -270,7 +270,7 @@ impl Manager {
                     Ok(ev) if ev.kind == crate::events::SYNC || ev.kind.starts_with("doc.") => {
                         if let Some(r) = me.runner(&ev.uid) {
                             if ev.kind == crate::events::SYNC {
-                                *r.synced.lock().unwrap() = Some(std::time::Instant::now());
+                                *r.synced.lock() = Some(std::time::Instant::now());
                             }
                             tokio::spawn(async move {
                                 tokio::time::sleep(AFTER_SYNC).await;
@@ -287,16 +287,25 @@ impl Manager {
 
     fn launch(self: &Arc<Self>, uid: &str) {
         let r = Arc::new(Runner::new(uid));
-        if let Some(old) = self.runners.lock().unwrap().insert(uid.to_string(), r.clone()) {
+        if let Some(old) = self.runners.lock().insert(uid.to_string(), r.clone()) {
             old.stop.store(true, Ordering::SeqCst);
             old.wake.notify_one();
         }
         let me = self.clone();
-        tokio::spawn(async move { me.run(r).await });
+        tokio::spawn(async move {
+            // a pass that panics ends the run; the runner starts again from what is on disk, after a pause
+            while crate::supervise::pass("obsidian", me.clone().run(r.clone())).await.is_none() {
+                *r.engine.lock().await = None;
+                *r.error.lock() = Some("a pass stopped on an error of this server; it starts again".into());
+                if r.stop.load(Ordering::SeqCst) {
+                    break;
+                }
+            }
+        });
     }
 
     fn stop(&self, uid: &str) {
-        if let Some(r) = self.runners.lock().unwrap().remove(uid) {
+        if let Some(r) = self.runners.lock().remove(uid) {
             r.stop.store(true, Ordering::SeqCst);
             r.wake.notify_one();
         }
@@ -314,11 +323,11 @@ impl Manager {
                     let state = self.dir(&r.uid).map(|d| d.join("state.json")).unwrap_or_default();
                     match Engine::open(self.st.clone(), self.hub.clone(), Some(self.db.clone()), &r.uid, cfg.link, state).await {
                         Ok(e) => {
-                            *r.generation.lock().unwrap() = Some(e.vault.generation).filter(|g| *g > 0);
+                            *r.generation.lock() = Some(e.vault.generation).filter(|g| *g > 0);
                             *guard = Some(e);
                         }
                         Err(e) => {
-                            *r.error.lock().unwrap() = Some(format!("the vault cannot be reached: {e}"));
+                            *r.error.lock() = Some(format!("the vault cannot be reached: {e}"));
                             drop(guard);
                             tokio::select! { _ = r.wake.notified() => {}, _ = tokio::time::sleep(Duration::from_secs(60)) => {} }
                             continue;
@@ -327,18 +336,18 @@ impl Manager {
                 }
                 let e = guard.as_mut().unwrap();
                 carry_out_held(&r, &self.hub, e).await;
-                e.menu = r.menu.lock().unwrap().map(|(at, what)| (at, what.to_string()));
+                e.menu = r.menu.lock().map(|(at, what)| (at, what.to_string()));
                 r.passing.store(true, Ordering::SeqCst);
                 let res = e.run_once().await;
                 r.passing.store(false, Ordering::SeqCst);
                 match res {
                     Ok(()) => {
-                        *r.error.lock().unwrap() = None;
-                        *r.last_ok.lock().unwrap() = Some(std::time::Instant::now());
+                        *r.error.lock() = None;
+                        *r.last_ok.lock() = Some(std::time::Instant::now());
                         let url = self.config(&r.uid).map(|c| c.heartbeat).unwrap_or_default();
-                        let due = r.beat.lock().unwrap().is_none_or(|t| t.elapsed() >= Duration::from_secs(60));
+                        let due = r.beat.lock().is_none_or(|t| t.elapsed() >= Duration::from_secs(60));
                         if !url.is_empty() && due {
-                            *r.beat.lock().unwrap() = Some(std::time::Instant::now());
+                            *r.beat.lock() = Some(std::time::Instant::now());
                             let reach = reach(&self.st, &r.uid);
                             tokio::spawn(async move {
                                 // the address is the account's to set: it is held to what the account may reach.
@@ -355,11 +364,11 @@ impl Manager {
                         }
                     }
                     Err(err) => {
-                        *r.error.lock().unwrap() = Some(format!("{err:#}"));
+                        *r.error.lock() = Some(format!("{err:#}"));
                         e.failed(&err).await;
                     }
                 }
-                *r.status.lock().unwrap() = e.status.clone();
+                *r.status.lock() = e.status.clone();
                 if let Some(s) = e.next_due() {
                     wait = wait.min(Duration::from_secs_f64(s.clamp(0.5, 120.0)));
                 }
@@ -395,10 +404,10 @@ impl Manager {
 /// Carries out the held switches that are due, each with the account's documents as the reMarkable last sent them.
 async fn carry_out_held(r: &Runner, hub: &crate::hub::Hub, e: &mut Engine) {
     let now = std::time::Instant::now();
-    let synced = *r.synced.lock().unwrap();
+    let synced = *r.synced.lock();
     let traffic = hub.traffic(&r.uid);
     let due: Vec<(Held, &str)> = {
-        let mut held = r.held.lock().unwrap();
+        let mut held = r.held.lock();
         let mut due = Vec::new();
         for h in std::mem::take(&mut *held) {
             match held_due(h.at, synced, traffic, now) {
@@ -438,7 +447,7 @@ async fn carry_out_held(r: &Runner, hub: &crate::hub::Hub, e: &mut Engine) {
                 r.outcome(request, &h.id, &h.to, "failed", format!("{x:#}"));
             }
         }
-        r.switching.lock().unwrap().remove(&h.id);
+        r.switching.lock().remove(&h.id);
         e.save_state();
     }
 }
@@ -463,10 +472,10 @@ async fn overview(State(app): State<S>, web: Web) -> Response {
         "connected": true,
         "vault": {"address": host_of(&cfg.link.couchdb_uri), "database": cfg.link.couchdb_dbname, "encrypted": cfg.link.encrypt, "hiddenPaths": cfg.link.use_path_obfuscation},
         "switch": {"url": switch_url(&app), "token": !cfg.token_sha256.is_empty(),
-            "lastAsked": r.as_ref().and_then(|r| *r.menu.lock().unwrap()).map(|(at, what)| json!({"at": at, "what": what}))},
+            "lastAsked": r.as_ref().and_then(|r| *r.menu.lock()).map(|(at, what)| json!({"at": at, "what": what}))},
         "heartbeat": cfg.heartbeat,
         "importFiles": app.st.get_user(&web.uid).map(|u| crate::integrations::vault_files(&u)).unwrap_or(false),
-        "error": r.as_ref().and_then(|r| r.error.lock().unwrap().clone()),
+        "error": r.as_ref().and_then(|r| r.error.lock().clone()),
     });
     let Some(r) = r else { return Json(out).into_response() };
     // the engine is busy during a pass: then the last status stands
@@ -487,7 +496,7 @@ async fn overview(State(app): State<S>, web: Web) -> Response {
             }
         }
         Err(_) => {
-            out["status"] = r.status.lock().unwrap().clone();
+            out["status"] = r.status.lock().clone();
             out["busy"] = true.into();
         }
     }
@@ -565,7 +574,7 @@ async fn disconnect(State(app): State<S>, web: Web) -> Response {
 async fn with_engine<T>(app: &S, uid: &str, asked: &str, f: impl AsyncFnOnce(&mut Engine) -> anyhow::Result<T>) -> Result<T, Response> {
     let Some(r) = app.obsidian.runner(uid) else { return Err(err(StatusCode::CONFLICT, "Obsidian is not set up")) };
     let mut g = r.engine.lock().await;
-    let Some(e) = g.as_mut() else { return Err(err(StatusCode::SERVICE_UNAVAILABLE, r.error.lock().unwrap().clone().unwrap_or_else(|| "the vault is not open yet".into()))) };
+    let Some(e) = g.as_mut() else { return Err(err(StatusCode::SERVICE_UNAVAILABLE, r.error.lock().clone().unwrap_or_else(|| "the vault is not open yet".into()))) };
     e.begin(format!("web {}", request_id()));
     e.audit(format!("asked for: {asked}"));
     let out = f(e).await;
@@ -573,7 +582,7 @@ async fn with_engine<T>(app: &S, uid: &str, asked: &str, f: impl AsyncFnOnce(&mu
         e.audit(format!("refused: {x:#}"));
     }
     e.save_state();
-    *r.status.lock().unwrap() = e.status.clone();
+    *r.status.lock() = e.status.clone();
     drop(g);
     r.wake.notify_one();
     out.map_err(|x| err(StatusCode::BAD_REQUEST, format!("{x:#}")))
@@ -833,7 +842,7 @@ pub fn waits_for_owner(app: &S, uid: &str) -> (Vec<String>, usize) {
             return (e.state.conflicts.iter().map(|c| c.note.clone()).collect(), e.state.waiting.as_ref().map_or(0, |w| w.count));
         }
     }
-    let status = r.status.lock().unwrap().clone();
+    let status = r.status.lock().clone();
     let notes = status["conflicts"].as_array().map(|l| l.iter().filter_map(|c| c["note"].as_str().map(String::from)).collect()).unwrap_or_default();
     (notes, status["waiting"]["count"].as_u64().unwrap_or(0) as usize)
 }
@@ -900,7 +909,7 @@ async fn tablet_switch_outcome(State(app): State<S>, headers: HeaderMap, axum::e
         Ok(x) => x,
         Err(resp) => return resp,
     };
-    let found = r.outcomes.lock().unwrap().iter().find(|o| o.request == request).cloned();
+    let found = r.outcomes.lock().iter().find(|o| o.request == request).cloned();
     match found {
         Some(o) => {
             let mut v = serde_json::to_value(&o).unwrap_or_default();
@@ -952,7 +961,7 @@ fn menu_user(app: &S, headers: &HeaderMap) -> Result<(String, Arc<Runner>), Resp
     }
     let hash = sha256(&token);
     let m = &app.obsidian;
-    let users: Vec<String> = m.runners.lock().unwrap().keys().cloned().collect();
+    let users: Vec<String> = m.runners.lock().keys().cloned().collect();
     let Some(uid) = users.into_iter().find(|u| m.config(u).is_some_and(|c| !c.token_sha256.is_empty() && c.token_sha256 == hash)) else {
         // the tablet link shows a token refused again and again on the tablet's page
         crate::link::note_refused("rmobsidian");
@@ -1034,23 +1043,23 @@ async fn tablet_switch(State(app): State<S>, headers: HeaderMap, body: Bytes) ->
     }
     e.save_state();
     e.write_status().await;
-    *r.status.lock().unwrap() = e.status.clone();
+    *r.status.lock() = e.status.clone();
     drop(g);
     drop(place);
     if let Ok(Some((mode, true, _))) = &res {
         // the document stays marked as being switched until the held switch is carried out
-        r.switching.lock().unwrap().insert(id.clone());
+        r.switching.lock().insert(id.clone());
         r.outcome(&request, &id, mode, "held", "switching once the reMarkable has synced".into());
-        r.held.lock().unwrap().push(Held { id: id.clone(), to: mode.clone(), at, rid });
+        r.held.lock().push(Held { id: id.clone(), to: mode.clone(), at, rid });
         // the runner is woken as soon as the switch is due, not with the next pass
         let (r, hub) = (r.clone(), app.hub.clone());
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(HELD_TICK).await;
-                let synced = *r.synced.lock().unwrap();
+                let synced = *r.synced.lock();
                 let traffic = hub.traffic(&r.uid);
                 let now = std::time::Instant::now();
-                let waiting = r.held.lock().unwrap().iter().any(|h| h.at == at);
+                let waiting = r.held.lock().iter().any(|h| h.at == at);
                 if !waiting || held_due(at, synced, traffic, now).is_some() {
                     break;
                 }
@@ -1106,12 +1115,12 @@ async fn tablet_status(State(app): State<S>, headers: HeaderMap) -> Response {
             Ok(g) => (g.as_ref().map(|e| e.settings.paused), g.is_some()),
             // a pass, or the first opening of the vault: open once a pass has told how things stand
             Err(_) => {
-                let status = r.status.lock().unwrap();
+                let status = r.status.lock();
                 (status["paused"].as_bool(), !status.is_null())
             }
         };
         v["paused"] = paused.unwrap_or(false).into();
-        v["livesync"] = livesync_state(open, r.passing.load(Ordering::SeqCst), r.error.lock().unwrap().is_some(), *r.last_ok.lock().unwrap(), *r.generation.lock().unwrap());
+        v["livesync"] = livesync_state(open, r.passing.load(Ordering::SeqCst), r.error.lock().is_some(), *r.last_ok.lock(), *r.generation.lock());
     }
     no_store(Json(v).into_response())
 }
@@ -1171,7 +1180,7 @@ async fn tablet_pause(State(app): State<S>, headers: HeaderMap, body: Bytes) -> 
         e.audit(format!("refused: {x:#}"));
     }
     e.save_state();
-    *r.status.lock().unwrap() = e.status.clone();
+    *r.status.lock() = e.status.clone();
     drop(g);
     r.wake.notify_one();
     match res {
@@ -1223,7 +1232,7 @@ async fn tablet_archive(State(app): State<S>, headers: HeaderMap, body: Bytes) -
     e.save_state();
     e.acc.notify();
     e.write_status().await;
-    *r.status.lock().unwrap() = e.status.clone();
+    *r.status.lock() = e.status.clone();
     drop(g);
     r.wake.notify_one();
     match res {

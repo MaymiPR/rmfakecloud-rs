@@ -24,7 +24,7 @@ export default function Health({ device, busy, onGo }) {
   const problems = r?.problems || [];
   const sub = state.running ? "Reading the tablet. Nothing on it changes."
     : r ? `Checked ${ago(r.checkedAt)}: ${problems.length === 0 ? "all is well" : problems.length === 1 ? "1 problem, with its fix" : `${problems.length} problems, each with its fix`}.`
-      : "Finds what is wrong and offers the one fix. Nothing on the tablet changes.";
+      : "";
   const fix = (p) => {
     const f = p.fix;
     if (!f || !Object.hasOwn(FIX_PLACE, f.action)) return null;

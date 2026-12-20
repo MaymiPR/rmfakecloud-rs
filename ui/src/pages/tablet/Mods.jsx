@@ -11,6 +11,8 @@ import { BackLink, Button, Chips, Check, Empty, ErrorBox, Facts, Group, LinkButt
 import Brand from "../../ui/Brand";
 import "./mods.css";
 import UpdateEverything from "./UpdateEverything";
+import ServerPackages from "./ServerPackages";
+import { tabletView } from "./shared";
 
 // A tablet's Mods tab (docs/design/spec.html, Mods): Vellum's mods for this tablet in one clean list, each with its
 // star and a box to choose it on the left; a click opens its preview beside the list (a sheet on a narrow screen).
@@ -431,6 +433,12 @@ export default function Mods() {
       .then((t) => { setTablet(t); setStarred(t.starred || []); if (t.error) setTabletError(t.error); })
       .catch((e) => setTabletError(reason(e)));
   }, [device]);
+  // the link's view of the tablet, for its Server packages
+  const [link, setLink] = useState(null);
+  const readLink = useCallback(() => {
+    apiService.listTabletLinks().then((r) => setLink(r.links.find((l) => l.device === device) || null)).catch(() => {});
+  }, [device]);
+  useEffect(readLink, [readLink]);
   const known = o?.added && o.tablets.some((t) => t.device === device);
   useEffect(() => { if (known) readTablet(false); }, [known, readTablet]);
   useEffect(() => { setChosen([]); setOpen(null); }, [device]);
@@ -463,12 +471,14 @@ export default function Mods() {
       .filter((r) => !q || `${r.name} ${shown(r)} ${line(r)} ${r.description} ${r.author || ""} ${(r.categories || []).join(" ")}`.toLowerCase().includes(q));
     return { mods, items };
   }, [tablet, view, developer, fitOnly, hideOld, search]);
+  // this server's packages for the tablet, as on its Tools tab
+  const offeredHere = useMemo(() => (link ? tabletView(link, {}).offered : []), [link]);
   const rows = useMemo(() => {
-    if (kind === "homecloud") return narrowed.items;
+    if (kind === "homecloud") return link ? offeredHere : narrowed.items;
     return narrowed.mods
       .filter((r) => !kind || (kind === "starred" ? starred.includes(r.name) : (r.categories || []).includes(kind)))
       .sort((a, b) => ORDER[order](a, b) || a.name.localeCompare(b.name));
-  }, [narrowed, kind, order, starred]);
+  }, [narrowed, kind, order, starred, link, offeredHere]);
 
   // the old folders' addresses
   if (page && page !== "settings") return <Redirect to={`/tablet/${encodeURIComponent(device)}/mods`} />;
@@ -572,7 +582,7 @@ export default function Mods() {
   const categories = [
     { value: "", label: "All", count: inList.length },
     { value: "starred", label: "Starred", count: inList.filter((r) => starred.includes(r.name)).length },
-    { value: "homecloud", label: "Server packages", count: items.length },
+    { value: "homecloud", label: "Server packages", count: link ? offeredHere.length : items.length },
     ...tally(inList, (r) => r.categories || []).map(([c, n]) => ({ value: c, label: kindName(c), count: n })),
   ];
   const developers = tally(all, (r) => (r.author ? [r.author] : []));
@@ -634,7 +644,8 @@ export default function Mods() {
                 action={<Button onClick={() => { setView("discover"); setSearch(""); setDeveloper(""); setKind(""); setFitOnly(true); setHideOld(true); }}>Clear the filters</Button>} /></Group>
             ) : (
               <Group className="mods-list">
-                {rows.map((r) => <ModRow key={r.name} r={r} chosen={chosen.includes(r.name)} onChoose={choose} starred={starred.includes(r.name)} onStar={star} open={open?.name === r.name} onOpen={openRow} />)}
+                {kind === "homecloud" && link ? <ServerPackages device={device} link={link} name={o?.tablets?.find((t) => t.device === device)?.name || tablet.model} busy={busy} onLinks={() => { readLink(); readTablet(false); }} place="mods" />
+                  : rows.map((r) => <ModRow key={r.name} r={r} chosen={chosen.includes(r.name)} onChoose={choose} starred={starred.includes(r.name)} onStar={star} open={open?.name === r.name} onOpen={openRow} />)}
               </Group>
             )}
             <SelectionBar count={chosen.length} onClear={() => setChosen([])}>

@@ -537,7 +537,7 @@ export default function ScreenShare() {
           {firefoxBrowser && (
             <div className="mt-2">
               Using the reMarkable USB connection? Firefox may hide the USB network interface
-              until this site has media permission. rmfakecloud does not keep or send audio.
+              until this site has media permission. rmfakecloud-rs does not keep or send audio.
               <Button
                 variant="outline-primary"
                 size="sm"

@@ -275,7 +275,7 @@ pub struct Notes {
     /// why the file could not be read, when it is there and is not a records file: nothing is written over it
     unreadable: Option<String>,
     /// the file as it was last read or written: a save that would write the same bytes writes nothing
-    on_disk: std::sync::Mutex<Option<Vec<u8>>>,
+    on_disk: crate::sync::Mutex<Option<Vec<u8>>>,
     /// how often the file was written
     pub writes: std::sync::atomic::AtomicUsize,
     /// and how many bytes that was
@@ -316,7 +316,7 @@ impl Notes {
                 return n;
             }
         };
-        n.on_disk = std::sync::Mutex::new(Some(data));
+        n.on_disk = crate::sync::Mutex::new(Some(data));
         n.newer = v.get("version").and_then(|x| x.as_u64()).unwrap_or(VERSION) > VERSION;
         for r in v.get("records").and_then(|r| r.as_array()).cloned().unwrap_or_default() {
             // a notebook made on the reMarkable: named by its document, with no "note", so that a server from
@@ -382,7 +382,7 @@ impl Notes {
             anyhow::bail!(why);
         }
         let data = serde_json::to_vec_pretty(&self.to_json())?;
-        let mut on_disk = self.on_disk.lock().unwrap();
+        let mut on_disk = self.on_disk.lock();
         if on_disk.as_deref() == Some(data.as_slice()) {
             return Ok(());
         }

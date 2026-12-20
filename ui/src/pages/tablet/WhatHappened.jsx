@@ -26,7 +26,7 @@ export function byDay(list, now = new Date()) {
     if (!days.length || days[days.length - 1].day !== day) days.push({ day, items: [] });
     days[days.length - 1].items.push({
       key: `${e.at}-${i}`, when: d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      mood: ["ok", "warn", "bad"].includes(e.mood) ? e.mood : undefined, title: e.title, sub: e.cause,
+      mood: ["ok", "warn", "bad"].includes(e.mood) ? e.mood : undefined, title: e.title, sub: e.cause, details: e.details || "",
     });
   }
   return days;

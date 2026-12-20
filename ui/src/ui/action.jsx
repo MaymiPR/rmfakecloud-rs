@@ -25,7 +25,7 @@
 import { useState } from "react";
 import { Dialog } from "./Dialog";
 import { Button, Progress, Result, What } from "./kit";
-import { toast, reason } from "./toast";
+import { toast, reason, detailsFor } from "./toast";
 import { blockerOf, pressOnly, specProblem } from "./actionRules";
 import { useReadiness } from "./readiness";
 import { cancelQueued, queueAction } from "../services/tablet.api";
@@ -72,9 +72,13 @@ export function Action({ spec, label, variant, small, icon, confirm = true, chil
       setPhase("done");
       if (spec.toast !== false) toast.success(r.done || spec.done || "Done");
     } catch (e) {
-      setOut({ title: spec.failed ? spec.failed(e) : `Could not ${(spec.go || label).toLowerCase()}: ${reason(e)}` });
+      // a failure the server put in plain words already says what failed and what to do; its raw text folds under
+      // Details, never into the sentence
+      const plain = !spec.failed && detailsFor(e);
+      const title = spec.failed ? spec.failed(e) : plain ? reason(e) : `Could not ${(spec.go || label).toLowerCase()}: ${reason(e)}`;
+      setOut({ title, details: detailsFor(e) });
       setPhase("failed");
-      toast.error(spec.failed ? spec.failed(e) : reason(e));
+      toast.error(title, detailsFor(e));
     }
   };
   const queue = async () => {
@@ -108,7 +112,7 @@ export function Action({ spec, label, variant, small, icon, confirm = true, chil
 
   if (phase === "running") return <Progress step={steps[step.at] || steps[0]} pct={step.pct} steps={steps} at={step.at} detail={spec.detail} />;
   if (phase === "done") return <Result title={out.title} sub={out.sub}>{out.next}</Result>;
-  if (phase === "failed") return <Result failed title={out.title}><Button small onClick={press}>Try again</Button></Result>;
+  if (phase === "failed") return <Result failed title={out.title} details={out.details}><Button small onClick={press}>Try again</Button></Result>;
   if (phase === "queued") return <Result title={out.title} sub="Kept on this server. Cancel it any time."><Button small variant="quiet" onClick={cancel}>Cancel</Button></Result>;
 
   return (

@@ -903,7 +903,8 @@ mod slack_tests {
     use axum::routing::post;
     use axum::{Json, Router};
     use serde_json::{json, Value};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
+    use crate::sync::Mutex;
 
     #[tokio::test]
     async fn a_page_reaches_a_slack_channel() {
@@ -914,21 +915,21 @@ mod slack_tests {
         let upload = format!("{base}/upload/abc");
         let app = Router::new()
             .route("/files.getUploadURLExternal", post(move |h: axum::http::HeaderMap, body: String| async move {
-                s1.lock().unwrap().push(format!("start {} {body}", h["authorization"].to_str().unwrap()));
+                s1.lock().push(format!("start {} {body}", h["authorization"].to_str().unwrap()));
                 Json(json!({"ok": true, "upload_url": upload, "file_id": "F123"}))
             }))
             .route("/upload/abc", post(move |body: axum::body::Bytes| async move {
-                s2.lock().unwrap().push(format!("bytes {}", body.len()));
+                s2.lock().push(format!("bytes {}", body.len()));
                 "OK"
             }))
             .route("/files.completeUploadExternal", post(move |Json(v): Json<Value>| async move {
-                s3.lock().unwrap().push(format!("done {} {}", v["channel_id"], v["files"][0]["id"]));
+                s3.lock().push(format!("done {} {}", v["channel_id"], v["files"][0]["id"]));
                 if v["channel_id"] == "C-bad" { Json(json!({"ok": false, "error": "channel_not_found"})) } else { Json(json!({"ok": true})) }
             }));
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let cfg = IntegrationConfig { provider: SLACK.into(), accesstoken: "xoxb-CHANGE_ME".into(), channel: "C1".into(), ..Default::default() };
         assert_eq!(slack::post(&cfg, vec![1, 2, 3], &base).await.unwrap(), "F123");
-        let log = seen.lock().unwrap().clone();
+        let log = seen.lock().clone();
         assert_eq!(log[0], "start Bearer xoxb-CHANGE_ME filename=reMarkable.png&length=3");
         assert_eq!(&log[1..], ["bytes 3", "done \"C1\" \"F123\""]);
         let bad = IntegrationConfig { channel: "C-bad".into(), ..cfg.clone() };

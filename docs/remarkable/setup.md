@@ -104,7 +104,7 @@ the pairing code. The second command first checks the copy against the script's 
 [`sha256sum -c`](https://www.gnu.org/software/coreutils/manual/html_node/sha2-utilities.html), and runs it only when
 it matches. The script prints each change and makes it only after `y`:
 
-1. the Home cloud panel and pairing patches into xovi's `qt-resource-rebuilder` folder, when xovi is there, and,
+1. the rmfakecloud-rs panel and pairing patches into xovi's `qt-resource-rebuilder` folder, when xovi is there, and,
    when the server has it, rmPaprika's sidebar entry (see [Paprika](../usage/paprika.md#the-sidebar-entry));
 2. the cloud proxy's step, `/home/root/rmfakecloud/install.sh install <address>`, which writes the hosts entries, the
    certificate authority and the proxy's service, then, where Vellum is installed, `/home/root/.vellum/bin/mount-restore`,

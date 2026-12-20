@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { Redirect, useLocation } from "react-router-dom";
 import { BackLink, Label, PageHead } from "../../ui/kit";
+import { Backup } from "./Backup";
 import { ServerLog } from "./ServerLog";
 import { Updates } from "./Updates";
 
@@ -19,6 +20,7 @@ export default function Server() {
       <BackLink to="/settings">Settings</BackLink>
       <PageHead title="Server" />
       <div className="ob" id="updates"><Label>Updates</Label><Updates /></div>
+      <Backup />
       <div id="log"><Label>Log</Label><ServerLog /></div>
     </div>
   );

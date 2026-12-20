@@ -33,7 +33,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 /// After Paprika says "too many requests" it is left alone this long (seconds).
@@ -78,6 +79,30 @@ struct Config {
     /// an address called after a good check, at most once a minute (an Uptime Kuma push monitor, for example)
     #[serde(default)]
     heartbeat: String,
+    /// "Pause everything", as on the Obsidian page: nothing is read from or sent to Paprika; changes made on the
+    /// reMarkable wait. A server before this field reads the file and leaves it out.
+    #[serde(default)]
+    paused: bool,
+}
+
+/// How many lines of recent activity are kept, and how many the page shows (the same as the Obsidian page's).
+const LOG_KEEP: usize = 30;
+const LOG_SHOWN: usize = 15;
+
+/// What a part of Paprika's data is called in the recent activity.
+fn part_name(part: &str) -> &str {
+    match part {
+        "grocery_lists" => "the lists",
+        "groceries" => "the groceries",
+        "aisles" => "the aisles",
+        "pantry" => "the pantry",
+        "ingredients" => "the ingredients",
+        other => other,
+    }
+}
+
+fn changes(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "change" } else { "changes" })
 }
 
 /// `state`: "syncing" (Paprika is being asked or sent changes), "refused" (Paprika refused the login), "waiting"
@@ -147,6 +172,8 @@ pub struct Runner {
     library: Mutex<recipes::Library>,
     /// the timers started on the reMarkable; kept here only
     timers: Mutex<cook::Timers>,
+    /// the recent activity the page shows: "HH:MM:SS" and one sentence, never a list's contents or the account
+    log: Mutex<std::collections::VecDeque<String>>,
 }
 
 pub struct Manager {
@@ -157,6 +184,25 @@ pub struct Manager {
 }
 
 impl Runner {
+    /// Whether "Pause everything" is on.
+    fn paused(&self) -> bool {
+        self.cfg.lock().paused
+    }
+
+    /// A line for the recent activity, and for the log. The same sentence again in a row only moves its time.
+    fn say(&self, msg: &str) {
+        tracing::info!("paprika ({}): {msg}", self.uid);
+        let line = format!("{} {msg}", chrono::Local::now().format("%H:%M:%S"));
+        let mut log = self.log.lock();
+        if log.back().is_some_and(|last| last.get(9..) == Some(msg)) {
+            log.pop_back();
+        }
+        log.push_back(line);
+        while log.len() > LOG_KEEP {
+            log.pop_front();
+        }
+    }
+
     fn publish(&self, core: &mut Core) {
         if core.rebuild() {
             self.changed.send_modify(|n| *n += 1);
@@ -166,42 +212,42 @@ impl Runner {
     /// Writes `state.json` when it changed. The lists are locked only while it is put together, not while the disk
     /// works.
     fn persist(&self) {
-        let unsaved = self.core.lock().unwrap().unsaved();
+        let unsaved = self.core.lock().unsaved();
         if let Some(u) = unsaved {
             let seq = u.seq;
             if !u.write(&self.written) {
-                self.core.lock().unwrap().unwritten(seq);
+                self.core.lock().unwritten(seq);
             }
         }
     }
 
     fn watching(&self) -> bool {
-        now() - *self.seen.lock().unwrap() < WATCH_WINDOW
+        now() - *self.seen.lock() < WATCH_WINDOW
     }
 
     /// The pace while the app is open: the set one, or slower when Paprika asked for fewer requests.
     fn interval(&self, core: &Core) -> u64 {
-        pace(self.cfg.lock().unwrap().interval, 15).max(core.state.interval)
+        pace(self.cfg.lock().interval, 15).max(core.state.interval)
     }
 
     /// Whether it is time to ask Paprika if anything changed: only as often as someone can benefit.
     fn due(&self, t: f64) -> bool {
-        if self.login_refused.load(Ordering::SeqCst) || t < self.retry_at.lock().unwrap().0 {
+        if self.paused() || self.login_refused.load(Ordering::SeqCst) || t < self.retry_at.lock().0 {
             return false;
         }
-        let mut core = self.core.lock().unwrap();
+        let mut core = self.core.lock();
         if t < core.state.pause_until {
             return false;
         }
         // a read of the recipes goes on a few seconds after the last batch
-        if self.library.lock().unwrap().reading() && t - core.state.checked >= 5.0 {
+        if self.library.lock().reading() && t - core.state.checked >= 5.0 {
             return true;
         }
         if !core.ready() || core.state.checked == 0.0 {
             return true;
         }
         let (set, idle) = {
-            let c = self.cfg.lock().unwrap();
+            let c = self.cfg.lock();
             (pace(c.interval, 15), pace(c.idle, 60))
         };
         let watched = self.watching();
@@ -221,7 +267,7 @@ impl Runner {
     /// After a 429 Paprika is asked less often. That is undone 15 s at a time, one step for every half hour without
     /// another 429.
     fn ease_off(&self, core: &mut Core, t: f64) {
-        let set = pace(self.cfg.lock().unwrap().interval, 15);
+        let set = pace(self.cfg.lock().interval, 15);
         if core.state.interval <= set {
             return;
         }
@@ -235,7 +281,7 @@ impl Runner {
     /// Paprika said HTTP 429: it is left alone for five minutes and asked 15 s less often after that (up to 2 min).
     fn too_many(&self) {
         let interval = {
-            let mut core = self.core.lock().unwrap();
+            let mut core = self.core.lock();
             core.state.pause_until = now() + BACKOFF;
             core.state.interval = (self.interval(&core) + 15).min(120);
             core.state.interval
@@ -248,19 +294,25 @@ impl Runner {
     async fn check(&self) -> Result<(), Error> {
         let _net = self.net.lock().await;
         {
-            let mut core = self.core.lock().unwrap();
+            let mut core = self.core.lock();
             let t = now();
             core.state.checked = t;
             self.ease_off(&mut core, t);
         }
         let status = self.client.status().await?;
-        let stale = self.core.lock().unwrap().stale(&status);
+        let stale = self.core.lock().stale(&status);
         let mut fetched = Vec::new();
         for part in stale {
             fetched.push((part, self.client.part(part).await?));
         }
+        if fetched.is_empty() {
+            self.say("Read Paprika: nothing changed");
+        } else {
+            let names: Vec<&str> = fetched.iter().map(|(part, _)| part_name(part)).collect();
+            self.say(&format!("Read Paprika: {} changed", names.join(", ")));
+        }
         {
-            let mut core = self.core.lock().unwrap();
+            let mut core = self.core.lock();
             for (part, records) in fetched {
                 core.store(part, records, &status);
             }
@@ -276,7 +328,7 @@ impl Runner {
     async fn read_recipes(&self, status: &Value) -> Result<(), Error> {
         let t = now();
         let (index_due, skip) = {
-            let lib = self.library.lock().unwrap();
+            let lib = self.library.lock();
             (lib.index_due(status, t), lib.recently_failed(t))
         };
         if skip {
@@ -285,7 +337,7 @@ impl Runner {
         match self.fetch_recipes(status, index_due).await {
             Err(Error::Other(m)) => {
                 tracing::warn!("paprika ({}): the recipes were not read: {m}", self.uid);
-                self.library.lock().unwrap().failed = Some((now(), m));
+                self.library.lock().failed = Some((now(), m));
                 Ok(())
             }
             other => other,
@@ -297,7 +349,7 @@ impl Runner {
             let categories = self.client.categories().await?;
             let cookbooks = self.client.cookbooks().await?;
             let index = self.client.recipe_index().await?;
-            let mut lib = self.library.lock().unwrap();
+            let mut lib = self.library.lock();
             lib.set_index(status, categories, cookbooks, &index, now());
             lib.save();
             let todo = lib.todo(usize::MAX).len();
@@ -305,10 +357,10 @@ impl Runner {
                 tracing::info!("paprika ({}): {todo} of {} recipes to read", self.uid, index.len());
             }
         }
-        let todo = self.library.lock().unwrap().todo(recipes::BATCH);
+        let todo = self.library.lock().todo(recipes::BATCH);
         for uid in &todo {
             let recipe = self.client.recipe(uid).await?;
-            let url = self.library.lock().unwrap().photo_due(&recipe);
+            let url = self.library.lock().photo_due(&recipe);
             let mut pngs = None;
             if let Some(url) = url {
                 match self.client.photo(&url).await {
@@ -320,12 +372,12 @@ impl Runner {
                     Err(e) => tracing::warn!("paprika ({}): a recipe's photo: {e}", self.uid),
                 }
             }
-            self.library.lock().unwrap().put(recipe, pngs);
+            self.library.lock().put(recipe, pngs);
             // Paprika is asked gently, one recipe at a time
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         if !todo.is_empty() {
-            self.library.lock().unwrap().save();
+            self.library.lock().save();
         }
         Ok(())
     }
@@ -335,22 +387,25 @@ impl Runner {
         let res = self.check().await;
         match &res {
             Ok(()) => {
-                *self.error.lock().unwrap() = None;
-                *self.synced.lock().unwrap() = Some(now());
+                *self.error.lock() = None;
+                *self.synced.lock() = Some(now());
                 self.login_refused.store(false, Ordering::SeqCst);
             }
             Err(Error::RateLimited) => {
                 self.too_many();
-                *self.error.lock().unwrap() = Some("Paprika asked for fewer requests; it is checked again in a few minutes".into());
+                self.say("Failed: Paprika asked for fewer requests. It is asked again in a few minutes");
+                *self.error.lock() = Some("Paprika asked for fewer requests; it is checked again in a few minutes".into());
             }
             Err(Error::Login(m)) => {
+                self.say("Failed: Paprika refused the login. Change it under Account");
                 self.login_refused.store(true, Ordering::SeqCst);
-                *self.error.lock().unwrap() = Some(format!("{m}. Enter the Paprika login again under Integrations"));
+                *self.error.lock() = Some(format!("{m}. Enter the Paprika login again under Integrations"));
                 tracing::warn!("paprika ({}): {m}; not trying again until the login is entered again", self.uid);
             }
             Err(Error::Other(m)) => {
-                self.retry_at.lock().unwrap().0 = now() + 60.0;
-                *self.error.lock().unwrap() = Some(m.clone());
+                self.say("Failed: Paprika could not be read. It is tried again in a minute");
+                self.retry_at.lock().0 = now() + 60.0;
+                *self.error.lock() = Some(m.clone());
                 tracing::warn!("paprika ({}): {m}", self.uid);
             }
         }
@@ -363,7 +418,7 @@ impl Runner {
         let _net = self.net.lock().await;
         // a new list goes first, so the items on it find it
         let queued_now: Vec<(&'static str, Vec<Value>)> = {
-            let core = self.core.lock().unwrap();
+            let core = self.core.lock();
             ["grocery_lists", "groceries", "pantry"].into_iter().map(|part| (part, core.pending_of(part))).collect()
         };
         let mut sent_any = false;
@@ -372,10 +427,10 @@ impl Runner {
                 continue;
             }
             let fresh = self.client.part(part).await?;
-            let merged = self.core.lock().unwrap().merge(part, &fresh);
+            let merged = self.core.lock().merge(part, &fresh);
             if merged.dropped > 0 {
-                tracing::warn!("paprika ({}): {} change(s) to the {part} not sent: Paprika's copy changed since", self.uid, merged.dropped);
-                let mut core = self.core.lock().unwrap();
+                self.say(&format!("{} to {} not sent: Paprika's copy changed since", changes(merged.dropped), part_name(part)));
+                let mut core = self.core.lock();
                 self.publish(&mut core);
             }
             if !merged.send.is_empty() {
@@ -384,7 +439,8 @@ impl Runner {
                     "grocery_lists" => self.client.save_grocery_lists(&merged.send).await?,
                     _ => self.client.save_groceries(&merged.send).await?,
                 }
-                self.core.lock().unwrap().sent(part, &merged.send);
+                self.core.lock().sent(part, &merged.send);
+                self.say(&format!("Sent {} to {}", changes(merged.send.len()), part_name(part)));
                 sent_any = true;
             }
             self.persist();
@@ -402,8 +458,8 @@ impl Runner {
     async fn step(&self) {
         let t = now();
         let send = {
-            let core = self.core.lock().unwrap();
-            core.pending_since.is_some_and(|since| t - since >= FLUSH_SECONDS) && t >= core.state.pause_until && t >= self.retry_at.lock().unwrap().1
+            let core = self.core.lock();
+            !self.paused() && core.pending_since.is_some_and(|since| t - since >= FLUSH_SECONDS) && t >= core.state.pause_until && t >= self.retry_at.lock().1
         };
         if send {
             match self.flush().await {
@@ -413,28 +469,30 @@ impl Runner {
                     // tried again later and later; after the last try the changes are dropped and the page says so
                     let n = self.send_failures.fetch_add(1, Ordering::SeqCst) + 1;
                     if let Some(wait) = send_retry(n) {
-                        self.retry_at.lock().unwrap().1 = now() + wait;
+                        self.retry_at.lock().1 = now() + wait;
                         tracing::warn!("paprika ({}): sending to Paprika failed, trying again in {wait:.0} s: {e}", self.uid);
+                        self.say(&format!("Failed: changes could not be sent to Paprika. Tried again in {wait:.0} s"));
                     } else {
                         self.send_failures.store(0, Ordering::SeqCst);
                         let dropped = {
-                            let mut core = self.core.lock().unwrap();
+                            let mut core = self.core.lock();
                             let d = core.give_up();
                             self.publish(&mut core);
                             d
                         };
                         self.persist();
                         tracing::warn!("paprika ({}): sending to Paprika failed {n} times; {dropped} change(s) dropped: {e}", self.uid);
-                        *self.error.lock().unwrap() = Some(format!("{dropped} change(s) from the reMarkable could not be sent to Paprika and were dropped: {e}"));
+                        self.say(&format!("Failed: {} from the reMarkable could not be sent to Paprika and were dropped", changes(dropped)));
+                        *self.error.lock() = Some(format!("{dropped} change(s) from the reMarkable could not be sent to Paprika and were dropped: {e}"));
                     }
                 }
             }
         }
         if self.due(now()) && self.checked().await.is_ok() {
-            let url = self.cfg.lock().unwrap().heartbeat.clone();
-            let due = self.beat.lock().unwrap().is_none_or(|b| b.elapsed() >= Duration::from_secs(60));
+            let url = self.cfg.lock().heartbeat.clone();
+            let due = self.beat.lock().is_none_or(|b| b.elapsed() >= Duration::from_secs(60));
             if !url.is_empty() && due {
-                *self.beat.lock().unwrap() = Some(std::time::Instant::now());
+                *self.beat.lock() = Some(std::time::Instant::now());
                 let reach = self.reach;
                 tokio::spawn(async move {
                     let sent = match net::check_url(&url, reach).and_then(|()| net::client(false, reach, Duration::from_secs(10))) {
@@ -458,7 +516,7 @@ impl Manager {
 
     #[cfg(test)]
     pub fn set_api(&self, api: &str) {
-        *self.api.lock().unwrap() = api.to_string();
+        *self.api.lock() = api.to_string();
     }
 
     fn dir(&self, uid: &str) -> anyhow::Result<PathBuf> {
@@ -466,7 +524,7 @@ impl Manager {
     }
 
     fn config(&self, uid: &str) -> Option<Config> {
-        serde_json::from_slice(&std::fs::read(self.dir(uid).ok()?.join("config.json")).ok()?).ok()
+        crate::kept::load(&self.dir(uid).ok()?.join("config.json")).ok().flatten()
     }
 
     /// Whether the user set up Paprika.
@@ -480,7 +538,7 @@ impl Manager {
         // write_atomic makes it 0600
         crate::storage::write_atomic(&dir.join("config.json"), &serde_json::to_vec_pretty(c)?)?;
         if let Some(r) = self.runner(uid) {
-            *r.cfg.lock().unwrap() = c.clone();
+            *r.cfg.lock() = c.clone();
         }
         Ok(())
     }
@@ -491,19 +549,23 @@ impl Manager {
     }
 
     fn runner(&self, uid: &str) -> Option<Arc<Runner>> {
-        self.runners.lock().unwrap().get(uid).cloned()
+        self.runners.lock().get(uid).cloned()
     }
 
     /// How the account's Paprika sync stands, for the reMarkable's Home cloud page; None without Paprika connected.
-    /// Kinds of state only, never Paprika's own words, so nothing in it names the account.
+    /// Kinds of state only, never Paprika's own words, so nothing in it names the account. `paused` is "Pause
+    /// everything" on the Paprika page, beside `state` rather than one of its values, so a panel from before it
+    /// still reads `state` as it did.
     pub fn home_cloud(&self, uid: &str) -> Option<Value> {
         let r = self.runner(uid)?;
         let t = now();
-        let pause_until = r.core.lock().unwrap().state.pause_until;
-        let failed = r.error.lock().unwrap().is_some();
-        let synced = *r.synced.lock().unwrap();
+        let pause_until = r.core.lock().state.pause_until;
+        let failed = r.error.lock().is_some();
+        let synced = *r.synced.lock();
         let busy = r.net.try_lock().is_err();
-        Some(home_cloud_state(busy, r.login_refused.load(Ordering::SeqCst), t < pause_until, failed, synced.map(|s| t - s)))
+        let mut v = home_cloud_state(busy, r.login_refused.load(Ordering::SeqCst), t < pause_until, failed, synced.map(|s| t - s));
+        v["paused"] = r.paused().into();
+        Some(v)
     }
 
     /// The account whose app token this is.
@@ -512,7 +574,7 @@ impl Manager {
             return None;
         }
         let hash = sha256(token);
-        self.runners.lock().unwrap().values().find(|r| r.cfg.lock().unwrap().token_sha256 == hash).cloned()
+        self.runners.lock().values().find(|r| r.cfg.lock().token_sha256 == hash).cloned()
     }
 
     /// Starts the integration of every user who set it up.
@@ -526,13 +588,20 @@ impl Manager {
 
     fn launch(self: &Arc<Self>, uid: &str, cfg: Config) {
         let dir = self.dir(uid).unwrap_or_default();
+        let core = match Core::load(dir.join("state.json")) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::error!("paprika ({uid}): not started, so that the edits not yet sent are kept: {e}");
+                return;
+            }
+        };
         let reach = self.reach(uid);
-        let client = Client::new(&self.api.lock().unwrap(), &cfg.email, &cfg.password, Some(dir.join("session")), reach);
+        let client = Client::new(&self.api.lock(), &cfg.email, &cfg.password, Some(dir.join("session")), reach);
         let r = Arc::new(Runner {
             uid: uid.to_string(),
             reach,
             client,
-            core: Mutex::new(Core::load(dir.join("state.json"))),
+            core: Mutex::new(core),
             cfg: Mutex::new(cfg),
             net: tokio::sync::Mutex::new(()),
             changed: tokio::sync::watch::channel(0).0,
@@ -548,15 +617,16 @@ impl Manager {
             written: Mutex::new(0),
             library: Mutex::new(recipes::Library::load(&dir)),
             timers: Mutex::new(cook::Timers::load(&dir)),
+            log: Mutex::new(std::collections::VecDeque::new()),
         });
-        if let Some(old) = self.runners.lock().unwrap().insert(uid.to_string(), r.clone()) {
+        if let Some(old) = self.runners.lock().insert(uid.to_string(), r.clone()) {
             old.stop.store(true, Ordering::SeqCst);
             old.wake.notify_one();
         }
         tokio::spawn(async move {
             tracing::info!("paprika ({}): started", r.uid);
             while !r.stop.load(Ordering::SeqCst) {
-                r.step().await;
+                crate::supervise::pass("paprika", r.step()).await;
                 tokio::select! { _ = r.wake.notified() => {}, _ = tokio::time::sleep(Duration::from_secs(1)) => {} }
             }
             tracing::info!("paprika ({}): stopped", r.uid);
@@ -564,7 +634,7 @@ impl Manager {
     }
 
     fn stop(&self, uid: &str) {
-        if let Some(r) = self.runners.lock().unwrap().remove(uid) {
+        if let Some(r) = self.runners.lock().remove(uid) {
             r.stop.store(true, Ordering::SeqCst);
             r.wake.notify_one();
         }
@@ -634,8 +704,8 @@ impl Runner {
     }
 
     /// The lists, once Paprika has been read.
-    fn lists(&self) -> Result<std::sync::MutexGuard<'_, Core>, ApiError> {
-        let core = self.core.lock().unwrap();
+    fn lists(&self) -> Result<crate::sync::MutexGuard<'_, Core>, ApiError> {
+        let core = self.core.lock();
         if !core.ready() {
             return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "the server has not read Paprika yet; try again in a moment"));
         }
@@ -696,7 +766,7 @@ impl Runner {
                 let factor = body["scale"].as_str().and_then(scale::factor).unwrap_or(1.0);
                 let units = body["units"].as_str().unwrap_or("");
                 let chosen: BTreeSet<usize> = body["items"].as_array().ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "\"items\" is missing"))?.iter().filter_map(|v| v.as_u64()).map(|v| v as usize).collect();
-                let (name, lines) = self.library.lock().unwrap().grocery_lines(uid, factor, units).ok_or_else(|| refuse(StatusCode::NOT_FOUND, "no such recipe"))?;
+                let (name, lines) = self.library.lock().grocery_lines(uid, factor, units).ok_or_else(|| refuse(StatusCode::NOT_FOUND, "no such recipe"))?;
                 let mut core = self.lists()?;
                 // "newList": a list named after the recipe, made when there is none, instead of a chosen one
                 let list = if body["newList"] == true { core.list_named(&cut(&name, 120)) } else { list_of(&core, body, "list")?.to_string() };
@@ -729,10 +799,13 @@ impl Runner {
     async fn edit_recipe(&self, body: &Value) -> Result<Value, ApiError> {
         let uid = text(body, "uid")?;
         let change = edit::parse(body).map_err(|e| refuse(StatusCode::BAD_REQUEST, e))?;
-        if self.library.lock().unwrap().detail(uid, 1.0, "").is_none() {
+        if self.library.lock().detail(uid, 1.0, "").is_none() {
             return Err(refuse(StatusCode::NOT_FOUND, "no such recipe"));
         }
-        if now() < self.core.lock().unwrap().state.pause_until {
+        if self.paused() {
+            return Err(refuse(StatusCode::CONFLICT, "The sync with Paprika is paused on the server. Try the edit once it is on again"));
+        }
+        if now() < self.core.lock().state.pause_until {
             return Err(refuse(StatusCode::TOO_MANY_REQUESTS, "Paprika asked for a pause; try the edit again in a few minutes"));
         }
         let unreachable = |e: Error| match e {
@@ -744,7 +817,7 @@ impl Runner {
         if recipe["in_trash"] == true {
             return Err(refuse(StatusCode::CONFLICT, "This recipe is in Paprika's trash"));
         }
-        let known = self.library.lock().unwrap().category_uids();
+        let known = self.library.lock().category_uids();
         edit::apply(&mut recipe, &change, &known).map_err(|e| refuse(StatusCode::CONFLICT, e))?;
         edit::rehash(&mut recipe);
         let mut sent = recipe.clone();
@@ -755,10 +828,10 @@ impl Runner {
         if let Err(e) = self.client.notify().await {
             tracing::warn!("paprika ({}): the edit is saved, but Paprika's apps were not told: {e}", self.uid);
         }
-        tracing::info!("paprika ({}): from the app: a recipe's {} changed", self.uid, edit::what(&change));
+        self.say(&format!("Saved a recipe's {} from the app to Paprika", edit::what(&change)));
         let factor = body["scale"].as_str().and_then(scale::factor).unwrap_or(1.0);
         let units = body["units"].as_str().filter(|u| matches!(*u, "us" | "metric")).unwrap_or_default();
-        let mut lib = self.library.lock().unwrap();
+        let mut lib = self.library.lock();
         lib.edited(recipe);
         Ok(json!({"ok": true, "recipe": lib.detail(uid, factor, units)}))
     }
@@ -766,8 +839,12 @@ impl Runner {
     /// Checks Paprika now, whatever the regular pace is: for "I just changed something on my phone" and for the
     /// moment the app opens.
     async fn refresh(&self) -> Result<Value, ApiError> {
+        // paused: the app gets what the server has, and Paprika is not asked
+        if self.paused() {
+            return Ok(json!({"ok": true, "summary": "", "state": self.core.lock().snapshot()}));
+        }
         let (paused, checked) = {
-            let core = self.core.lock().unwrap();
+            let core = self.core.lock();
             (now() < core.state.pause_until, core.state.checked)
         };
         if paused {
@@ -781,13 +858,13 @@ impl Runner {
                 Err(Error::Other(e)) => return Err(refuse(StatusCode::BAD_GATEWAY, format!("could not reach Paprika: {e}"))),
             }
         }
-        Ok(json!({"ok": true, "summary": "", "state": self.core.lock().unwrap().snapshot()}))
+        Ok(json!({"ok": true, "summary": "", "state": self.core.lock().snapshot()}))
     }
 }
 
 /// The timers as the app shows them.
 fn timers_answer(r: &Runner) -> Value {
-    r.timers.lock().unwrap().list(cook::now_ms())
+    r.timers.lock().list(cook::now_ms())
 }
 
 fn runner_of(app: &S, headers: &HeaderMap) -> Result<Arc<Runner>, ApiError> {
@@ -806,7 +883,7 @@ async fn tablet_get(State(app): State<S>, Path(path): Path<String>, RawQuery(que
         Ok(r) => r,
         Err(e) => return e.into_response(),
     };
-    *r.seen.lock().unwrap() = now();
+    *r.seen.lock() = now();
     let params: HashMap<String, String> = query
         .as_deref()
         .unwrap_or("")
@@ -820,15 +897,15 @@ async fn tablet_get(State(app): State<S>, Path(path): Path<String>, RawQuery(que
     let param = |k: &str| params.get(k).map(String::as_str).unwrap_or("");
     match path.split_once('/') {
         None if path == "timers" => return reply(StatusCode::OK, timers_answer(&r)),
-        None if path == "recipes" => return reply(StatusCode::OK, r.library.lock().unwrap().list(param("view"), param("sort"), param("q"), param("cookbook"))),
+        None if path == "recipes" => return reply(StatusCode::OK, r.library.lock().list(param("view"), param("sort"), param("q"), param("cookbook"))),
         // the "add to groceries" sheet: each line with its aisle, and whether the pantry or the list has it already
         Some(("recipe", rest)) if rest.ends_with("/groceries") => {
             let uid = rest.trim_end_matches("/groceries");
             let factor = scale::factor(param("scale")).unwrap_or(1.0);
-            let Some((_, lines)) = r.library.lock().unwrap().grocery_lines(uid, factor, param("units")) else {
+            let Some((_, lines)) = r.library.lock().grocery_lines(uid, factor, param("units")) else {
                 return refuse(StatusCode::NOT_FOUND, "no such recipe").into_response();
             };
-            let core = r.core.lock().unwrap();
+            let core = r.core.lock();
             if !core.ready() {
                 return refuse(StatusCode::SERVICE_UNAVAILABLE, "the server has not read Paprika yet; try again in a moment").into_response();
             }
@@ -842,14 +919,14 @@ async fn tablet_get(State(app): State<S>, Path(path): Path<String>, RawQuery(que
                 u @ ("us" | "metric") => u,
                 _ => "",
             };
-            return match r.library.lock().unwrap().detail(uid, factor, units) {
+            return match r.library.lock().detail(uid, factor, units) {
                 Some(d) => reply(StatusCode::OK, d),
                 None => refuse(StatusCode::NOT_FOUND, "no such recipe").into_response(),
             }
         }
         Some(("photo", uid)) => {
             let size = if param("size") == "s" { "s" } else { "l" };
-            return match r.library.lock().unwrap().photo(uid, size) {
+            return match r.library.lock().photo(uid, size) {
                 Some(png) => {
                     use base64::Engine;
                     reply(StatusCode::OK, json!({"ok": true, "data": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))}))
@@ -864,7 +941,7 @@ async fn tablet_get(State(app): State<S>, Path(path): Path<String>, RawQuery(que
     let wait = param("wait").parse::<f64>().ok().filter(|w| w.is_finite()).unwrap_or(0.0).clamp(0.0, 55.0);
     if let (Some(version), true) = (version, wait > 0.0) {
         let mut rx = r.changed.subscribe();
-        let differs = || r.core.lock().unwrap().version.as_deref() != Some(&version);
+        let differs = || r.core.lock().version.as_deref() != Some(&version);
         let _ = tokio::time::timeout(Duration::from_secs_f64(wait), async {
             while !differs() {
                 if rx.changed().await.is_err() {
@@ -873,15 +950,15 @@ async fn tablet_get(State(app): State<S>, Path(path): Path<String>, RawQuery(que
             }
         })
         .await;
-        *r.seen.lock().unwrap() = now();
+        *r.seen.lock() = now();
     }
     r.wake.notify_one();
-    let mut snapshot = r.core.lock().unwrap().snapshot();
+    let mut snapshot = r.core.lock().snapshot();
     {
-        let lib = r.library.lock().unwrap();
+        let lib = r.library.lock();
         // the app reads the library again when its version moved
         snapshot["recipes"] = json!({"version": lib.generation, "reading": lib.reading()});
-        snapshot["timers"] = json!({"version": r.timers.lock().unwrap().version});
+        snapshot["timers"] = json!({"version": r.timers.lock().version});
     }
     reply(StatusCode::OK, snapshot)
 }
@@ -901,10 +978,10 @@ async fn tablet_post(State(app): State<S>, Path(path): Path<String>, headers: He
         Ok(_) => return refuse(StatusCode::BAD_REQUEST, "the body must be a JSON object").into_response(),
         Err(_) => return refuse(StatusCode::BAD_REQUEST, "the body is not valid JSON for this address").into_response(),
     };
-    *r.seen.lock().unwrap() = now();
+    *r.seen.lock() = now();
     // a timer: kept here and never sent to Paprika; the answer is every timer
     if let Some(what) = path.strip_prefix("timers/") {
-        let changed = r.timers.lock().unwrap().change(what, &body, cook::now_ms());
+        let changed = r.timers.lock().change(what, &body, cook::now_ms());
         return match changed {
             Ok(()) => reply(StatusCode::OK, timers_answer(&r)),
             Err(e) => refuse(if e == "no such timer" { StatusCode::NOT_FOUND } else { StatusCode::BAD_REQUEST }, &e).into_response(),
@@ -913,7 +990,7 @@ async fn tablet_post(State(app): State<S>, Path(path): Path<String>, headers: He
     // crossing off an ingredient or highlighting a step is kept here and never sent to Paprika
     if path == "recipe/mark" {
         let index = |k: &str| body.get(k).and_then(Value::as_u64).map(|i| i as usize);
-        let mut lib = r.library.lock().unwrap();
+        let mut lib = r.library.lock();
         let marks = lib.mark(body["uid"].as_str().unwrap_or(""), index("ingredient"), index("step"));
         return match marks {
             Some(m) => {
@@ -945,12 +1022,12 @@ async fn overview(State(app): State<S>, web: Web) -> Response {
     let Some(cfg) = app.paprika.config(&web.uid) else { return Json(json!({"connected": false})).into_response() };
     let mut out = json!({
         "connected": true, "email": cfg.email, "token": !cfg.token_sha256.is_empty(), "url": app_url(&app),
-        "interval": pace(cfg.interval, 15), "idle": pace(cfg.idle, 60), "heartbeat": cfg.heartbeat,
+        "interval": pace(cfg.interval, 15), "idle": pace(cfg.idle, 60), "heartbeat": cfg.heartbeat, "paused": cfg.paused,
         // whether the tablet's setup script offers rmPaprika's sidebar entry (false until the package was fetched)
         "sidebarEntry": crate::tablet::rmpaprika_sidebar(false).await.is_some(),
     });
     if let Some(r) = app.paprika.runner(&web.uid) {
-        let core = r.core.lock().unwrap();
+        let core = r.core.lock();
         let mut status = core.counts();
         status["loaded"] = core.ready().into();
         status["checked"] = core.state.checked.into();
@@ -958,8 +1035,10 @@ async fn overview(State(app): State<S>, web: Web) -> Response {
         status["waiting"] = core.pending_count().into();
         status["appOpen"] = r.watching().into();
         // 0 until the app has asked since the server started
-        status["appSeen"] = (*r.seen.lock().unwrap()).into();
-        status["error"] = r.error.lock().unwrap().clone().into();
+        status["appSeen"] = (*r.seen.lock()).into();
+        status["error"] = r.error.lock().clone().into();
+        let log = r.log.lock();
+        status["log"] = log.iter().skip(log.len().saturating_sub(LOG_SHOWN)).cloned().collect::<Vec<_>>().into();
         out["status"] = status;
     }
     Json(out).into_response()
@@ -982,7 +1061,7 @@ async fn connect(State(app): State<S>, web: Web, body: Bytes) -> Response {
         return err(StatusCode::BAD_REQUEST, "Enter the e-mail address and the password of the Paprika account.");
     }
     let m = &app.paprika;
-    let api = m.api.lock().unwrap().clone();
+    let api = m.api.lock().clone();
     match Client::new(&api, email, &c.password, None, m.reach(&web.uid)).login().await {
         Ok(()) => {}
         Err(Error::Login(e)) => return err(StatusCode::BAD_REQUEST, format!("{e}. It is the login of Paprika's cloud sync, the one its apps use.")),
@@ -1007,6 +1086,7 @@ async fn connect(State(app): State<S>, web: Web, body: Bytes) -> Response {
         interval: old.as_ref().map_or(default_interval(), |o| o.interval),
         idle: old.as_ref().map_or(default_idle(), |o| o.idle),
         heartbeat: old.as_ref().map(|o| o.heartbeat.clone()).unwrap_or_default(),
+        paused: old.as_ref().is_some_and(|o| o.paused),
     };
     // another account's lists must not be mixed with this one's
     if old.is_some_and(|o| o.email != cfg.email) {
@@ -1028,9 +1108,9 @@ async fn connect(State(app): State<S>, web: Web, body: Bytes) -> Response {
 async fn disconnect(State(app): State<S>, web: Web) -> Response {
     let m = &app.paprika;
     // changes made on the reMarkable that Paprika has not taken yet are sent first, never dropped without a word
-    if let Some(r) = m.runner(&web.uid).filter(|r| r.core.lock().unwrap().pending_count() > 0) {
+    if let Some(r) = m.runner(&web.uid).filter(|r| r.core.lock().pending_count() > 0) {
         let sent = tokio::time::timeout(Duration::from_secs(30), r.flush()).await;
-        let left = r.core.lock().unwrap().pending_count();
+        let left = r.core.lock().pending_count();
         if left > 0 {
             let why = match sent {
                 Ok(Err(e)) => e.to_string(),
@@ -1062,6 +1142,7 @@ struct Settings {
     interval: Option<u64>,
     idle: Option<u64>,
     heartbeat: Option<String>,
+    paused: Option<bool>,
 }
 
 /// How often Paprika is asked, and the address called after a good check.
@@ -1086,13 +1167,20 @@ async fn put_settings(State(app): State<S>, web: Web, body: Bytes) -> Response {
     }
     cfg.interval = pace(s.interval.unwrap_or(cfg.interval), 15);
     cfg.idle = pace(s.idle.unwrap_or(cfg.idle), 60);
+    let turned = s.paused.filter(|p| *p != cfg.paused);
+    if let Some(p) = turned {
+        cfg.paused = p;
+    }
     if let Err(e) = m.save_config(&web.uid, &cfg) {
         return err(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
     if let Some(r) = m.runner(&web.uid) {
+        if let Some(p) = turned {
+            r.say(if p { "Paused" } else { "No longer paused" });
+        }
         r.wake.notify_one();
     }
-    Json(json!({"ok": true, "interval": cfg.interval, "idle": cfg.idle, "heartbeat": cfg.heartbeat})).into_response()
+    Json(json!({"ok": true, "interval": cfg.interval, "idle": cfg.idle, "heartbeat": cfg.heartbeat, "paused": cfg.paused})).into_response()
 }
 
 /// A new token for the app on the reMarkable: shown once, only its hash is kept. The one before stops working.
@@ -1136,6 +1224,9 @@ pub fn keep_token(app: &S, uid: &str, token: &str) -> anyhow::Result<()> {
 /// "Check now" in the web ui: asks Paprika at once.
 async fn check_now(State(app): State<S>, web: Web) -> Response {
     let Some(r) = app.paprika.runner(&web.uid) else { return err(StatusCode::CONFLICT, "Paprika is not set up") };
+    if r.paused() {
+        return err(StatusCode::CONFLICT, "The sync is paused. Turn Pause everything off to sync now");
+    }
     match r.refresh().await {
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(ApiError(code, msg)) => err(code, msg),

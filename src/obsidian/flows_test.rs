@@ -523,11 +523,11 @@ async fn the_flows_against_couchdb() {
     }
     let written = |e: &Engine| (e.state_writes.load(std::sync::atomic::Ordering::Relaxed), e.notes.writes.load(std::sync::atomic::Ordering::Relaxed));
     let before = written(&e);
-    e.read_paths.lock().unwrap().clear();
+    e.read_paths.lock().clear();
     for _ in 0..3 {
         e.run_once().await.unwrap();
     }
-    let read: Vec<String> = e.read_paths.lock().unwrap().clone();
+    let read: Vec<String> = e.read_paths.lock().clone();
     assert!(read.is_empty() && e.notes.notebooks.values().any(|n| !n.pages.is_empty()), "passes that find nothing changed read no file of the vault: {read:?}");
     assert!(!e.notes.is_empty() && written(&e) == before, "{:?} then {:?}: {:?}", before, written(&e), e.log.iter().rev().take(6).collect::<Vec<_>>());
 
@@ -1220,7 +1220,7 @@ async fn the_home_cloud_panel_reads_the_status_and_pauses_the_sync() {
     // and how the sync stands: once a pass has finished, connected, how long ago, and the database's generation
     let r = app.obsidian.runner(uid).unwrap();
     for _ in 0..100 {
-        if r.last_ok.lock().unwrap().is_some() {
+        if r.last_ok.lock().is_some() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -1654,8 +1654,8 @@ async fn a_switch_from_the_menu_waits_for_what_the_remarkable_had_not_sent() {
     let mut e = Engine::open(st.clone(), hub.clone(), None, uid, link, dir.path().join("obsidian-state.json")).await.unwrap();
     let r = super::Runner::new(uid);
     let hold = |r: &super::Runner, id: &str, to: &str| {
-        r.held.lock().unwrap().push(super::Held { id: id.into(), to: to.into(), at: std::time::Instant::now(), rid: "test".into() });
-        r.switching.lock().unwrap().insert(id.into());
+        r.held.lock().push(super::Held { id: id.into(), to: to.into(), at: std::time::Instant::now(), rid: "test".into() });
+        r.switching.lock().insert(id.into());
     };
 
     // a PDF: Edit as notebook is asked for and held
@@ -1675,7 +1675,7 @@ async fn a_switch_from_the_menu_waits_for_what_the_remarkable_had_not_sent() {
     content["cPages"] = serde_json::json!({"pages": [{"id": pid, "idx": {"timestamp": "1:2", "value": "ba"}, "redir": {"timestamp": "1:1", "value": 0}}], "uuids": [{"first": a, "second": 1}]});
     content.as_object_mut().unwrap().remove("pages");
     e.acc.put_files(&id, &[(format!("{id}/{pid}.rm"), ink.clone()), (format!("{id}.content"), content.to_string().into_bytes())]).unwrap();
-    *r.synced.lock().unwrap() = Some(std::time::Instant::now());
+    *r.synced.lock() = Some(std::time::Instant::now());
     super::carry_out_held(&r, &hub, &mut e).await;
     let listing = e.acc.list().unwrap();
     let nb = listing.docs["Books/Late ink"].clone();
@@ -1683,7 +1683,7 @@ async fn a_switch_from_the_menu_waits_for_what_the_remarkable_had_not_sent() {
     let files = e.acc.files(&nb.id).unwrap();
     let strokes: usize = files.iter().filter(|(n, _)| n.ends_with(".rm")).map(|(_, raw)| read_strokes(raw).map(|s| s.len()).unwrap_or(0)).sum();
     assert_eq!(strokes, read_strokes(&ink).unwrap().len(), "the strokes written just before the tap are in the notebook: {:?}", e.log);
-    assert!(r.held.lock().unwrap().is_empty() && !r.switching.lock().unwrap().contains(&id));
+    assert!(r.held.lock().is_empty() && !r.switching.lock().contains(&id));
 
     // a sent note as a notebook: Back to PDF is asked for, then the reMarkable sends what was typed
     e.vault.write(SETTINGS_FILE, serde_json::json!({"send": {"Notes": true}}).to_string().as_bytes(), OLD).await.unwrap();
@@ -1701,7 +1701,7 @@ async fn a_switch_from_the_menu_waits_for_what_the_remarkable_had_not_sent() {
     let tablet = uuid::Uuid::parse_str(a).unwrap();
     rmtext::apply_text(&mut f, "First line\nTyped on the tablet", &tablet).unwrap();
     e.acc.put_files(&nb.id, &[(name, f.to_bytes())]).unwrap();
-    *r.synced.lock().unwrap() = Some(std::time::Instant::now());
+    *r.synced.lock() = Some(std::time::Instant::now());
     super::carry_out_held(&r, &hub, &mut e).await;
     assert_eq!(e.acc.list().unwrap().docs["Obsidian/Notes/Typed"].file_type, "pdf", "{:?}", e.log);
     assert!(e.read_note(note).await.unwrap().contains("Typed on the tablet"), "{:?}", e.log);
@@ -1718,10 +1718,10 @@ async fn a_switch_from_the_menu_waits_for_what_the_remarkable_had_not_sent() {
     super::carry_out_held(&r, &hub, &mut e).await;
     assert_eq!(e.acc.list().unwrap().docs["Books/Late ink"].file_type, "pdf", "{:?}", e.log);
     // the menu can ask what became of a held switch: done, or failed with the reason, as a late failure is shown
-    let outcome = |r: &super::Runner, request: &str| r.outcomes.lock().unwrap().iter().find(|o| o.request == request).map(|o| (o.state, o.message.clone()));
+    let outcome = |r: &super::Runner, request: &str| r.outcomes.lock().iter().find(|o| o.request == request).map(|o| (o.state, o.message.clone()));
     assert_eq!(outcome(&r, "test").map(|o| o.0), Some("done"));
-    r.held.lock().unwrap().push(super::Held { id: "00000000-0000-4000-8000-00000000dead".into(), to: "pdf".into(), at: std::time::Instant::now(), rid: "menu gone01".into() });
-    *r.synced.lock().unwrap() = Some(std::time::Instant::now());
+    r.held.lock().push(super::Held { id: "00000000-0000-4000-8000-00000000dead".into(), to: "pdf".into(), at: std::time::Instant::now(), rid: "menu gone01".into() });
+    *r.synced.lock() = Some(std::time::Instant::now());
     super::carry_out_held(&r, &hub, &mut e).await;
     let (state, message) = outcome(&r, "gone01").unwrap();
     assert_eq!(state, "failed");

@@ -13,7 +13,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
+use crate::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub fn routes() -> Router<S> {
@@ -100,13 +101,13 @@ fn reach(e: &LinkError) -> &'static str {
 
 /// The link's state from the last read: "ok", "unreachable", "relink", "error", or null before any read.
 fn last_reach(device: &str) -> Value {
-    let reads = READS.lock().unwrap_or_else(|p| p.into_inner());
+    let reads = READS.lock();
     reads.get(device).map_or(Value::Null, |r| json!(r.failure.as_ref().map_or("ok", |f| f.0)))
 }
 
 /// Keeps how a read went; says whether it differs from the last one.
 fn remember(device: &str, outcome: Result<(), &LinkError>) -> bool {
-    let mut reads = READS.lock().unwrap_or_else(|p| p.into_inner());
+    let mut reads = READS.lock();
     let before = reads.get(device).map(|r| r.failure.as_ref().map(|f| f.0));
     let (failures, failure) = match outcome {
         Ok(()) => (0, None),
@@ -291,7 +292,13 @@ fn failed(e: &LinkError) -> Response {
         LinkError::Busy | LinkError::HeldBy(_) | LinkError::Answers => StatusCode::CONFLICT,
         _ => StatusCode::BAD_REQUEST,
     };
-    (code, Json(json!({"error": e.to_string(), "reach": reach(e)}))).into_response()
+    // one plain sentence; what the tablet or the system said goes apart, for the page's Details fold
+    let (said, details) = super::plain::of(e);
+    let mut body = json!({"error": said, "reach": reach(e)});
+    if !details.is_empty() {
+        body["details"] = json!(details);
+    }
+    (code, Json(body)).into_response()
 }
 
 /// The key the administrator's account keeps its tablets' backups by (`Db::account_key`).
@@ -420,7 +427,7 @@ pub(super) async fn tailscale(State(app): State<S>, admin: Admin, Path(device): 
     }
     let key = (admin.0.uid.clone(), device.clone());
     {
-        let mut waiting = APPROVALS.lock().unwrap_or_else(|p| p.into_inner());
+        let mut waiting = APPROVALS.lock();
         match waiting.get(&key) {
             // one that waits already: its approval, not a second login
             Some((url, task)) if !task.is_finished() => return (StatusCode::ACCEPTED, Json(json!({"waiting": true, "approve": url}))).into_response(),
@@ -451,7 +458,7 @@ pub(super) async fn tailscale(State(app): State<S>, admin: Admin, Path(device): 
         ended = &mut task => tailscale_ended(&app, &device, ended),
         Some(url) = approval.recv() => {
             audit(&admin, "link over Tailscale", &device, "waits for the owner's approval in Tailscale");
-            APPROVALS.lock().unwrap_or_else(|p| p.into_inner()).insert(key, (url.clone(), task));
+            APPROVALS.lock().insert(key, (url.clone(), task));
             (StatusCode::ACCEPTED, Json(json!({"waiting": true, "approve": url}))).into_response()
         }
     }
@@ -465,7 +472,7 @@ pub(super) async fn tailscale_state(State(app): State<S>, admin: Admin, Path(dev
     }
     let key = (admin.0.uid.clone(), device.clone());
     let task = {
-        let mut waiting = APPROVALS.lock().unwrap_or_else(|p| p.into_inner());
+        let mut waiting = APPROVALS.lock();
         match waiting.get(&key) {
             None => return (StatusCode::NOT_FOUND, Json(json!({"error": "nothing waits for an approval in Tailscale for this tablet"}))).into_response(),
             Some((url, task)) if !task.is_finished() => return Json(json!({"waiting": true, "approve": url})).into_response(),
@@ -573,7 +580,7 @@ async fn check(State(app): State<S>, admin: Admin, Path(device): Path<String>, Q
     }
     if q.quiet {
         let recent = {
-            let reads = READS.lock().unwrap_or_else(|p| p.into_inner());
+            let reads = READS.lock();
             reads.get(&device).filter(|r| r.at.elapsed() < quiet_gap(r.failures)).map(|r| r.failure.clone())
         };
         match recent {
@@ -1163,7 +1170,7 @@ async fn replaced_restore(State(app): State<S>, admin: Admin, Path((device, name
         return r;
     }
     if q.confirmed != "restore" {
-        return failed(&LinkError::Refused("taking documents back writes over the tablet's documents and runs only once confirmed on its page".into()));
+        return failed(&LinkError::Refused("undoing a restore writes over the tablet's documents and runs only once confirmed on its page".into()));
     }
     match app.links.replaced_restore(&device, &name).await {
         Ok(v) => Json(v).into_response(),
@@ -1321,7 +1328,11 @@ async fn act(State(app): State<S>, ConnectInfo(addr): ConnectInfo<std::net::Sock
         anyway: !q.anyway.is_empty() && q.anyway == action,
         later: q.later,
     };
-    match run_action(&app, &device, &action, &ask).await {
+    // in a task of its own: a page that goes away (reloaded, closed, a phone asleep) does not cut the action off
+    // halfway, and it ends on the timeline either way
+    let (to, id, name) = (app.clone(), device.clone(), action.clone());
+    let ran = tokio::spawn(async move { run_action(&to, &id, &name, &ask).await }).await.unwrap_or_else(|e| Err(LinkError::Failed(format!("the action stopped: {e}"))));
+    match ran {
         Ok(result) => Json(result).into_response(),
         Err(LinkError::Refused(e)) if e == NOT_AN_ACTION => (StatusCode::NOT_FOUND, Json(json!({"error": NOT_AN_ACTION}))).into_response(),
         Err(e) => failed(&e),
@@ -1529,7 +1540,7 @@ async fn forget(State(app): State<S>, admin: Admin, Path(device): Path<String>, 
 
 /// A forgotten tablet's last read goes with its link.
 fn remember_gone(device: &str) {
-    READS.lock().unwrap_or_else(|p| p.into_inner()).remove(device);
+    READS.lock().remove(device);
 }
 
 #[cfg(test)]
@@ -1570,6 +1581,34 @@ mod tests {
         assert!(still_yours(&app, "alice", &new).unwrap_err().contains("no longer an administrator"));
     }
 
+    /// A press whose page goes away before the action ends (a reload, a closed tab): the action still ends, and
+    /// says how on the tablet's timeline.
+    #[tokio::test]
+    async fn an_action_ends_on_the_timeline_after_its_page_went_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::config::Config::for_tests();
+        cfg.data_dir = dir.path().to_path_buf();
+        let app = crate::api::App::new(std::sync::Arc::new(cfg)).unwrap();
+        let mut user = crate::user::User::new("alice", "CHANGE_ME").unwrap();
+        user.is_admin = true;
+        app.st.update_user(&user).unwrap();
+        let device = app.links.create("alice").unwrap();
+        let mut info = app.links.info(&device).unwrap();
+        info.linked = true;
+        app.links.save(&device, &info).unwrap();
+        // a read of the tablet holds it, so the press waits before it reaches the tablet
+        let held = app.links.hold_as(&device, &format!("{} the tablet", super::super::READ)).unwrap();
+        let admin = Admin(crate::api::Web { uid: "alice".into(), browser_id: "b".into(), admin: true, sync15: true });
+        let addr: SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let press = act(State(app.clone()), ConnectInfo(addr), admin, HeaderMap::new(), Path((device.clone(), "install-tailscale".into())), Query(ActQuery::default()));
+        // the page goes away while the press waits
+        assert!(tokio::time::timeout(Duration::from_millis(200), press).await.is_err());
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        drop(held);
+        let t = app.links.timeline(&device);
+        assert!(t.iter().any(|e| e.title == "Installing Tailscale did not work" && e.cause.contains("runs on this tablet now")), "{t:?}");
+    }
+
     /// A link over Tailscale that waits for the approval: its state says so with the approval link, a second press
     /// gives the same and starts no second login, another account finds none, and once it ends by itself the answer
     /// is the link, once.
@@ -1591,7 +1630,7 @@ mod tests {
             let _ = approved.await;
             Ok(LinkInfo { linked: true, ..info })
         });
-        APPROVALS.lock().unwrap().insert(("alice".into(), device.clone()), ("https://login.tailscale.com/a/CHANGE_ME".into(), task));
+        APPROVALS.lock().insert(("alice".into(), device.clone()), ("https://login.tailscale.com/a/CHANGE_ME".into(), task));
         let admin = |uid: &str| Admin(crate::api::Web { uid: uid.into(), browser_id: "b".into(), admin: true, sync15: true });
         let said = |r: Response| async move { (r.status(), serde_json::from_slice::<Value>(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap()) };
         let look = |by: &str| tailscale_state(State(app.clone()), admin(by), Path(device.clone()));
@@ -1767,8 +1806,14 @@ mod tests {
         ] {
             let request = axum::http::Request::builder().method(method).uri(&uri).header("authorization", format!("Bearer {token}")).body(axum::body::Body::new(Stalls(false))).unwrap();
             let mut call = Box::pin(routes().with_state(app.clone()).oneshot(request));
-            assert!(tokio::time::timeout(Duration::from_millis(300), &mut call).await.is_err(), "{uri}: still receiving");
-            assert_eq!(transfers(), 1, "{uri}: the transfer file is there while it comes");
+            // the request is driven until its transfer file shows, however busy the machine: the body never ends, so
+            // the call must still be receiving all the while
+            let started = std::time::Instant::now();
+            while transfers() == 0 {
+                assert!(tokio::time::timeout(Duration::from_millis(50), &mut call).await.is_err(), "{uri}: still receiving");
+                assert!(started.elapsed() < Duration::from_secs(30), "{uri}: the transfer file is there while it comes");
+            }
+            assert_eq!(transfers(), 1, "{uri}: one transfer file while it comes");
             drop(call);
             assert_eq!(transfers(), 0, "{uri}: dropped, nothing is left");
         }
@@ -1795,7 +1840,7 @@ mod tests {
         let r = receive_capped(&app, body(5 << 20), &mut file, 4 << 20, &backup_too_large()).await.unwrap_err();
         assert_eq!(error(r).await, (StatusCode::PAYLOAD_TOO_LARGE, "a backup is at most 64 GB, more than a reMarkable holds".to_string()));
         // the disk below its floor: 507 for any of them, a file put with no cap of its own included
-        *app.st.fake_free.lock().unwrap() = Some(10 << 20);
+        *app.st.fake_free.lock() = Some(10 << 20);
         for cap in [super::super::backup::BACKUP_UPLOAD_MAX, u64::MAX, crate::storage::max_upload()] {
             let r = receive_capped(&app, body(1), &mut file, cap, "").await.unwrap_err();
             assert_eq!(error(r).await, (StatusCode::INSUFFICIENT_STORAGE, "the server's disk has less than 1024 MB free".to_string()));
@@ -1878,8 +1923,8 @@ mod tests {
         assert!(remember(d, Ok(())), "the first read is a change");
         assert!(!remember(d, Ok(())), "the same state again is not");
         assert!(remember(d, Err(&LinkError::Unreachable)) && !remember(d, Err(&LinkError::Unreachable)));
-        assert_eq!((last_reach(d), READS.lock().unwrap()[d].failures), (json!("unreachable"), 2));
+        assert_eq!((last_reach(d), READS.lock()[d].failures), (json!("unreachable"), 2));
         assert!(remember(d, Ok(())));
-        assert_eq!((last_reach(d), READS.lock().unwrap()[d].failures), (json!("ok"), 0), "an answer starts the count again");
+        assert_eq!((last_reach(d), READS.lock()[d].failures), (json!("ok"), 0), "an answer starts the count again");
     }
 }

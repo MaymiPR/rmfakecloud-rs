@@ -217,7 +217,7 @@ export const SetupSteps = ({ steps }) => (
 
 // What happened, newest first, under a label for each day: the time, a dot in the event's colour on a rail, what
 // happened and why. `days` is [{ day, items: [{ key, when, mood, title, sub }] }]; `children` go below the list.
-export function Timeline({ days, label = "What happened", children }) {
+export function Timeline({ days, label = "Log", children }) {
   return (
     <div className="k-group k-timeline">
       <ul className="k-tl" aria-label={label}>
@@ -228,7 +228,7 @@ export function Timeline({ days, label = "What happened", children }) {
               <li key={e.key} className="ev">
                 <span className="when">{e.when}</span>
                 <span className="rail"><StatusDot mood={e.mood} /></span>
-                <div className="what"><div>{e.title}</div>{e.sub && <div className="s">{e.sub}</div>}</div>
+                <div className="what"><div>{e.title}</div>{e.sub && <div className="s">{e.sub}</div>}{e.details && <Details text={e.details} />}</div>
               </li>
             ))}
           </Fragment>
@@ -347,13 +347,24 @@ export function Progress({ step, pct, steps, at = 0, detail, time }) {
 }
 
 // The line that stays after an action: what happened, and the next step if there is one (children).
-export function Result({ failed, title, sub, children }) {
+export function Result({ failed, title, sub, details, children }) {
   return (
     <div className={cx("k-result", failed && "failed")} role={failed ? "alert" : "status"}>
       <span className="tick"><Icon name={failed ? "x" : "check"} /></span>
-      <div className="main"><b>{title}</b>{sub && <div className="muted">{sub}</div>}</div>
+      <div className="main"><b>{title}</b>{sub && <div className="muted">{sub}</div>}{details && <Details text={details} />}</div>
       {children}
     </div>
+  );
+}
+
+// What the tablet or the system said, as it said it, folded under "Details" below a plain sentence: never the sentence
+// itself (the owner's decision on the UI review, M5).
+export function Details({ text }) {
+  return (
+    <details className="k-details">
+      <summary>Details</summary>
+      <pre>{text}</pre>
+    </details>
   );
 }
 
@@ -401,7 +412,7 @@ export function ErrorBox({ what, why, onRetry }) {
   return (
     <div className="k-group">
       <Empty icon="alert" title={`Could not read ${what}`} action={onRetry && <Button onClick={onRetry}>Try again</Button>}>
-        {why || "The server did not answer in time. Your data is safe."}
+        {why || "Your data is safe."}
       </Empty>
     </div>
   );

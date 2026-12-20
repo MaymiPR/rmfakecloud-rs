@@ -35,7 +35,6 @@ built from this commit.
 ## Publishing
 
 - [ ] `version` in `Cargo.toml` is x.y.z, `Cargo.lock` follows, the CHANGELOG section is dated
-- [ ] `appVersion` in `helm/Chart.yaml` is the tag, `vx.y.z`, and the chart's `version` is raised
 - [ ] Approval given for the tag
 - [ ] The tag `vx.y.z` is pushed; Build and release is green; `ghcr.io/maymipr/rmfakecloud-rs:vx.y.z` pulls on amd64 and
       arm64

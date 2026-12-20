@@ -56,3 +56,12 @@
 /* the reader's line: the bar's buttons with no box, at the right of the name */
 .docs-bar.bare { margin: 0; background: none; border: 0; flex: 1; min-width: 0; }
 .docs-bar.bare .docs-bar-acts { justify-content: flex-end; padding: 0; min-height: 36px; }
+/* on a phone the reader's line keeps Download as its icon, beside the name and the page turner */
+@media (max-width: 480px) {
+  .docs-bar.bare .docs-bar-lbl { display: none; }
+  .docs-bar.bare { flex: none; }
+  .reader-head h1 { flex: 1 1 0; max-width: none; }
+}
+
+/* Activity: what a mail server said when an email was not sent, folded under its row */
+.activity-why { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-sm) / 1.4 var(--font-mono); color: var(--c-muted); }

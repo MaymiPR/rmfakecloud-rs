@@ -24,7 +24,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 
 pub const USER_DIR: &str = "users";
 pub const PROFILE_NAME: &str = ".userprofile";
@@ -93,10 +94,10 @@ pub struct Storage {
     profile_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Former user names and the account each one belongs to now (`users/.renamed.json`). Tokens are
     /// signed with the name an account had at the time, so paired tablets keep working after a rename.
-    renamed: std::sync::RwLock<HashMap<String, String>>,
+    renamed: crate::sync::RwLock<HashMap<String, String>>,
     /// Names of removed accounts (`users/.deleted.json`): never given to a new account, so a tablet paired with the
     /// removed one does not sync into it.
-    deleted: std::sync::RwLock<std::collections::BTreeSet<String>>,
+    deleted: crate::sync::RwLock<std::collections::BTreeSet<String>>,
     /// One lock per user guards the refresh of the `.tree` cache, and holds the tree as it was last read or written,
     /// with the size and modification time the file had then.
     tree_locks: Mutex<HashMap<String, Arc<Mutex<KeptTree>>>>,
@@ -283,10 +284,10 @@ impl Storage {
         let users = s.cfg.data_dir.join(USER_DIR);
         mkdir_private(&users).with_context(|| format!("cannot create the user path {}", users.display()))?;
         if let Ok(data) = std::fs::read(users.join(RENAMED_FILE)) {
-            *s.renamed.write().unwrap() = serde_json::from_slice(&data).context("users/.renamed.json is damaged")?;
+            *s.renamed.write() = serde_json::from_slice(&data).context("users/.renamed.json is damaged")?;
         }
         if let Ok(data) = std::fs::read(users.join(DELETED_FILE)) {
-            *s.deleted.write().unwrap() = serde_json::from_slice(&data).context("users/.deleted.json is damaged")?;
+            *s.deleted.write() = serde_json::from_slice(&data).context("users/.deleted.json is damaged")?;
         }
         Ok(s)
     }
@@ -295,7 +296,7 @@ impl Storage {
     /// uploads are never refused for a reading that failed.
     pub fn free_space(&self) -> u64 {
         #[cfg(test)]
-        if let Some(v) = *self.fake_free.lock().unwrap() {
+        if let Some(v) = *self.fake_free.lock() {
             return v;
         }
         free_bytes(&self.cfg.data_dir)
@@ -306,7 +307,7 @@ impl Storage {
         #[allow(unused_mut)]
         let mut cap = max_upload();
         #[cfg(test)]
-        if let Some(c) = *self.fake_cap.lock().unwrap() {
+        if let Some(c) = *self.fake_cap.lock() {
             cap = c;
         }
         self.upload_up_to(cap)
@@ -324,14 +325,14 @@ impl Storage {
 
     /// The account a user name from a token stands for today.
     pub fn current_uid(&self, uid: &str) -> String {
-        if let Some(to) = self.renamed.read().unwrap().get(uid) {
+        if let Some(to) = self.renamed.read().get(uid) {
             return to.clone();
         }
         // a token issued for the name as typed ("Admin Test") opens the account saved under its kept characters
         // (AdminTest) when no account has the typed name
         let saved = crate::user::sanitize_email(uid);
         if saved != uid && !saved.is_empty() && !self.user_exists(uid) {
-            if let Some(to) = self.renamed.read().unwrap().get(&saved) {
+            if let Some(to) = self.renamed.read().get(&saved) {
                 return to.clone();
             }
             if self.user_exists(&saved) {
@@ -347,10 +348,10 @@ impl Storage {
 
     /// True for a name an account used to have: it stays reserved, or old tokens would open the wrong account.
     pub fn is_former_name(&self, uid: &str) -> bool {
-        self.renamed.read().unwrap().keys().any(|k| k.eq_ignore_ascii_case(uid)) || self.deleted.read().unwrap().iter().any(|k| k.eq_ignore_ascii_case(uid))
+        self.renamed.read().keys().any(|k| k.eq_ignore_ascii_case(uid)) || self.deleted.read().iter().any(|k| k.eq_ignore_ascii_case(uid))
     }
 
-    /// Tells the S3 mirror (when there is one) that a file was written.
+    /// Tells the S3 backup (when there is one) that a file was written.
     pub(crate) fn mirrored(&self, path: &Path) {
         if let (Some(tx), Ok(rel)) = (self.mirror.get(), path.strip_prefix(&self.cfg.data_dir)) {
             let _ = tx.send(rel.to_string_lossy().replace('\\', "/"));
@@ -362,11 +363,11 @@ impl Storage {
     }
 
     pub(crate) fn tree_lock(&self, uid: &str) -> Arc<Mutex<KeptTree>> {
-        self.tree_locks.lock().unwrap().entry(uid.to_string()).or_default().clone()
+        self.tree_locks.lock().entry(uid.to_string()).or_default().clone()
     }
 
     pub(crate) fn root_lock(&self, uid: &str) -> Arc<Mutex<()>> {
-        self.root_locks.lock().unwrap().entry(uid.to_string()).or_default().clone()
+        self.root_locks.lock().entry(uid.to_string()).or_default().clone()
     }
 
     /// An account's folder. The id is taken as it is: one that is not a single clean path component is refused, so
@@ -436,7 +437,7 @@ impl Storage {
     /// name in other letters (one folder on a file system that ignores case), finds the same lock.
     fn profile_lock(&self, uid: &str) -> Arc<Mutex<()>> {
         let key = self.current_uid(uid).to_lowercase();
-        self.profile_locks.lock().unwrap().entry(key).or_default().clone()
+        self.profile_locks.lock().entry(key).or_default().clone()
     }
 
     pub fn update_user(&self, u: &User) -> Result<()> {
@@ -444,7 +445,7 @@ impl Storage {
             bail!("empty id");
         }
         let lock = self.profile_lock(&u.id);
-        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _held = lock.lock();
         self.write_user(u)
     }
 
@@ -459,7 +460,7 @@ impl Storage {
     /// the refusal comes back inside. The outer error is a profile that could not be read or written.
     pub fn modify_user_or<T, E>(&self, uid: &str, change: impl FnOnce(&mut User) -> std::result::Result<T, E>) -> Result<std::result::Result<T, E>> {
         let lock = self.profile_lock(uid);
-        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _held = lock.lock();
         let mut user = self.get_user(uid)?;
         match change(&mut user) {
             Ok(out) => {
@@ -492,8 +493,8 @@ impl Storage {
         // one order so two renames can not wait on each other
         let (a, b) = (self.profile_lock(old), self.profile_lock(new));
         let (first, second) = if Arc::ptr_eq(&a, &b) { (a, None) } else if self.current_uid(old).to_lowercase() < new.to_lowercase() { (a, Some(b)) } else { (b, Some(a)) };
-        let _held = first.lock().unwrap_or_else(|e| e.into_inner());
-        let _held_too = second.as_ref().map(|l| l.lock().unwrap_or_else(|e| e.into_inner()));
+        let _held = first.lock();
+        let _held_too = second.as_ref().map(|l| l.lock());
         let mut user = self.get_user(old)?;
         let old = user.id.clone();
         let (from, to) = (self.user_path(&old)?, self.user_path(new)?);
@@ -502,8 +503,8 @@ impl Storage {
             bail!("a user named {new} already exists");
         }
         // going back to a name the same account had before is fine, taking somebody else's old name is not
-        let mut names = self.renamed.read().unwrap().clone();
-        if names.iter().any(|(k, v)| k.eq_ignore_ascii_case(new) && *v != old) || self.deleted.read().unwrap().iter().any(|k| k.eq_ignore_ascii_case(new)) {
+        let mut names = self.renamed.read().clone();
+        if names.iter().any(|(k, v)| k.eq_ignore_ascii_case(new) && *v != old) || self.deleted.read().iter().any(|k| k.eq_ignore_ascii_case(new)) {
             bail!("the name {new} belonged to another account and can not be used again");
         }
         std::fs::rename(&from, &to)?;
@@ -520,7 +521,7 @@ impl Storage {
         let file = self.cfg.data_dir.join(USER_DIR).join(RENAMED_FILE);
         write_atomic(&file, &serde_json::to_vec_pretty(&names)?)?;
         self.mirrored(&file);
-        *self.renamed.write().unwrap() = names;
+        *self.renamed.write() = names;
         Ok(())
     }
 
@@ -530,12 +531,12 @@ impl Storage {
         }
         let p = self.user_path(uid)?;
         // the name is kept first: a removal that stops halfway still leaves it reserved
-        let mut names = self.deleted.read().unwrap().clone();
+        let mut names = self.deleted.read().clone();
         if names.insert(sanitize_uid(uid)) {
             let file = self.cfg.data_dir.join(USER_DIR).join(DELETED_FILE);
             write_atomic(&file, &serde_json::to_vec_pretty(&names)?)?;
             self.mirrored(&file);
-            *self.deleted.write().unwrap() = names;
+            *self.deleted.write() = names;
         }
         if p.exists() {
             std::fs::remove_dir_all(p)?;

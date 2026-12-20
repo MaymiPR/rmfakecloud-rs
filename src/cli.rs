@@ -10,8 +10,8 @@ pub const USAGE: &str = "Commands:
 			-u username  -p password  -a (admin)  -s[=false] (sync15, default for new users)
 	listusers	list available users
 	backups		list the tablet backups no account owns; backups assign DEVICE USER gives a device's to an account
-	s3push		copy everything the S3 mirror is missing to the bucket
-	s3pull		restore the data directory from the S3 mirror (existing files are kept)
+	s3push		copy to the S3 bucket whatever changed (everything, encrypted, with RM_S3_PASSPHRASE)
+	s3pull		restore the data directory from the S3 bucket and check it (existing files are kept)
 	health		exit 0 when the server on this machine answers (the image's health check)
 ";
 
@@ -300,12 +300,36 @@ pub fn handle(cfg: &Arc<Config>, args: &[String]) -> i32 {
                     return 1;
                 }
             };
+            let passphrase = match crate::s3_backup::passphrase_from_env() {
+                Ok(p) => p,
+                Err(e) => {
+                    tracing::error!("{e}");
+                    return 1;
+                }
+            };
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
             let result = rt.block_on(async {
                 if cmd == "s3push" {
-                    crate::s3::push_all(&s3, &cfg.data_dir).await.map(|(done, skipped)| format!("uploaded {done}, already there {skipped}"))
+                    let backup = crate::s3_backup::Backup::new(std::sync::Arc::new(s3), cfg.data_dir.clone(), passphrase);
+                    let r = backup.pass(true).await;
+                    let scope = match backup.status().scope.as_str() {
+                        "everything" => "the whole data folder, secrets encrypted".to_string(),
+                        "documents" => "documents and profiles only (no RM_S3_PASSPHRASE)".to_string(),
+                        "wrongPassphrase" => "documents only: the passphrase does not open this bucket's key".to_string(),
+                        _ => format!("documents only: {}", backup.status().error.unwrap_or_else(|| "the bucket's key cannot be read".into())),
+                    };
+                    let line = format!("{scope}: sent {}, unchanged {}, failed {}", r.sent, r.unchanged, r.failed);
+                    if r.failed > 0 || backup.status().scope != "everything" && backup.everything() {
+                        Err(anyhow::anyhow!(line))
+                    } else {
+                        Ok(line)
+                    }
                 } else {
-                    crate::s3::pull_all(&s3, &cfg.data_dir).await.map(|(done, skipped)| format!("downloaded {done}, already there {skipped}"))
+                    match crate::s3_backup::restore(&s3, &cfg.data_dir, passphrase.as_ref()).await {
+                        Ok(r) if r.ok() => Ok(r.line()),
+                        Ok(r) => Err(anyhow::anyhow!(r.line())),
+                        Err(e) => Err(e),
+                    }
                 }
             });
             match result {

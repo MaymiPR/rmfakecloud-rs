@@ -30,7 +30,7 @@ export default function Account() {
     }
   };
   const signOut = async () => {
-    if (await confirm({ title: "Sign out of rmfakecloud?", action: "Sign out" })) logout(dispatch);
+    if (await confirm({ title: "Sign out of rmfakecloud-rs?", action: "Sign out" })) logout(dispatch);
   };
 
   return (
