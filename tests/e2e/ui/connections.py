@@ -245,6 +245,7 @@ vault["status"]["log"] = ["09:00:01 Sent: Garden plan.md", "09:00:02 Brought in:
 vault["status"]["waiting"] = {"id": "w1", "count": 12, "items": ["Notes/Note 01.md", "Notes/Note 02.md"]}
 page.goto(base + "/connections/obsidian")
 page.wait_for_selector(".ob-now", timeout=15000)
+check(page.locator(".ob-now .k-status", has_text="Needs you").count() == 1 and page.locator(".k-lead").count() == 0, "the sync says Needs you while removals wait, and the page has no sentence under its name")
 check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Needs you", "Folders", "Settings"], "the Obsidian page: the sync on top, then what needs you, the folders and the settings")
 check(page.locator(".ob-folders").get_by_role("button", name="Choose folders").nth(1).is_visible() and page.get_by_role("switch", name="Vault under Import files").is_visible(),
       "the folders that sync are chosen on the page itself, not in a closed group")
@@ -277,9 +278,28 @@ check(page.get_by_role("heading", name="Sent notes").count() == 0 and page.get_b
 ob_open("ob-rules").locator("button[name='Changed in both places']").click()
 check(page.locator("[role=listbox] [role=option]").count() == 4, "a note changed in both places: four ways, in the one select")
 page.keyboard.press("Escape")
-page.locator(".k-row", has_text="Removals").get_by_role("button", name="Delete for good").click()
-check("no way back" in page.inner_text("dialog"), "deleting for good asks first and says there is no way back")
+# removals are a choice of two, not a button: only switching to Delete for good asks, with a tick, and says first
+# what happens to handwriting while it is not kept
+check(page.get_by_role("button", name="Delete for good").count() == 0 and page.locator("button[name='When a note is removed']").inner_text().strip() == "To Trash", "how a note is removed is a choice, and it stands at To Trash")
+page.locator("button[name='When a note is removed']").click()
+check([o.strip() for o in page.locator("[role=listbox] [role=option]").all_inner_texts()] == ["To Trash", "Delete for good"], "the two ways a note is removed")
+page.get_by_role("option", name="Delete for good").click()
+said = page.inner_text("dialog")
+go = page.locator("dialog").get_by_role("button", name="Delete for good")
+check(said.index("handwriting") < said.index("no way back") and go.is_disabled(), "switching to Delete for good asks first: the handwriting comes first, and its button waits for the tick")
+page.locator("dialog .k-require input").check()
+check(go.is_enabled(), "the tick frees Delete for good")
 page.locator("dialog").get_by_role("button", name="Cancel").click()
+check(page.locator("button[name='When a note is removed']").inner_text().strip() == "To Trash", "cancelled, the choice stays at To Trash")
+vault["status"]["trash"] = [{"id": "t1", "where": "vault", "from": "Notes/Old.md", "path": "reMarkable/Trash/Old.md", "at": 1}]
+page.locator(".k-row", has_text="No longer synced").wait_for(timeout=15000)
+empty = ob_open("ob-rules").get_by_role("button", name="Empty")
+empty.wait_for(timeout=15000)
+empty.click()
+check(page.locator("dialog").get_by_role("button", name="Empty").is_disabled() and "restored" in page.inner_text("dialog"), "emptying the trash waits for the same tick as in the plugin")
+page.locator("dialog").get_by_role("button", name="Cancel").click()
+vault["status"]["trash"] = []
+page.get_by_role("button", name="Empty").wait_for(state="detached", timeout=15000)
 rules = ob_open("ob-rules")
 check(not rules.get_by_role("switch", name="Keep handwriting").is_checked() and rules.locator(".k-row", has_text="Trash").count() >= 1 and rules.locator(".k-row", has_text="No longer synced").count() == 1,
       "File management holds what was under Kept, and handwriting is not kept unless switched on")
@@ -482,6 +502,7 @@ check(page.get_by_text("Link a tablet first, on its Overview.").count() == 1 and
 three = {"links": [{"device": d, "linked": True, "system": sysd} for d, sysd in
                    [("t-vel", {"vellum": "yes", "xovi": "yes"}), ("t-xovi", {"vellum": "no", "xovi": "yes"}), ("t-none", {"vellum": "no", "xovi": "no"})]]}
 page.route(re.compile(r"/ui/api/tablets$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(three)))
+page.route(re.compile(r"/ui/api/tablets/t-[a-z]+/check"), lambda r: r.fulfill(status=200, content_type="application/json", body="{}"))
 page.route(re.compile(r"/ui/api/devices$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
     [{"id": "t-vel", "named": True, "description": "Vellum tablet"}, {"id": "t-xovi", "named": True, "description": "Xovi tablet"}, {"id": "t-none", "named": True, "description": "Bare tablet"}])))
 page.reload()
@@ -497,6 +518,33 @@ check("No restart. The tablet's app keeps running." in asked and "installs no mo
 page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
 page.unroute(re.compile(r"/ui/api/tablets$"))
 page.unroute(re.compile(r"/ui/api/devices$"))
+page.unroute(re.compile(r"/ui/api/tablets/t-[a-z]+/check"))
+# what the server kept may be older than the tablet: the page reads each tablet as it opens, and again after an install
+late = lambda vellum: json.dumps({"links": [{"device": "t-late", "linked": True, "system": {"vellum": vellum, "xovi": "yes"}}]})
+read, installed = [], []
+page.route(re.compile(r"/ui/api/tablets$"), lambda r: r.fulfill(status=200, content_type="application/json", body=late("yes" if read else "no")))
+page.route(re.compile(r"/ui/api/devices$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps([{"id": "t-late", "named": True, "description": "Late tablet"}])))
+page.route(re.compile(r"/ui/api/tablets/t-late/check"), lambda r: (read.append(r.request.url), r.fulfill(status=200, content_type="application/json", body="{}")))
+page.reload()
+page.wait_for_selector("text=Vellum is on it", timeout=15000)
+check(any("quiet=true" in u for u in read) and srow("Late tablet").get_by_role("button", name="Install Vellum").count() == 0,
+      "a tablet whose Vellum came after the server's last check is read as the page opens and is not offered Vellum again")
+page.unroute(re.compile(r"/ui/api/tablets$"))
+page.unroute(re.compile(r"/ui/api/tablets/t-late/check"))
+page.route(re.compile(r"/ui/api/tablets$"), lambda r: r.fulfill(status=200, content_type="application/json", body=late("yes" if installed else "no")))
+page.route(re.compile(r"/ui/api/tablets/t-late/check"), lambda r: r.fulfill(status=200, content_type="application/json", body="{}"))
+page.route("**/actions/vellum-install*", lambda r: (installed.append(r.request.url), r.fulfill(status=200, content_type="application/json", body='{"code": 0}')))
+page.reload()
+page.wait_for_selector("text=Its mods run without Vellum", timeout=15000)
+srow("Late tablet").get_by_role("button", name="Install Vellum").click()
+page.locator("dialog[open]").get_by_role("button", name="Install Vellum").click()
+page.wait_for_selector("text=Vellum is on it", timeout=15000)
+check(len(installed) == 1 and srow("Late tablet").get_by_role("button", name="Install Vellum").count() == 0,
+      "after Install Vellum the row says Vellum is on it, with no second offer")
+page.keyboard.press("Escape")
+for u in (r"/ui/api/tablets$", r"/ui/api/devices$", r"/ui/api/tablets/t-late/check"):
+    page.unroute(re.compile(u))
+page.unroute("**/actions/vellum-install*")
 page.goto(base + "/mods")
 page.wait_for_url("**/tablet/*/mods", timeout=15000)
 page.wait_for_selector("text=Not linked yet", timeout=15000)

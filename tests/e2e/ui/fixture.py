@@ -64,7 +64,7 @@ def bar_action(name, action):
     for box in page.locator(".doc-row .lead input[type=checkbox]:checked").all():
         box.uncheck()
     row(name).locator(".lead input[type=checkbox]").check()
-    bar.get_by_text("1 chosen").wait_for(timeout=5000)
+    page.locator(".docs-foot").get_by_text("1 chosen").wait_for(timeout=5000)
     button = bar.locator(".docs-bar-acts").get_by_role("button", name=action, exact=True)
     if button.count():
         button.click()
