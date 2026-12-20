@@ -53,12 +53,15 @@ pub fn findings(link: &Value) -> Vec<Value> {
         out.push(problem("software-untested", format!("The patches were not tested on {}", link["version"].as_str().unwrap_or("this software")), "The tablet runs software the patches were not checked on; they may not load.", None));
     }
     let proxy = &pieces["proxy"];
+    // Reconnect runs rmfakecloud-proxy-rs's own repair or install, which also takes the Go proxy's place
     if proxy["repair"] == true {
-        out.push(problem("proxy-repair", "The cloud proxy lost its system files", "A software update took them; rmfakecloud-proxy-rs puts them back with its own repair (`rmfakecloud-proxy repair` on the tablet).", None));
-    } else if proxy["tool"].as_str().is_none_or(str::is_empty) {
+        out.push(problem("proxy-repair", "The cloud proxy lost its system files", "A software update took them; Reconnect runs rmfakecloud-proxy-rs's own repair, which puts them back.", act("reapply", "Reconnect")));
+    } else {
+        let rust = proxy["tool"].as_str().is_some_and(|t| !t.is_empty());
         match state("proxy").as_str() {
             "changed" => out.push(problem("proxy-changed", "The cloud proxy was changed on the tablet", "Its installer is not the one this server delivers.", act("reapply", "Reconnect"))),
-            "update" => out.push(problem("proxy-update", "The cloud proxy has an update", "This server delivers a newer installer.", act("reapply", "Reconnect"))),
+            "update" if rust => out.push(problem("proxy-update", "The cloud proxy has an update", "This server installs a newer rmfakecloud-proxy-rs.", act("reapply", "Reconnect"))),
+            "update" => out.push(problem("proxy-update", "The cloud proxy has an update", "This server installs rmfakecloud-proxy-rs in place of the Go proxy.", act("reapply", "Reconnect"))),
             _ => {}
         }
     }
@@ -88,7 +91,9 @@ pub fn findings(link: &Value) -> Vec<Value> {
     }
     // each extra the tablet has
     for (piece, name, action) in EXTRAS {
-        if pieces[*piece]["tool"].as_str().is_some_and(|t| !t.is_empty()) {
+        // a Rust tool's update runs its own repair after a software update, or installs the pinned build
+        if pieces[*piece]["repair"] == true {
+            out.push(problem(&format!("{piece}-repair"), format!("{name} lost its system files"), "A software update took them; Update runs its own repair, which puts them back.", act(action, "Update")));
             continue;
         }
         match state(piece).as_str() {
@@ -173,11 +178,15 @@ mod tests {
     }
 
     #[test]
-    fn a_rust_tool_is_left_to_its_own_repair_and_a_stopped_interface_is_restarted() {
-        let link = json!({"current": true, "pieces": {"proxy": {"state": "current", "tool": "rmfakecloud-proxy-rs", "repair": true}, "tripletap": {"state": "update", "tool": "xovi-tripletap-rs"}},
+    fn a_rust_tool_is_repaired_by_its_own_button_and_a_stopped_interface_is_restarted() {
+        let link = json!({"current": true, "pieces": {"proxy": {"state": "update", "tool": "rmfakecloud-proxy-rs", "repair": true}, "tripletap": {"state": "update", "tool": "rmTripletap", "repair": true}},
             "system": {"mods": "none", "qrr": "yes", "hashtab": "no"}});
-        assert_eq!(ids(link.clone()), ["proxy-repair", "interface-stopped", "hashtable-missing"]);
-        assert!(findings(&link)[0]["fix"].is_null());
+        assert_eq!(ids(link.clone()), ["proxy-repair", "tripletap-repair", "interface-stopped", "hashtable-missing"]);
+        let found = findings(&link);
+        assert_eq!((found[0]["fix"]["action"].as_str(), found[1]["fix"]["action"].as_str()), (Some("reapply"), Some("install-tripletap")));
+        // the Go proxy's update is the Rust one
+        let link = json!({"current": true, "pieces": {"proxy": {"state": "update", "installed": "v0.0.11", "pinned": "1.0.0"}}});
+        assert!(findings(&link)[0]["cause"].as_str().unwrap().contains("in place of the Go proxy"));
     }
 
     #[test]

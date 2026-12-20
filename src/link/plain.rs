@@ -12,9 +12,10 @@ pub fn action(name: &str) -> Option<(&'static str, &'static str, &'static str, &
     Some(match name {
         "install-patches" => ("install", "Patches installed", "Installing the patches", "You installed the cloud patches. They load when the reMarkable UI restarts."),
         "restart" => ("restart", "reMarkable UI restarted", "Restarting the reMarkable UI", "You restarted it from this page."),
-        "pair" => ("link", "Paired with this server", "Pairing", "You paired the tablet; the cloud proxy's installer restarted the reMarkable UI."),
-        "reapply" => ("install", "Cloud connection set up again", "Setting up the cloud connection again", "You set up the cloud proxy again; its installer restarted the reMarkable UI."),
-        "install-tripletap" => ("install", "rmTripletap installed", "Installing rmTripletap", "You installed it; the reMarkable UI restarted to load it."),
+        "pair" => ("link", "Paired with this server", "Pairing", "You paired the tablet; the reMarkable UI restarted with the cloud proxy and the patches."),
+        "reapply" => ("install", "Cloud connection set up again", "Setting up the cloud connection again", "You set up the cloud proxy again; it restarted the reMarkable UI when its settings changed."),
+        "install-tripletap" => ("install", "rmTripletap installed", "Installing rmTripletap", "You installed it; it works at once, and the reMarkable UI kept running."),
+        "remove-tripletap" => ("remove", "rmTripletap removed", "Removing rmTripletap", "You removed it; the reMarkable UI kept running."),
         "install-obsidian" => ("install", "rmObsidian installed", "Installing rmObsidian", "You installed it, with a new token for it."),
         "install-paprika" => ("install", "rmPaprika installed", "Installing rmPaprika", "You installed it, with a new token for it."),
         "updates-off" => ("update", "Automatic OS updates off", "Turning automatic OS updates off", "You turned them off; the tablet updates only when you say."),
@@ -130,7 +131,7 @@ mod tests {
 
     #[test]
     fn every_action_s_words_use_the_names_the_pages_use() {
-        for name in ["install-patches", "restart", "stock-start", "rebuild-hashtable", "install-converter", "install-tripletap", "updates-on"] {
+        for name in ["install-patches", "restart", "stock-start", "rebuild-hashtable", "install-converter", "install-tripletap", "remove-tripletap", "updates-on"] {
             let (_, done, doing, cause) = action(name).unwrap();
             for text in [done, doing, cause] {
                 assert!(!text.to_lowercase().contains("interface") && !text.contains("Triple-tap") && !text.contains("rm-convert"), "{name}: {text}");

@@ -9,7 +9,7 @@ import { modsSetUp, tabletPath } from "../../routes";
 import { Action } from "../../ui/action";
 import { ANYWAY_TEXT, pieceMark, triedText } from "../../ui/PieceRow";
 import { Button, LinkButton, Row, Status } from "../../ui/kit";
-import { CONFIG, rustTool, tabletView } from "./shared";
+import { CONFIG, tabletView } from "./shared";
 import { useReadiness } from "../../ui/readiness";
 import "./serverpackages.css";
 
@@ -31,7 +31,7 @@ export const restarts = (name, then = "") => `${name}'s reMarkable UI restarts o
 export const CALM = "No restart. reMarkable UI keeps running.";
 
 // The link actions the server's queue runs (docs/usage/tablet-queue.md), as their press sends them
-const QUEUED = new Set(["restart", "install-tripletap", "install-obsidian", "install-paprika", "install-converter", "remove-converter",
+const QUEUED = new Set(["restart", "install-tripletap", "install-obsidian", "install-paprika", "install-converter", "remove-converter", "remove-tripletap",
   "repair-config", "rebuild-hashtable", "sleep-screen-reset", "vellum-reenable", "vellum-uninstall", "vellum-uninstall-all", "vellum-install",
   "install-tailscale"]);
 
@@ -42,7 +42,7 @@ export function Piece({ over, icon, title, piece, extra, name, busy, current, co
   const broken = cfg && cfg[0] === "bad";
   const [tone, word] = broken ? cfg : piece?.state === "current" && cfg ? cfg : optional && piece?.state === "none" ? ["unknown", "Not installed"] : over && piece?.state === "changed" ? ["warn", piece.installed || "Another"] : pieceMark(piece);
   // one state word; a line under the name only when something needs the person
-  const line = broken ? cfg[2] : "";
+  const line = broken ? cfg[2] : piece?.state === "update" && piece.repair ? "A software update took its system files: Update puts them back." : "";
   const verb = { none: "Install", update: "Update", changed: over ? "Install" : "Reinstall" }[piece?.state] || (piece?.state === "current" ? (optional && piece.repair ? "Repair" : current) : "Install");
   const anyway = !!untested && piece?.state !== "current";
   const label = anyway ? `${verb} anyway` : verb;
@@ -112,10 +112,10 @@ export default function ServerPackages({ device, link, name, busy, onLinks, plac
   // a package that needs repair runs its own repair action where it has one, else its install again
   const installPiece = (p) => (replace, anyway) => then(act(device, pieces[p.field]?.repair && p.repairAs ? p.repairAs : p.action, replace, anyway).then(() => ({})));
   const repair = (client) => () => then(apiService.repairTabletConfig(device, client).then(() => ({})));
-  // Update all: every installed package with an update, the app restarted once by the last (rmTripletap restarts it
-  // itself, so it goes last)
+  // Update all: every installed package with an update, the app restarted once by the last (rmTripletap, by its own
+  // install, never restarts it, so it goes first)
   const updateAll = (report) => then((async () => {
-    const order = [...updatable.filter((p) => p.field !== "tripletap"), ...updatable.filter((p) => p.field === "tripletap")];
+    const order = [...updatable.filter((p) => p.field === "tripletap"), ...updatable.filter((p) => p.field !== "tripletap")];
     for (const [i, p] of order.entries()) {
       report(i, (i / order.length) * 100);
       await act(device, p.action, false, false, i < order.length - 1);
@@ -127,9 +127,9 @@ export default function ServerPackages({ device, link, name, busy, onLinks, plac
       {offered.map((p) => {
         const piece = pieces[p.field];
         const untried = p.tried && link.tested === false;
+        // the Rust rmTripletap's own uninstall takes it off; the shell one has none
+        const removeAs = p.remove && (!p.rust || piece?.tool) ? p.remove : undefined;
         const extra = [
-          // the row is named after the package, so no "By ..." line: only what the person has to do
-          p.rust ? rustTool(piece, p.rust, false) : "",
           untried && !link.anyway ? `Not tested on ${link.version}.` : "",
           p.field === "converter" && piece && piece.state !== "none" && sys.webui === "false" ? "Needs the USB web interface on, in its Storage settings." : "",
         ].filter(Boolean).join(" ");
@@ -138,10 +138,10 @@ export default function ServerPackages({ device, link, name, busy, onLinks, plac
             running={ready?.busy?.action && [p.action, p.remove, p.repairAs].includes(ready.busy.action) ? ready.busy : undefined}
             piece={piece} extra={extra} optional config={p.client ? configs[p.client] : undefined} does={p.does} removeDoes={p.removeDoes} calm={p.calm}
             untested={untried && link.anyway ? link.version : undefined} tried={link.tries?.[p.field]}
-            repair={current && p.client ? repair(p.client) : undefined} device={device} client={p.client} queueAs={p.action} removeAs={p.remove}
+            repair={current && p.client ? repair(p.client) : undefined} device={device} client={p.client} queueAs={p.action} removeAs={removeAs}
             over={p.field === "tailscale"}
-            remove={current && p.remove && !(p.field === "tailscale" && piece?.state === "changed") ? () => then(act(device, p.remove).then(() => ({}))) : undefined}
-            run={current && !piece?.tool && piece?.state !== "unavailable" && !(untried && !link.anyway) ? installPiece(p) : undefined} />
+            remove={current && removeAs && !(p.field === "tailscale" && piece?.state === "changed") ? () => then(act(device, removeAs).then(() => ({}))) : undefined}
+            run={current && piece?.state !== "unavailable" && !(untried && !link.anyway) ? installPiece(p) : undefined} />
         );
       })}
       {place === "tools" && !modsSetUp(link) && (

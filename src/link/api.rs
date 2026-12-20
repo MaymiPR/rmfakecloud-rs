@@ -1310,7 +1310,7 @@ pub struct Ask {
 pub fn restarts_interface(action: &str) -> bool {
     !matches!(
         Action::from_name(action),
-        Some(Action::FetchTemplates | Action::FetchFonts | Action::InstallConverter | Action::RemoveConverter | Action::InstallKeepawake | Action::RepairKeepawake | Action::RemoveKeepawake | Action::InstallTailscale | Action::RemoveTailscale)
+        Some(Action::FetchTemplates | Action::FetchFonts | Action::InstallConverter | Action::RemoveConverter | Action::InstallKeepawake | Action::RepairKeepawake | Action::RemoveKeepawake | Action::InstallTailscale | Action::RemoveTailscale | Action::RemoveTripletap)
     )
 }
 
@@ -1402,7 +1402,8 @@ pub async fn run_action(app: &S, device: &str, action: &str, ask: &Ask) -> Resul
                 Action::Reapply => "done: the cloud proxy".to_string(),
                 Action::InstallConverter => format!("done: rmConverter {}", result["converter"].as_str().unwrap_or("")),
                 Action::RemoveConverter => "done: rmConverter removed".to_string(),
-                Action::InstallTripletap => format!("done: triple-tap {}", super::tripletap::VERSION),
+                Action::InstallTripletap => format!("done: triple-tap {}", result["tripletap"].as_str().unwrap_or("")),
+                Action::RemoveTripletap => "done: triple-tap removed".to_string(),
                 Action::InstallObsidian => format!("done: rmObsidian's menu entry {}", result["obsidian"].as_str().unwrap_or("")),
                 Action::InstallPaprika => format!("done: rmPaprika {}", result["paprika"].as_str().unwrap_or("")),
                 Action::RepairConfig => format!("done: {}'s config.qml written again with a new token, the interface restarted", result["client"].as_str().unwrap_or("")),

@@ -8,7 +8,7 @@ import { ago } from "../../ui/time";
 // only, and Vellum's packages are Mods' too. `client`: the piece's config.qml, which Repair writes again; `remove`: the action that takes it off;
 // `does` and `removeDoes`: what its dialogs say it does, and `calm`: it never restarts the tablet's app.
 export const OPTIONAL = [
-  { field: "tripletap", name: "rmTripletap", action: "install-tripletap", desc: "Brings the mods back after a restart: press the power button three times.", rust: "xovi-tripletap repair" },
+  { field: "tripletap", name: "rmTripletap", action: "install-tripletap", desc: "Brings the mods back after a restart: press the power button three times.", rust: true, remove: "remove-tripletap", calm: true },
   { field: "converter", name: "rmConverter", action: "install-converter", remove: "remove-converter", desc: "Turns a PDF into a notebook, and back, from a document's More menu.", tried: true },
   { field: "obsidian", name: "rmObsidian patches", action: "install-obsidian", client: "rmobsidian", desc: "The Obsidian entry in a document's menu. Needs the Obsidian connection.", tried: true },
   { field: "paprika", name: "rmPaprika app", action: "install-paprika", client: "rmpaprika", desc: "Recipes, pantry and groceries from Paprika. Needs the Paprika connection.", tried: true },
@@ -102,9 +102,10 @@ export function updatesOf(link) {
 }
 
 // A piece the owner's Rust tool does on the tablet: shown at its own version, never replaced with the original from
-// here; after an OS update its own repair command puts its system files back.
-// A Rust tool's line: which tool it is (where the row does not name it), and the repair a software update asks for.
-export const rustTool = (piece, repair, named = true) => !piece?.tool ? "" : [named && `By ${piece.tool}.`, piece.repair && `A software update took its system files: run ${repair} on the tablet.`].filter(Boolean).join(" ");
+// here. Its Update runs the tool's own repair after an OS update took its system files (the row says so), or installs
+// the pinned build.
+// A Rust tool's line: which tool it is, where the row does not name it.
+export const rustTool = (piece, named = true) => named && piece?.tool ? `By ${piece.tool}.` : "";
 
 export const asSummary = (rows) => rows.map((r) => [r.tone, r.word, r.name, r.brief]);
 
@@ -151,7 +152,7 @@ export function tabletView(link, state) {
     return cfg && cfg[0] === "bad" ? [cfg[0], cfg[1], p.name] : [...pieceMark(pieces[p.field]), p.name];
   });
   // Update all: the installed pieces with an update, never one that is not installed
-  const updatable = offered.filter((p) => pieces[p.field]?.state === "update" && !pieces[p.field].tool);
+  const updatable = offered.filter((p) => pieces[p.field]?.state === "update");
   const ifaceRows = [...asSummary(iface), ...optionalMarks];
   return { sync, configs, patchesBroken, cloud, iface, ifaceFine, os, updates, pieces, offered, optionalMarks, updatable, ifaceRows };
 }

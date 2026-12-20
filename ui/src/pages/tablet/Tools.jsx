@@ -177,7 +177,7 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
         <Row icon="refresh" title="Reconnect" className={changed ? "tools-needs" : undefined}
           sub={changed ? (slotOnly ? "It started from the standby partition, which has none of the link to this server." : `Its update to ${changed.to} removed the link to this server.`) : ""}
           meta={changed ? <Mark tone="warn">Needed</Mark> : null}>
-          {current && !link.pieces?.proxy?.tool && (
+          {current && (
             <Action spec={reconnectSpec}>{(press) => <Button small variant={changed ? "primary" : undefined} disabled={busy} onClick={press}>Reconnect</Button>}</Action>
           )}
         </Row>
@@ -187,7 +187,7 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
           repair={current ? repair("homecloud") : undefined}
           run={current && (link.tested !== false || link.anyway) ? installPatches : undefined} />
         {link.pieces?.proxy?.tool && (
-          <Row icon="link" title="Cloud proxy" sub={[link.pieces.proxy.installed && `Version ${link.pieces.proxy.installed}.`, rustTool(link.pieces.proxy, "rmfakecloud-proxy repair")].filter(Boolean).join(" ")} meta={<Mark tone={pieceMark(link.pieces.proxy)[0]}>{pieceMark(link.pieces.proxy)[1]}</Mark>} />
+          <Row icon="link" title="Cloud proxy" sub={[link.pieces.proxy.installed && `Version ${link.pieces.proxy.installed}.`, rustTool(link.pieces.proxy), link.pieces.proxy.repair ? "A software update took its system files: Reconnect puts them back." : ""].filter(Boolean).join(" ")} meta={<Mark tone={pieceMark(link.pieces.proxy)[0]}>{pieceMark(link.pieces.proxy)[1]}</Mark>} />
         )}
         </>) },
         { id: "tools-extras", icon: "box", title: "Server packages", sub: extrasLine, ...needs(extrasNeeds), children: (<>

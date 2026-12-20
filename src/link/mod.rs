@@ -50,7 +50,7 @@ pub const DISPATCHER_PATH: &str = "/home/root/.homecloud/link.sh";
 pub const KEYS_PATH: &str = "/home/root/.ssh/authorized_keys";
 /// The dispatcher's version (`dispatcher=` in `tablet/link.sh`), which linking writes; the tests hold the two equal.
 #[cfg(test)]
-pub const DISPATCHER_VERSION: u32 = 79;
+pub const DISPATCHER_VERSION: u32 = 80;
 /// The dispatcher every action works with: 7 writes a file only when its sha256 is the one the server sent (before
 /// it, BusyBox's head without -c left every written file empty), 8 reads the interface for its fonts, 10 lists the
 /// templates again and resets the interface's start limit before each start it causes, 11 installs triple-tap, 12
@@ -114,10 +114,12 @@ pub const DISPATCHER_VERSION: u32 = 79;
 /// than failing every 15 seconds until it is, and 75 says its `facts` in one line, read only and with no lock (see
 /// [`readiness::FACTS_DISPATCHER`]), and 76 names the other link keys on the tablet and takes those named off it
 /// (see [`LINK_KEYS_DISPATCHER`]), and 77 installs, repairs and removes rmKeepAwake and says its status line, and no
-/// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), and 78 keeps the Vellum unit's files in a folder of
-/// its own, installs Vellum with its pinned installer (see [`VELLUM_INSTALL_DISPATCHER`]) and says the sleep screen
-/// in `system`, and 79 installs and removes Tailscale as a piece of its own (see [`TAILSCALE_DISPATCHER`]).
-pub const CURRENT_DISPATCHER: u32 = 79;
+/// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), 78 keeps the Vellum unit's files in a folder of its
+/// own, installs Vellum with its pinned installer (see [`VELLUM_INSTALL_DISPATCHER`]) and says the sleep screen in
+/// `system`, 79 installs and removes Tailscale as a piece of its own (see [`TAILSCALE_DISPATCHER`]), and 80 installs,
+/// repairs and removes the Rust proxy and triple-tap by their own commands from pinned builds in place of the Go proxy
+/// and the shell triple-tap (see [`RS_DISPATCHER`]).
+pub const CURRENT_DISPATCHER: u32 = 80;
 
 /// From dispatcher 79 the link installs Tailscale's pinned static programs in a folder of its own and runs them as a
 /// unit of its own on Tailscale's state (`tailscale-file`, `tailscale-setup`), and says its version in `pieces`.
@@ -127,6 +129,14 @@ pub const TAILSCALE_DISPATCHER: u32 = 79;
 /// installer it pins, received from the server, run in the Vellum unit. The unit's log, exit code and snapshot live in
 /// /home/root/.homecloud/vellum, so Vellum's own uninstall, which deletes Vellum's folder, takes none of them.
 pub const VELLUM_INSTALL_DISPATCHER: u32 = 78;
+
+/// From dispatcher 80 the link keeps a pinned build of a Rust tool the server sends (`rs-file`), and runs the
+/// tools' own install and repair (`rs-proxy`), and install, repair and uninstall (`rs-tripletap`): the Go proxy and
+/// the shell triple-tap are no longer installed, and a tablet that has them is moved to the Rust tools in place. The
+/// first switch from the Go proxy keeps its folder aside and puts it back when the Rust proxy does not run.
+pub const RS_DISPATCHER: u32 = 80;
+/// Where the link keeps a pinned build of a Rust tool until its own install copies it into its place.
+pub const RS_STAGED: &str = "/home/root/.homecloud/rs";
 
 /// From dispatcher 77 the link runs rmKeepAwake's own install, repair and uninstall (`keepawake-file`,
 /// `keepawake-setup`) and its `on`, `off` and `status` (`keepawake`), beside anything, and says its version in `pieces`.
@@ -411,11 +421,13 @@ pub(crate) const STALL: Duration = if cfg!(test) { Duration::from_secs(5) } else
 
 /// Where an action may write on the tablet: under these folders, or these exact files. Outside /home/root only the
 /// cloud proxy's installer writes, run by Pair and Re-apply, and only these: the hosts file, the proxy's service, its
-/// certificate authority and the trust store made with it.
+/// certificate authority and the trust store made with it (and, by rmfakecloud-proxy-rs, the link that enables the
+/// service); triple-tap and rmKeepAwake write their services and the links that enable them.
 pub const ALLOW_ROOTS: &[&str] = &["/home/root/", "/etc/ssl/certs/"];
 pub const ALLOW_FILES: &[&str] = &[
     "/etc/hosts",
     "/etc/systemd/system/rmfakecloud-proxy.service",
+    "/etc/systemd/system/multi-user.target.wants/rmfakecloud-proxy.service",
     "/usr/local/share/ca-certificates/ca.crt",
     tripletap::SERVICE,
     tripletap::SERVICE_LINK,
@@ -427,8 +439,6 @@ pub const ALLOW_FILES: &[&str] = &[
 ];
 /// Where the pairing patch reads a pairing code once.
 pub const PAIR_CODE: &str = "/home/root/.config/homecloud/pair-code";
-/// The cloud proxy's installer, which rmfakecloud-proxy puts on the tablet.
-pub const PROXY_INSTALLER: &str = "/home/root/rmfakecloud/install.sh";
 /// Where nothing is ever written, whatever the allowed places say: the bootloader, the partitions, the A/B slots,
 /// the update mechanism and the firmware.
 pub const DENY: &[&str] = &[
@@ -536,6 +546,8 @@ pub enum Action {
     Reapply,
     /// xovi-tripletap: pressing the power button three times starts xovi again, so the mods come back.
     InstallTripletap,
+    /// rmTripletap taken off the tablet by its own uninstall: its service and its folder; the interface stays.
+    RemoveTripletap,
     /// rmObsidian's menu entry with its config.qml (a new token) and icons: Send to vault and Convert in the More menu.
     InstallObsidian,
     /// rmPaprika's app for AppLoad, and its sidebar entry when the release has one, with its config.qml (a new token).
@@ -668,13 +680,18 @@ async fn appload_aside(conn: &mut Conn) -> Result<(), LinkError> {
 }
 
 fn proxy_steps(upstream: &str) -> Vec<Step> {
+    let p = &rstools::PROXY;
     vec![
-        Step::Run { command: format!("{PROXY_INSTALLER} install {upstream}"), what: "the cloud proxy's own installer; on a Paper Pro it makes the system partition writable for the files below, and Vellum's mount-restore makes it read-only again".into() },
+        Step::Write { path: format!("{RS_STAGED}/{}", p.name), what: format!("{} {} from github.com/MaymiPR, checked against its pinned sha256, unless the tablet has it or a newer one", p.repository, p.version) },
+        Step::Write { path: format!("{RS_STAGED}/go-proxy"), what: "on a tablet with the Go proxy, its whole folder kept aside until the Rust proxy runs; when it fails or does not run, the folder goes back and the Go installer in it runs again with this server's address".into() },
+        Step::Run { command: format!("{} install {upstream}", p.name), what: "the tool's own install: it copies itself into its place (over the Go proxy, on a tablet that has it) and writes the files below; the link's copy is then removed. After a software update, Re-apply runs its repair instead".into() },
+        Step::Write { path: "/home/root/rmfakecloud/proxy.yml".into(), what: "the address the proxy passes everything on to".into() },
         Step::Write { path: "/etc/hosts".into(), what: "reMarkable's cloud names, pointed at the proxy".into() },
         Step::Write { path: "/etc/systemd/system/rmfakecloud-proxy.service".into(), what: "the proxy's service".into() },
+        Step::Write { path: "/etc/systemd/system/multi-user.target.wants/rmfakecloud-proxy.service".into(), what: "the service enabled".into() },
         Step::Write { path: "/usr/local/share/ca-certificates/ca.crt".into(), what: "the proxy's certificate authority".into() },
         Step::Write { path: "/etc/ssl/certs/ca-certificates.crt".into(), what: "the trust store, made again with it".into() },
-        Step::Restart { what: "the installer restarts the interface; refused while the interface fails by itself".into() },
+        Step::Restart { what: "the tool restarts the interface once, only when the names it resolves or the authorities it trusts changed; refused while the interface fails by itself".into() },
     ]
 }
 
@@ -688,6 +705,7 @@ impl Action {
             "pair" => Some(Action::Pair),
             "reapply" => Some(Action::Reapply),
             "install-tripletap" => Some(Action::InstallTripletap),
+            "remove-tripletap" => Some(Action::RemoveTripletap),
             "install-obsidian" => Some(Action::InstallObsidian),
             "install-paprika" => Some(Action::InstallPaprika),
             "updates-off" => Some(Action::UpdatesOff),
@@ -722,6 +740,7 @@ impl Action {
             Action::Pair => "pair",
             Action::Reapply => "reapply",
             Action::InstallTripletap => "install-tripletap",
+            Action::RemoveTripletap => "remove-tripletap",
             Action::InstallObsidian => "install-obsidian",
             Action::InstallPaprika => "install-paprika",
             Action::UpdatesOff => "updates-off",
@@ -770,7 +789,8 @@ impl Action {
         }
     }
 
-    /// The piece whose Go or shell original this action installs: refused where a Rust tool does that piece's work.
+    /// The piece whose Go or shell original this action installs on a dispatcher before 80: refused there where a
+    /// Rust tool does that piece's work (the Rust proxy is kept and pointed at this server from dispatcher 65).
     pub fn over_rust(self) -> Option<&'static str> {
         match self {
             Action::Pair | Action::Reapply => Some("proxy"),
@@ -804,6 +824,7 @@ impl Action {
             Action::VellumInstall => VELLUM_INSTALL_DISPATCHER,
             Action::Unpair => UNPAIR_DISPATCHER,
             Action::InstallKeepawake | Action::RepairKeepawake | Action::RemoveKeepawake => KEEPAWAKE_DISPATCHER,
+            Action::RemoveTripletap => RS_DISPATCHER,
             Action::InstallTailscale | Action::RemoveTailscale => TAILSCALE_DISPATCHER,
         }
     }
@@ -817,7 +838,6 @@ impl Action {
                 steps: patches()
                     .chain([
                         Step::Write { path: PAIR_CODE.into(), what: "a pairing code, which the pairing patch reads once".into() },
-                        Step::Write { path: PROXY_INSTALLER.into(), what: format!("the cloud proxy's installer, rmfakecloud-proxy {} from github.com/ddvk, when the tablet does not have it", proxy::VERSION) },
                     ])
                     .chain(proxy_steps(upstream))
                     .collect(),
@@ -883,18 +903,29 @@ impl Action {
                     Step::Read { path: "/home/root/.config/<client>/config.qml".into(), what: "the address and the token's sha256, to check this server accepts it".into() },
                 ],
             },
-            Action::InstallTripletap => Plan {
-                action: self.name(),
-                steps: ["main.sh", "config.default", "enable.sh", "uninstall.sh", "xovi-tripletap.service", "evtest", "config", "version.txt"]
-                    .iter()
-                    .map(|name| Step::Write { path: format!("{}/{name}", tripletap::DIR), what: format!("xovi-tripletap {} from github.com/rmitchellscott, at its pinned commit", tripletap::VERSION) })
-                    .chain([
-                        Step::Run { command: format!("{}/enable.sh", tripletap::DIR), what: "triple-tap's own enable script; on a Paper Pro it makes the system partition writable for its service, and Vellum's mount-restore makes it read-only again".into() },
+            Action::InstallTripletap => {
+                let t = &rstools::TRIPLETAP;
+                Plan {
+                    action: self.name(),
+                    steps: vec![
+                        Step::Write { path: format!("{RS_STAGED}/{}", t.name), what: format!("{} {} from github.com/MaymiPR, checked against its pinned sha256, unless the tablet has it or a newer one", t.repository, t.version) },
+                        Step::Run { command: format!("{} install", t.name), what: "the tool's own install, which replaces the shell triple-tap's service on a tablet that has it; after a software update, its repair instead. The link's copy is then removed".into() },
+                        Step::Write { path: format!("{}/xovi-tripletap", tripletap::DIR), what: "the tool, copied into its place by itself".into() },
+                        Step::Write { path: format!("{}/config", tripletap::DIR), what: "its settings, only when there are none".into() },
+                        Step::Write { path: format!("{}/version.txt", tripletap::DIR), what: "its version".into() },
                         Step::Write { path: tripletap::SERVICE.into(), what: "triple-tap's service".into() },
-                        Step::Write { path: tripletap::SERVICE_LINK.into(), what: "the service enabled".into() },
-                        Step::Restart { what: "xovi's start, so the mods load again; refused while the interface fails by itself".into() },
-                    ])
-                    .collect(),
+                        Step::Write { path: tripletap::SERVICE_LINK.into(), what: "the service enabled and started; the interface is not restarted".into() },
+                    ],
+                }
+            }
+            Action::RemoveTripletap => Plan {
+                action: self.name(),
+                steps: vec![
+                    Step::Run { command: format!("{} uninstall", rstools::TRIPLETAP.name), what: "the tool's own uninstall: its service stopped and removed; the interface is not restarted".into() },
+                    Step::Remove { path: tripletap::SERVICE.into(), what: "triple-tap's service".into() },
+                    Step::Remove { path: tripletap::SERVICE_LINK.into(), what: "the link that enabled it".into() },
+                    Step::Remove { path: tripletap::DIR.into(), what: "its folder, its settings with it".into() },
+                ],
             },
             Action::InstallObsidian => Plan {
                 action: self.name(),
@@ -2929,7 +2960,9 @@ impl Links {
             // the Go proxy's installer and the shell triple-tap never go over the Rust tool that took their place: the
             // Rust proxy is kept and only pointed at this server, by its own install
             let mut rust_proxy = false;
-            if let (Some(piece), true) = (action.over_rust(), dispatcher >= PIECES_DISPATCHER) {
+            // From dispatcher 80 the link installs the Rust tools itself, over the originals where they are
+            let rs = dispatcher >= RS_DISPATCHER;
+            if let (Some(piece), true) = (action.over_rust(), (PIECES_DISPATCHER..RS_DISPATCHER).contains(&dispatcher)) {
                 let had = pieces(&mut conn).await?;
                 match pieces::rust_tool(&had, piece) {
                     Some(pieces::RUST_PROXY) if dispatcher < RS_PROXY_DISPATCHER => return Err(LinkError::Outdated),
@@ -3000,7 +3033,15 @@ impl Links {
                     // refused while the interface fails by itself: checked first, so nothing is written for nothing
                     steady(&mut conn).await?;
                     // the installer first: without it the tablet cannot reach this server, so nothing else is written
-                    let delivered = if rust_proxy { false } else { deliver_installer(&mut conn, &info.board).await? };
+                    // the Rust tool from dispatcher 80 on, sent unless the tablet has it or a newer one
+                    let delivered = if rs {
+                        let had = pieces(&mut conn).await?;
+                        deliver_rs(&mut conn, &rstools::PROXY, &info.board, &had).await?.is_some()
+                    } else if rust_proxy {
+                        false
+                    } else {
+                        deliver_installer(&mut conn, &info.board).await?
+                    };
                     if trying.is_some() {
                         trial_begin(&mut conn).await?;
                     }
@@ -3018,8 +3059,9 @@ impl Links {
                     write_code(&mut conn, &input.code).await?;
                     // a tablet that still holds a device token thinks it is paired: it is disconnected on the tablet first
                     let token = has_token(&mut conn).await;
-                    let mods = if rust_proxy { rs_proxy(&mut conn, &input.upstream, true).await? } else { proxy(&mut conn, &input.upstream).await? };
-                    // tried: the proxy's installer started the interface; it must run with the patches
+                    // the patches load at a start: the interface starts again even when the proxy needed none
+                    let mods = if rs || rust_proxy { rs_proxy(&mut conn, &format!("install {}", input.upstream), true).await? } else { proxy(&mut conn, &input.upstream).await? };
+                    // tried: the proxy's install started the interface; it must run with the patches
                     if trying.is_some() {
                         let end = trial_end(&mut conn, "verify").await?;
                         tried(&mut info, matches!(end, Trial::Worked(_)));
@@ -3038,6 +3080,27 @@ impl Links {
                         "written": written, "code": input.code, "typed": typed, "installer": delivered,
                         "upstream": input.upstream, "mods": mods, "token": token,
                     }))
+                }
+                Action::InstallTripletap if rs => {
+                    // rmTripletap never stops the interface, so it needs no steady one
+                    let t = &rstools::TRIPLETAP;
+                    let had = pieces(&mut conn).await?;
+                    let delivered = deliver_rs(&mut conn, t, &info.board, &had).await?;
+                    // the one in place, when it only wants its repair, else the install
+                    let verb = if delivered.is_none() && wants_repair(&had, "tripletaprs") { "repair" } else { "install" };
+                    rs_tool(&mut conn, "rs-tripletap", verb, t).await?;
+                    let now = pieces(&mut conn).await?;
+                    let version = rs_version(&now, "tripletaprs").unwrap_or_else(|| t.version.to_string());
+                    info.installed = now;
+                    info.tripletap = version.clone();
+                    self.save(device, &info)?;
+                    Ok(serde_json::json!({ "tripletap": version, "mods": true }))
+                }
+                Action::RemoveTripletap => {
+                    rs_tool(&mut conn, "rs-tripletap", "uninstall", &rstools::TRIPLETAP).await?;
+                    info.tripletap.clear();
+                    self.save(device, &info)?;
+                    Ok(serde_json::json!({ "removed": true }))
                 }
                 Action::InstallTripletap => {
                     steady(&mut conn).await?;
@@ -3155,9 +3218,21 @@ impl Links {
                     self.save(device, &info)?;
                     Ok(serde_json::json!({ "paprika": info.paprika, "appload": appload, "sidebar": sidebar.is_some(), "mods": mods, "restarted": !(input.later && trying.is_none()) }))
                 }
+                Action::Reapply if rs => {
+                    steady(&mut conn).await?;
+                    let had = pieces(&mut conn).await?;
+                    let delivered = deliver_rs(&mut conn, &rstools::PROXY, &info.board, &had).await?;
+                    // after a software update the one in place puts its system files back; else it is installed
+                    // again, at this server's address
+                    let command = if delivered.is_none() && wants_repair(&had, "proxyrs") { "repair".to_string() } else { format!("install {}", input.upstream) };
+                    // Reconnect writes the patches before it, which load at a start: the interface starts again even
+                    // when the proxy needed none
+                    let mods = rs_proxy(&mut conn, &command, true).await?;
+                    Ok(serde_json::json!({ "proxy": true, "mods": mods }))
+                }
                 Action::Reapply => {
                     steady(&mut conn).await?;
-                    let mods = if rust_proxy { rs_proxy(&mut conn, &input.upstream, false).await? } else { proxy(&mut conn, &input.upstream).await? };
+                    let mods = if rust_proxy { rs_proxy(&mut conn, &format!("install {}", input.upstream), false).await? } else { proxy(&mut conn, &input.upstream).await? };
                     Ok(serde_json::json!({ "proxy": true, "mods": mods }))
                 }
                 Action::UpdatesOff | Action::UpdatesOn => {
@@ -3746,12 +3821,12 @@ async fn proxy(conn: &mut Conn, upstream: &str) -> Result<bool, LinkError> {
     }
 }
 
-/// The cloud proxy by rmfakecloud-proxy-rs where it is installed: kept, and pointed at `upstream` by its own install.
-/// It restarts the interface only when the names it resolves or the authorities it trusts changed; `restart_anyway`
-/// starts it again otherwise (Pair, whose patches load at a start). Whether the mods loaded. A build this server does
-/// not pin is refused untouched.
-async fn rs_proxy(conn: &mut Conn, upstream: &str, restart_anyway: bool) -> Result<bool, LinkError> {
-    let out = conn.run(&format!("rs-proxy install {upstream}"), b"").await?;
+/// The cloud proxy by rmfakecloud-proxy-rs's own `install ADDRESS` (by the build just sent, or the one in place, kept
+/// and pointed at this server) or `repair`. It restarts the interface only when the names it resolves or the
+/// authorities it trusts changed; `restart_anyway` starts it again otherwise (Pair, whose patches load at a start).
+/// Whether the mods loaded. A build this server does not pin is refused untouched.
+async fn rs_proxy(conn: &mut Conn, command: &str, restart_anyway: bool) -> Result<bool, LinkError> {
+    let out = conn.run(&format!("rs-proxy {command}"), b"").await?;
     let said = match out.code {
         Some(0) => out.stdout.trim().strip_prefix("homecloud-link rs-proxy ").map(str::to_string),
         Some(3) => return Err(LinkError::Failing),
@@ -3762,6 +3837,10 @@ async fn rs_proxy(conn: &mut Conn, upstream: &str, restart_anyway: bool) -> Resu
         let err = said_err(&out);
         LinkError::Failed(if err.contains("settings before were put back") {
             "The cloud proxy could not point at this server, so its settings before were put back: try again.".into()
+        } else if err.contains("the Go proxy was put back") {
+            format!("{} did not run, so the Go proxy was put back and syncs as before: try again later.", rstools::PROXY.repository)
+        } else if err.contains("the Go proxy could not be put back") {
+            format!("{} did not run, and the Go proxy could not be put back: the tablet does not sync until Reconnect works. {err}", rstools::PROXY.repository)
         } else {
             format!("{} did not point at this server: {err}", rstools::PROXY.repository)
         })
@@ -3774,6 +3853,50 @@ async fn rs_proxy(conn: &mut Conn, upstream: &str, restart_anyway: bool) -> Resu
     }
     let mods = said.split_once(" mods=").map_or("", |(_, m)| m);
     mods_loaded(mods).map_err(|_| LinkError::Failed("the cloud proxy is set up, but the tablet's mods did not load: restart the interface from this page".into()))
+}
+
+/// A Rust tool's pinned build onto the tablet, unless the tablet has that version or a newer one in place: the
+/// version written, or None when it was not needed. Never a build that would take a newer one back.
+async fn deliver_rs(conn: &mut Conn, tool: &rstools::Tool, board: &str, had: &std::collections::BTreeMap<String, String>) -> Result<Option<&'static str>, LinkError> {
+    let key = if tool.name == rstools::PROXY.name { "proxyrs" } else { "tripletaprs" };
+    if rs_version(had, key).is_some_and(|v| !rstools::older(&v, tool.version)) {
+        return Ok(None);
+    }
+    let (arch, sum) = tool.for_board(board).ok_or_else(|| LinkError::Failed(format!("{} has no build for this tablet ({board}): check the link, then try again", tool.repository)))?;
+    let body = tool.fetch(arch, sum).await.map_err(LinkError::Failed)?;
+    let out = conn.run(&format!("rs-file {} {sum}", tool.name), &body).await?;
+    if out.code != Some(0) || !out.stdout.starts_with("homecloud-link written") {
+        return Err(LinkError::Failed(format!("the tablet did not keep {}: {}", tool.repository, said_err(&out))));
+    }
+    Ok(Some(tool.version))
+}
+
+/// A Rust tool's version as `pieces` says it (`proxyrs`, `tripletaprs`), without its repair mark; None without one.
+fn rs_version(had: &std::collections::BTreeMap<String, String>, key: &str) -> Option<String> {
+    let v = had.get(key).map(|v| v.trim_end_matches("+repair")).filter(|v| !matches!(*v, "" | "none" | "unknown"))?;
+    Some(v.to_string())
+}
+
+/// Whether the Rust tool in place says it wants its repair (an OS update took its system files).
+fn wants_repair(had: &std::collections::BTreeMap<String, String>, key: &str) -> bool {
+    had.get(key).is_some_and(|v| v.ends_with("+repair"))
+}
+
+/// One command of rmTripletap through the dispatcher (`rs-tripletap`), and its documented last line read: the
+/// dispatcher's whole answer after its first words. A build this server does not pin is refused untouched.
+async fn rs_tool(conn: &mut Conn, action: &str, command: &str, tool: &rstools::Tool) -> Result<String, LinkError> {
+    let out = conn.run(&format!("{action} {command}"), b"").await?;
+    let said = match out.code {
+        Some(0) => out.stdout.trim().strip_prefix(&format!("homecloud-link {action} ")).map(str::to_string),
+        Some(3) => return Err(LinkError::Failing),
+        Some(5) => return Err(LinkError::Refused(format!("the tablet has an {} this server does not know: run `{}/{} uninstall` on the tablet, then try again", tool.name, tripletap::DIR, tool.name))),
+        _ => None,
+    }
+    .ok_or_else(|| LinkError::Failed(format!("{} did not {command}: {}", tool.repository, said_err(&out))))?;
+    if rstools::result_line(tool.name, &said).is_none() {
+        return Err(LinkError::Failed(format!("{} did not say how it went", tool.repository)));
+    }
+    Ok(said)
 }
 
 /// The one sentence for a Rust proxy on the tablet that is not a build this server knows.

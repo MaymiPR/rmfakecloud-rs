@@ -125,4 +125,35 @@ else
         fi
     done
 fi
+# the Rust tools the tablet link installs (src/link/rstools.rs): each build at its release and sha256, and the
+# release's own SHA256SUMS naming the same sum. A release that is not tagged yet fails here, and only here.
+rtools=$(awk '
+    /^ *name: "/ { split($0, a, "\""); name = a[2] }
+    /^ *repository: "/ { split($0, a, "\""); repo = a[2] }
+    /^ *version: "/ { split($0, a, "\""); ver = a[2] }
+    /^ *\("[a-z0-9]*", "[0-9a-f]+"\),$/ { split($0, a, "\""); print repo ":" name ":" ver ":" a[2] ":" a[4] }
+' src/link/rstools.rs)
+if [ "$(printf '%s\n' "$rtools" | grep -c .)" != 4 ]; then
+    echo "FAIL: could not read the four Rust builds from src/link/rstools.rs"
+    rc=1
+else
+    for entry in $rtools; do
+        IFS=: read -r repo name ver arch sum <<< "$entry"
+        base="https://github.com/MaymiPR/$repo/releases/download/v$ver"
+        url="$base/$name-$ver-$arch"
+        if curl -fsSL --retry 3 --retry-all-errors -o "$tmp/rs" "$url"; then
+            got=$(sha256sum "$tmp/rs" | cut -d' ' -f1)
+            if [ "$got" = "$sum" ]; then echo "ok   $url"; else echo "FAIL $url: sha256 $got, the pin says $sum"; rc=1; fi
+        else
+            echo "FAIL $url (not released yet?)"
+            rc=1
+        fi
+        if curl -fsSL --retry 3 --retry-all-errors -o "$tmp/sums" "$base/SHA256SUMS" && grep -q "^$sum  *$name-$ver-$arch\$" "$tmp/sums"; then
+            echo "ok   $base/SHA256SUMS names $name-$ver-$arch"
+        else
+            echo "FAIL $base/SHA256SUMS does not name $name-$ver-$arch with the pinned sum"
+            rc=1
+        fi
+    done
+fi
 exit $rc

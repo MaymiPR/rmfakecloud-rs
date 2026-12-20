@@ -66,12 +66,6 @@ pub async fn fetch(from: &'static str, sum: &str) -> Result<Vec<u8>, String> {
     Ok(got.to_vec())
 }
 
-/// A file as if it had been fetched before: the tests, which reach no network.
-#[cfg(test)]
-pub fn preload(from: &'static str, data: &[u8]) {
-    FETCHED.lock().push((from, data.to_vec()));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

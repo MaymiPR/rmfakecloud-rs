@@ -32,7 +32,7 @@ export const triedText = (t) => (!t ? "" : t.worked ? `Worked on this tablet on 
 const detail = (p, desc) => ({
   none: desc,
   current: p?.installed ? `Version ${p.installed}.` : desc,
-  update: p?.installed ? `${p.installed} to ${p.pinned}.` : p?.pinned ? `To ${p.pinned}.` : desc,
+  update: p?.repair ? "A software update took its system files: Update puts them back." : p?.installed ? `${p.installed} to ${p.pinned}.` : p?.pinned ? `To ${p.pinned}.` : desc,
   changed: "Changed on the tablet.",
 }[p?.state]);
 

@@ -74,6 +74,11 @@ struct State {
     proxyrs_restarts: bool,
     /// its install fails midway, and the dispatcher puts its settings before back
     proxyrs_fails: bool,
+    /// rmTripletap on the tablet, as `pieces` says its version (empty: not there); the pinned builds the link
+    /// kept (`rs-file`), by name; and every rs-proxy and rs-tripletap command that ran
+    tripletaprs: &'static str,
+    rs_files: Vec<String>,
+    rs_ran: Vec<String>,
     /// the other link keys in authorized_keys, by their tags' ids
     link_keys: Vec<String>,
     /// the sha256 of the proxy's installer on the tablet, and whether one was written
@@ -418,24 +423,84 @@ impl Tablet {
                     self.state.lock().code = c.trim_start_matches("code ").to_string();
                     (0, "homecloud-link written /home/root/.config/homecloud/pair-code\n".into(), String::new())
                 }
-                c if c.starts_with("rs-proxy install ") => {
+                c if c.starts_with("rs-file ") => {
+                    let name = c.split(' ').nth(1).unwrap_or("").to_string();
                     let mut st = self.state.lock();
-                    if st.proxyrs.is_empty() {
+                    if st.lose_input || input.is_empty() {
+                        return (4, String::new(), format!("homecloud-link: /home/root/.homecloud/rs/{name} did not arrive whole; the old file stays\n"));
+                    }
+                    st.rs_files.push(name.clone());
+                    (0, format!("homecloud-link written /home/root/.homecloud/rs/{name}\n"), String::new())
+                }
+                c if c.starts_with("rs-proxy ") => {
+                    let mut st = self.state.lock();
+                    let verb = c.split(' ').nth(1).unwrap_or("");
+                    // the build the link kept installs itself; else the one in place runs
+                    let kept = verb == "install" && st.rs_files.iter().any(|f| f == "rmfakecloud-proxy");
+                    if !kept && st.proxyrs.is_empty() {
                         return (1, String::new(), "homecloud-link: rmfakecloud-proxy-rs is not on the tablet\n".into());
                     }
-                    if st.proxyrs_unknown {
+                    if !kept && st.proxyrs_unknown {
                         return (5, String::new(), "homecloud-link: the tablet's rmfakecloud-proxy is not a build this server knows\n".into());
-                    }
-                    if st.proxyrs_fails {
-                        return (4, String::new(), "writing /etc/hosts failed\nhomecloud-link: the cloud proxy's settings before were put back\n".into());
                     }
                     if st.failing {
                         return (3, String::new(), "homecloud-link: the interface is failing by itself\n".into());
                     }
-                    st.proxy = c.trim_start_matches("rs-proxy install ").to_string();
-                    let restart = if st.proxyrs_restarts { st.restarted += 1; "done" } else { "no" };
+                    if st.proxyrs_fails {
+                        return (4, String::new(), "writing /etc/hosts failed\nhomecloud-link: the cloud proxy's settings before were put back\n".into());
+                    }
+                    st.rs_ran.push(c.to_string());
                     let mods = if st.mods.is_empty() { "yes" } else { st.mods };
-                    (0, format!("homecloud-link rs-proxy rmfakecloud-proxy installed upstream={} restart={restart} mods={mods}\n", st.proxy), String::new())
+                    let said = match verb {
+                        "install" => {
+                            st.proxy = c.trim_start_matches("rs-proxy install ").to_string();
+                            // over the Go proxy its names and authorities change: it restarts the interface
+                            let restart = if kept || st.proxyrs_restarts { st.restarted += 1; "done" } else { "no" };
+                            st.rs_files.retain(|f| f != "rmfakecloud-proxy");
+                            if kept {
+                                st.proxyrs = "1.0.0";
+                                st.installer = String::new();
+                            }
+                            format!("installed upstream={} restart={restart}", st.proxy)
+                        }
+                        "repair" => {
+                            st.proxyrs = st.proxyrs.trim_end_matches("+repair");
+                            st.restarted += 1;
+                            "repaired restart=done".to_string()
+                        }
+                        _ => {
+                            st.proxyrs = "";
+                            "uninstalled restart=no".to_string()
+                        }
+                    };
+                    (0, format!("homecloud-link rs-proxy rmfakecloud-proxy {said} mods={mods}\n"), String::new())
+                }
+                c if c.starts_with("rs-tripletap ") => {
+                    let mut st = self.state.lock();
+                    let verb = c.split(' ').nth(1).unwrap_or("");
+                    let kept = verb == "install" && st.rs_files.iter().any(|f| f == "xovi-tripletap");
+                    if !kept && st.tripletaprs.is_empty() {
+                        return (1, String::new(), "homecloud-link: rmTripletap is not on the tablet\n".into());
+                    }
+                    st.rs_ran.push(c.to_string());
+                    let word = match verb {
+                        "install" => {
+                            st.rs_files.retain(|f| f != "xovi-tripletap");
+                            if kept {
+                                st.tripletaprs = "1.0.0";
+                            }
+                            "installed"
+                        }
+                        "repair" => {
+                            st.tripletaprs = st.tripletaprs.trim_end_matches("+repair");
+                            "repaired"
+                        }
+                        _ => {
+                            st.tripletaprs = "";
+                            "uninstalled"
+                        }
+                    };
+                    (0, format!("homecloud-link rs-tripletap xovi-tripletap {word} restart=no\n"), String::new())
                 }
                 c if c.starts_with("proxy ") => {
                     let mut st = self.state.lock();
@@ -489,9 +554,8 @@ impl Tablet {
                     let homecloud = st.patches.iter().rev().find(|(n, _)| n == "homecloud-3.29.qmd").map_or("none".to_string(), |(_, b)| super::proxy::sha256(b.as_bytes()));
                     let entry = st.clients.iter().rev().find(|(n, _)| n == "rmobsidian/rmobsidian-3.29.qmd").map_or("none".to_string(), |(_, b)| super::proxy::sha256(b));
                     let mut said = format!("homecloud-link pieces homecloud={homecloud} pairing=none rmobsidian={entry} rmpaprika=none sidebar=none installer=none tripletap=none");
-                    if !st.proxyrs.is_empty() {
-                        said += &format!(" proxyrs={} tripletaprs=none", st.proxyrs);
-                    }
+                    let or_none = |v: &str| if v.is_empty() { "none".to_string() } else { v.to_string() };
+                    said += &format!(" proxyrs={} tripletaprs={}", or_none(st.proxyrs), or_none(st.tripletaprs));
                     let ka = if st.keepawake.is_empty() { "none".to_string() } else if st.keepawake_repair { format!("{}+repair", st.keepawake) } else { st.keepawake.clone() };
                     said += &format!(" keepawake={ka} tailscale={}", if st.tailscale.is_empty() { "none" } else { &st.tailscale });
                     for (k, v) in &st.hand {
@@ -1013,7 +1077,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (79, "b56ff7b0e55c23ca48f1b22d40ee209eb932964beafa540bc4abd3d5c8763436");
+const DISPATCHER_PIN: (u32, &str) = (80, "15eb2f491ee47e8051f45de42acfc41555a69c540f08b37850f2548e33e180d0");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -1238,7 +1302,10 @@ async fn a_tablet_linked_before_pairing_is_paired_and_its_link_joins_the_device(
     let bad = Input { upstream: "https://local.appspot.com".into(), ..Input::default() };
     assert!(matches!(links.run(&id, Action::Pair, &bad).await, Err(LinkError::Refused(_))));
     assert!(state.lock().code.is_empty());
-    // a patch that does not arrive whole stops Pair before the proxy and any restart
+    // the Rust proxy's pinned build, as if downloaded (the tests reach no network)
+    let (_, sum) = super::rstools::PROXY.for_board("reMarkable Chiappa").unwrap();
+    super::rstools::preload(sum, b"made up proxy");
+    // a file that does not arrive whole stops Pair before the proxy and any restart
     state.lock().lose_input = true;
     let err = links.run(&id, Action::Pair, &input).await.unwrap_err();
     assert!(err.to_string().contains("did not arrive whole"), "{err}");
@@ -1252,17 +1319,19 @@ async fn a_tablet_linked_before_pairing_is_paired_and_its_link_joins_the_device(
     assert_eq!(links.run(&id, Action::Pair, &input).await.unwrap_err(), LinkError::Failing);
     assert!(state.lock().code.is_empty() && state.lock().patches.is_empty());
     state.lock().failing = false;
-    // the tablet has the pinned installer already: it is not downloaded or written again
-    state.lock().installer = super::proxy::for_board("reMarkable Chiappa").unwrap().1.to_string();
+    // the tablet has the Rust proxy at the pinned version already: it is not written again, only installed for this
+    // server by itself; its names did not change, so the interface restarts once, for the patches
+    state.lock().proxyrs = super::rstools::PROXY.version;
     let result = links.run(&id, Action::Pair, &input).await.unwrap();
     assert_eq!(result["written"].as_array().unwrap().len(), 3, "the patches and their config.qml");
     assert_eq!(result["installer"], false);
     assert_eq!(result["token"], true, "Pair says the tablet still holds a device token");
     {
         let st = state.lock();
-        assert!(!st.installer_written);
+        assert!(!st.installer_written && st.rs_files.is_empty());
         assert_eq!(st.code, "abcdefgh");
-        assert_eq!((st.proxy.as_str(), st.restarted), ("http://192.0.2.10:3000", 2));
+        assert_eq!(st.rs_ran, ["rs-proxy install http://192.0.2.10:3000"]);
+        assert_eq!((st.proxy.as_str(), st.restarted), ("http://192.0.2.10:3000", 1));
     }
     // the page waits for the tablet while the code works
     let waiting = links.info(&id).unwrap();
@@ -1278,7 +1347,7 @@ async fn a_tablet_linked_before_pairing_is_paired_and_its_link_joins_the_device(
     assert_eq!((result["again"].as_bool(), result["token"].as_bool()), (Some(true), Some(true)));
     {
         let mut st = state.lock();
-        assert_eq!((st.code.as_str(), st.restarted, st.patches.len()), ("ijklmnop", 2, 0));
+        assert_eq!((st.code.as_str(), st.restarted, st.patches.len()), ("ijklmnop", 1, 0));
         st.failing = false;
     }
     assert!(!links.paired("abcdefgh", "RM03A0000000000", ACCOUNT), "the code before is not this link's any more");
@@ -1288,8 +1357,16 @@ async fn a_tablet_linked_before_pairing_is_paired_and_its_link_joins_the_device(
     links.save(&id, &old).unwrap();
     assert!(links.info(&id).unwrap().pairing_left().is_none());
     let input = Input { code: "abcdefgh".into(), ..input };
-    links.run(&id, Action::Pair, &input).await.unwrap();
-    assert_eq!(state.lock().restarted, 4);
+    // and on a tablet with the Go proxy, the Rust one is sent and installs itself over it, which restarts the
+    // interface once: no second restart for the patches
+    state.lock().proxyrs = "";
+    let result = links.run(&id, Action::Pair, &input).await.unwrap();
+    assert_eq!(result["installer"], true);
+    {
+        let st = state.lock();
+        assert!(!st.installer_written && st.rs_files.is_empty(), "the kept build is gone once it installed itself");
+        assert_eq!((st.proxyrs, st.restarted, st.rs_ran.len()), ("1.0.0", 2, 2));
+    }
 
     // the tablet pairs with that code: the link is the device's now, and its key keeps its first tag
     assert!(!links.paired("zzzzzzzz", "RM03A0000000000", ACCOUNT), "another code is not this link's");
@@ -1424,23 +1501,41 @@ async fn triple_tap_is_installed_from_its_pinned_files_and_shows_its_version() {
     let (address, state) = tablet_with(host_key(3), "SSH-2.0-dropbear_2025.89", false, DISPATCHER_VERSION).await;
     links.probe(DEVICE, &address).await.unwrap();
     assert_eq!(confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap().tripletap, "", "not installed yet");
-    for (from, _, _) in super::tripletap::FILES {
-        super::tripletap::preload(from, b"made up");
-    }
-    // refused while the interface fails by itself, before anything is written
+    // rmTripletap's pinned build, as if downloaded (the tests reach no network)
+    let (_, sum) = super::rstools::TRIPLETAP.for_board("reMarkable Chiappa").unwrap();
+    super::rstools::preload(sum, b"made up triple-tap");
+    // it never stops the interface, so a failing one does not hold it back, and nothing restarts
     state.lock().failing = true;
-    assert_eq!(links.run(DEVICE, Action::InstallTripletap, &Input::default()).await.unwrap_err(), LinkError::Failing);
-    assert!(state.lock().tripletap_files.is_empty());
-    state.lock().failing = false;
     let done = links.run(DEVICE, Action::InstallTripletap, &Input::default()).await.unwrap();
-    assert_eq!((done["tripletap"].as_str(), done["mods"].as_bool()), (Some("v1.1.1"), Some(true)));
+    assert_eq!((done["tripletap"].as_str(), done["mods"].as_bool()), (Some("1.0.0"), Some(true)));
+    {
+        let mut st = state.lock();
+        assert_eq!(st.rs_ran, ["rs-tripletap install"]);
+        assert!(st.rs_files.is_empty() && st.tripletap_files.is_empty() && st.restarted == 0, "the build installed itself; no file of the shell triple-tap, no restart");
+        st.failing = false;
+        // after a software update it wants its repair: Update runs it, and nothing is sent
+        st.tripletaprs = "1.0.0+repair";
+    }
+    assert_eq!(links.info(DEVICE).unwrap().tripletap, "1.0.0");
+    links.run(DEVICE, Action::InstallTripletap, &Input::default()).await.unwrap();
+    {
+        let mut st = state.lock();
+        assert_eq!((st.rs_ran.last().unwrap().as_str(), st.rs_files.len(), st.tripletaprs), ("rs-tripletap repair", 0, "1.0.0"));
+        // a newer one is never taken back: it installs itself again
+        st.tripletaprs = "9.0.0";
+    }
+    let done = links.run(DEVICE, Action::InstallTripletap, &Input::default()).await.unwrap();
+    assert_eq!(done["tripletap"].as_str(), Some("9.0.0"));
+    assert_eq!(state.lock().rs_ran.last().unwrap(), "rs-tripletap install");
+    // Remove takes it off by its own uninstall, and restarts nothing
+    let plan = Action::RemoveTripletap.plan();
+    assert!(plan.check().is_ok() && Action::from_name("remove-tripletap") == Some(Action::RemoveTripletap) && !plan.steps.iter().any(|s| matches!(s, Step::Restart { .. })), "{plan:?}");
+    links.run(DEVICE, Action::RemoveTripletap, &Input::default()).await.unwrap();
     {
         let st = state.lock();
-        // the Paper Pro's own evtest, one of each file
-        assert_eq!(st.tripletap_files, ["main.sh", "config.default", "enable.sh", "uninstall.sh", "xovi-tripletap.service", "evtest"]);
-        assert_eq!(st.restarted, 1);
+        assert_eq!((st.rs_ran.last().unwrap().as_str(), st.tripletaprs, st.restarted), ("rs-tripletap uninstall", "", 0));
     }
-    assert_eq!(links.info(DEVICE).unwrap().tripletap, "v1.1.1");
+    assert_eq!(links.info(DEVICE).unwrap().tripletap, "");
     // Check link reads it from the tablet
     state.lock().tripletap.clear();
     assert_eq!(links.check(DEVICE).await.unwrap().tripletap, "");
@@ -1564,7 +1659,7 @@ async fn the_integrations_clients_are_installed_with_a_new_token_kept_once_the_t
 fn the_proxy_writes_only_its_own_system_files() {
     let plan = Action::Reapply.plan_for("http://192.0.2.10:3000");
     assert!(plan.check().is_ok(), "{plan:?}");
-    assert_eq!(plan.steps.iter().filter(|s| matches!(s, Step::Write { path, .. } if !path.starts_with("/home/root/"))).count(), 4);
+    assert_eq!(plan.steps.iter().filter(|s| matches!(s, Step::Write { path, .. } if !path.starts_with("/home/root/"))).count(), 5, "hosts, the service and the link that enables it, the authority and the trust store");
     assert!(Action::Pair.plan_for("http://192.0.2.10:3000").check().is_ok());
     let tripletap = Action::InstallTripletap.plan();
     assert!(tripletap.check().is_ok(), "{tripletap:?}");
@@ -3791,7 +3886,7 @@ const ACTION_WORDS: &[(&str, u8, u8, &str)] = &[
     ("dispatcher-put", 1, 1, "837fef38dacebf196b0ff012b59c10440f3ff23a2270d7c70b4f01aa6a608535"),
     ("patch", 1, 2, "homecloud-3.29.qmd"), ("code", 1, 1, "abcdefgh"),
     ("installer", 1, 1, "837fef38dacebf196b0ff012b59c10440f3ff23a2270d7c70b4f01aa6a608535"), ("token", 0, 0, ""),
-    ("installed", 0, 0, ""), ("proxy", 1, 1, "http://192.0.2.10:3000"), ("rs-proxy", 1, 2, "install"), ("tripletap-file", 2, 2, "main.sh"),
+    ("installed", 0, 0, ""), ("proxy", 1, 1, "http://192.0.2.10:3000"), ("rs-proxy", 1, 2, "install"), ("rs-file", 2, 2, "rmfakecloud-proxy"), ("rs-tripletap", 1, 1, "repair"), ("tripletap-file", 2, 2, "main.sh"),
     ("tripletap", 1, 1, "v1.1.1"), ("tripletap-version", 0, 0, ""), ("client-file", 1, 2, "rmpaprika/config.qml"),
     ("client-remove", 1, 1, "rmobsidian/archive-cloud.svg"), ("converter-remove", 0, 0, ""), ("updates", 1, 1, "on"),
     ("tailnet-ssh", 1, 1, "state"), ("os-state", 0, 0, ""), ("os-check", 1, 1, "2"), ("os-install", 1, 2, "1024"),
@@ -3950,6 +4045,19 @@ impl FakeTablet {
         let tools = std::fs::read_to_string(self.dir.path().join("tools.log")).unwrap_or_default();
         (out.status.code(), String::from_utf8_lossy(&out.stdout).trim().to_string(), tools)
     }
+
+    /// The dispatcher run as `run` runs it: its exit code and what it said on stderr, where a refusal says why.
+    fn run_err(&self, tag: &str, command: &str) -> (Option<i32>, String) {
+        let out = std::process::Command::new("sh")
+            .arg(format!("{}/link.sh", self.root))
+            .arg(tag)
+            .env("SSH_ORIGINAL_COMMAND", command)
+            .current_dir(self.dir.path().join("work"))
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 #[test]
@@ -4009,6 +4117,11 @@ fn a_wrong_word_starts_no_recovery_of_an_open_trial_or_a_cut_off_swap() {
         "vellum-del all",
         "vellum-upgrade all 1.0-r0",
         "tripletap-file main.sh 82a3e184943d73b210d1b5cb8cb95a3c7049ec0bb4db4e6394f77cedde292cc5",
+        "rs-file rmfakecloud-proxy 861c8f25b609c7b2403a979d328b394c628c87916c8032e9f32b769c3bcf8308",
+        "rs-file xovi-tripletap 0000000000000000000000000000000000000000000000000000000000000000",
+        "rs-proxy install https://remarkable.com",
+        "rs-proxy repair https://cloud.example.com",
+        "rs-proxy uninstall",
     ] {
         let (code, said, tools) = tablet.run("rmfakecloud-link-test", command);
         if code != Some(2) || !tools.is_empty() || tablet.listing() != before {
@@ -4268,7 +4381,7 @@ fn the_dispatcher_tells_the_rust_tools_from_the_originals_and_never_runs_an_orig
     assert_eq!((had["proxyrs"].as_str(), had["tripletaprs"].as_str()), ("1.0.0", "1.0.0+repair"));
     let st = super::pieces::states(&had, super::CURRENT_DISPATCHER);
     assert_eq!((st["proxy"].state, st["proxy"].tool, st["proxy"].installed.as_str()), ("current", super::pieces::RUST_PROXY, "1.0.0"));
-    assert_eq!((st["tripletap"].state, st["tripletap"].tool, st["tripletap"].repair), ("current", super::pieces::RUST_TRIPLETAP, true));
+    assert_eq!((st["tripletap"].state, st["tripletap"].tool, st["tripletap"].repair), ("update", super::pieces::RUST_TRIPLETAP, true), "its repair is the update");
     // and the originals' actions refuse to go over them, before anything is written or run
     let before = tablet.listing();
     for command in ["proxy https://cloud.example.com", "tripletap v1.1.1", &format!("installer {}", super::proxy::INSTALLERS[0].1), &format!("tripletap-file main.sh {}", super::tripletap::FILES[0].2)] {
@@ -4284,6 +4397,96 @@ fn the_dispatcher_tells_the_rust_tools_from_the_originals_and_never_runs_an_orig
     assert!(!tools.contains("systemctl stop") && !tools.contains("mount"), "{tools}");
     let after = tablet.listing();
     assert_eq!(after.iter().filter(|e| !e.0.starts_with("run/")).collect::<Vec<_>>(), before.iter().filter(|e| !e.0.starts_with("run/")).collect::<Vec<_>>());
+}
+
+#[test]
+fn the_rust_tools_own_commands_run_only_pinned_builds_and_pass_on_their_last_line() {
+    if std::process::Command::new("sh").arg("-c").arg("exit 0").status().map(|s| !s.success()).unwrap_or(true) {
+        eprintln!("no sh here: skipped");
+        return;
+    }
+    let tablet = FakeTablet::new();
+    let root = tablet.root.clone();
+    let at = |p: &str| tablet.dir.path().join(p);
+    let script = |p: &str, body: &str| {
+        std::fs::create_dir_all(at(p).parent().unwrap()).unwrap();
+        std::fs::write(at(p), format!("#!/bin/sh\n{body}\n")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(at(p), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    };
+    let ran = at("work/ran");
+    // an interface that runs steadily: systemctl says no unit failed
+    script("bin/systemctl", &format!("echo \"systemctl $*\" >> \"{root}/tools.log\"\ncase \"$1\" in is-failed) exit 1 ;; show) echo 0 ;; esac\nexit 0"));
+    // a stand-in counts as a pinned build only when it says PINNED: sha256sum, first on the path, gives its tool's
+    // pinned sum for it, and the real sum for anything else
+    script(
+        "bin/sha256sum",
+        &format!(
+            "if grep -q PINNED \"$1\" 2>/dev/null; then case $1 in *rmfakecloud-proxy*) echo \"{} $1\"; exit 0 ;; *xovi-tripletap*) echo \"{} $1\"; exit 0 ;; esac; fi\nexec /usr/bin/env -i PATH=/usr/bin:/bin sha256sum \"$@\"",
+            super::rstools::PROXY.builds[0].1,
+            super::rstools::TRIPLETAP.builds[0].1
+        ),
+    );
+    let said_by = |name: &str, mark: &str| {
+        format!("# {mark}\necho \"{mark} {name} $*\" >> {root}/work/ran\ncase $1 in\n  status) echo '{name} status version=1.0.0 repair=no' ;;\n  install) echo working; echo '{name} installed restart=done' ;;\n  repair) echo '{name} repaired restart=no' ;;\n  uninstall) echo '{name} uninstalled restart=no' ;;\nesac")
+    };
+    std::fs::write(at("home/root/rmfakecloud/proxy.yml"), "upstream: \"https://cloud.example.com\"\n").unwrap();
+
+    // a Rust tool in place that is not a pinned build is refused untouched, before the interface is stopped
+    script("home/root/rmfakecloud/rmfakecloud-proxy", &said_by("rmfakecloud-proxy", "unknown"));
+    script("home/root/xovi-tripletap/xovi-tripletap", &said_by("xovi-tripletap", "unknown"));
+    script("home/root/xovi/start", "exit 0");
+    for command in ["rs-proxy install https://cloud.example.com", "rs-proxy repair", "rs-tripletap repair", "rs-tripletap install"] {
+        let (code, said, tools) = tablet.run("rmfakecloud-link-test", command);
+        assert_eq!(code, Some(5), "{command}: {said}");
+        assert!(!tools.contains("systemctl stop") && !tools.contains("mask"), "{command}: {tools}");
+    }
+    assert!(!ran.exists(), "an unknown build ran");
+
+    // the pinned builds: each command is the tool's own, its last line passed on as it said it
+    script("home/root/rmfakecloud/rmfakecloud-proxy", &said_by("rmfakecloud-proxy", "PINNED"));
+    script("home/root/xovi-tripletap/xovi-tripletap", &said_by("xovi-tripletap", "PINNED"));
+    let (code, said, tools) = tablet.run("rmfakecloud-link-test", "rs-proxy install http://192.0.2.10:3000");
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.starts_with("homecloud-link rs-proxy rmfakecloud-proxy installed restart=done mods="), "{said}");
+    assert!(tools.contains("systemctl mask --runtime") && tools.contains("systemctl reset-failed xochitl.service"), "under the guard, the start limit reset: {tools}");
+    let log = std::fs::read_to_string(&ran).unwrap();
+    assert!(log.contains("PINNED rmfakecloud-proxy install http://192.0.2.10:3000 --allow-http"), "an http address is the server's own choice: {log}");
+    for (command, line) in [
+        ("rs-proxy repair", "homecloud-link rs-proxy rmfakecloud-proxy repaired restart=no mods="),
+        ("rs-tripletap install", "homecloud-link rs-tripletap xovi-tripletap installed restart=done"),
+        ("rs-tripletap repair", "homecloud-link rs-tripletap xovi-tripletap repaired restart=no"),
+    ] {
+        let (code, said, _) = tablet.run("rmfakecloud-link-test", command);
+        assert!(code == Some(0) && said.starts_with(line), "{command}: {code:?} {said}");
+    }
+    // a build the link kept installs itself, and only a pinned one: one that is not pinned is never run, the one in
+    // place runs instead
+    script("home/root/.homecloud/rs/rmfakecloud-proxy", &said_by("rmfakecloud-proxy", "kept-not-pinned"));
+    assert_eq!(tablet.run("rmfakecloud-link-test", "rs-proxy install https://cloud.example.com").0, Some(0));
+    let log = std::fs::read_to_string(&ran).unwrap();
+    assert!(!log.contains("kept-not-pinned") && log.ends_with("PINNED rmfakecloud-proxy install https://cloud.example.com\n"), "{log}");
+    script("home/root/.homecloud/rs/xovi-tripletap", &format!("# PINNED kept\necho \"kept xovi-tripletap $*\" >> {root}/work/ran\necho 'xovi-tripletap installed restart=no'"));
+    assert_eq!(tablet.run("rmfakecloud-link-test", "rs-tripletap install").0, Some(0));
+    assert!(std::fs::read_to_string(&ran).unwrap().ends_with("kept xovi-tripletap install\n"));
+    assert!(!at("home/root/.homecloud/rs/xovi-tripletap").exists(), "the kept build is gone once it installed itself");
+    // a tool that does not end with its documented line is not taken for done
+    script("home/root/xovi-tripletap/xovi-tripletap", "# PINNED\necho something else");
+    assert_eq!(tablet.run("rmfakecloud-link-test", "rs-tripletap repair").0, Some(4));
+    // triple-tap installs only beside xovi
+    std::fs::remove_file(at("home/root/xovi/start")).unwrap();
+    assert_eq!(tablet.run("rmfakecloud-link-test", "rs-tripletap install").0, Some(1));
+    // a build is kept only at a pinned sum, and whole
+    assert_eq!(tablet.run("rmfakecloud-link-test", &format!("rs-file rmfakecloud-proxy {}", super::rstools::PROXY.builds[0].1)).0, Some(4), "no input is not the build");
+    assert!(!at("home/root/.homecloud/rs/rmfakecloud-proxy.homecloud").exists() || std::fs::metadata(at("home/root/.homecloud/rs/rmfakecloud-proxy.homecloud")).unwrap().len() == 0);
+    // the proxy's uninstall is no word of the link's; without the tool in place, repair is refused
+    assert_eq!(tablet.run("rmfakecloud-link-test", "rs-proxy uninstall").0, Some(2));
+    assert!(!std::fs::read_to_string(&ran).unwrap().contains("uninstall"));
+    std::fs::remove_file(at("home/root/rmfakecloud/proxy.yml")).unwrap();
+    assert_eq!(tablet.run("rmfakecloud-link-test", "rs-proxy repair").0, Some(1));
 }
 
 /// A job of the Backups row, followed until it ends, as the page follows it.
@@ -5539,6 +5742,118 @@ fn a_rust_proxy_install_that_fails_midway_is_taken_back() {
     assert_eq!(code, Some(0), "{said}");
     assert!(said.starts_with("homecloud-link rs-proxy rmfakecloud-proxy installed upstream=https://other.example.com restart=no"), "{said}");
     assert_eq!(std::fs::read_to_string(at("calls")).unwrap(), "install https://other.example.com\n");
+}
+
+/// The first switch from the Go proxy: its folder is kept aside; a Rust proxy that fails midway, or is installed but
+/// does not run or answer, is replaced by the Go proxy again (its folder back, its own installer run with the address), and
+/// the page is told; when even that fails, the folder stays kept and the page says so. A switch that runs is kept.
+#[test]
+fn a_first_switch_from_the_go_proxy_puts_the_go_proxy_back_when_the_rust_one_does_not_run() {
+    if std::process::Command::new("sh").arg("-c").arg("exit 0").status().map(|s| !s.success()).unwrap_or(true) {
+        eprintln!("no sh here: skipped");
+        return;
+    }
+    let tablet = FakeTablet::new();
+    let root = tablet.root.clone();
+    let at = |p: &str| tablet.dir.path().join(p);
+    let exec = |p: &str, body: &str| {
+        std::fs::create_dir_all(at(p).parent().unwrap()).unwrap();
+        std::fs::write(at(p), body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(at(p), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    };
+    exec("bin/systemctl", &format!("#!/bin/sh\necho \"systemctl $*\" >> \"{root}/tools.log\"\ncase \"$1\" in is-failed) exit 1 ;; show) echo 0 ;; esac\nexit 0\n"));
+    exec("bin/sleep", "#!/bin/sh\nexit 0\n");
+    // the TLS probe: the proxy answers with a trusted certificate unless the file `silent` is there
+    exec("bin/openssl", &format!("#!/bin/sh\ncat >/dev/null\n[ -f \"{root}/silent\" ] || echo 'Verify return code: 0 (ok)'\n"));
+    exec(
+        "bin/sha256sum",
+        &format!("#!/bin/sh\nif grep -q PINNED \"$1\" 2>/dev/null; then echo \"{} $1\"; exit 0; fi\nexec /usr/bin/env -i PATH=/usr/bin:/bin sha256sum \"$@\"\n", super::rstools::PROXY.builds[0].1),
+    );
+    let dir = format!("{root}/home/root/rmfakecloud");
+    // the Go proxy as its installer left it, the installer kept beside it
+    let go = || {
+        let _ = std::fs::remove_dir_all(at("home/root/rmfakecloud"));
+        exec("home/root/rmfakecloud/install.sh", &format!("#!/bin/sh\necho \"go $*\" >> \"{root}/calls\"\n[ ! -f \"{root}/gofails\" ]\n"));
+        std::fs::write(at("home/root/rmfakecloud/rmfakecloud-proxy"), "the Go proxy").unwrap();
+        std::fs::write(at("home/root/rmfakecloud/ca.key"), "the Go proxy's key").unwrap();
+        // the Rust build the server sent: its install copies itself over the Go program, writes proxy.yml and takes
+        // the Go key away before anything can fail; its status line is what the file `status` says
+        exec(
+            "home/root/.homecloud/rs/rmfakecloud-proxy",
+            &format!(
+                "#!/bin/sh\n# PINNED\ncase $1 in\n  install) echo \"rust $*\" >> \"{root}/calls\"; cp \"$0\" \"{dir}/rmfakecloud-proxy\"; chmod 755 \"{dir}/rmfakecloud-proxy\"; printf 'upstream: \"%s\"\\n' \"$2\" > \"{dir}/proxy.yml\"; rm -f \"{dir}/ca.key\"\n    [ -f \"{root}/rustfails\" ] && {{ echo 'writing /etc/hosts failed'; exit 1; }}\n    echo 'rmfakecloud-proxy installed restart=done' ;;\n  status) cat \"{root}/status\" ;;\nesac\n"
+            ),
+        );
+        let _ = std::fs::remove_file(at("calls"));
+    };
+    let running = "rmfakecloud-proxy status version=1.0.0 installed=yes config=yes system=yes certs=ok active=yes repair=no\n";
+    let stopped = "rmfakecloud-proxy status version=1.0.0 installed=yes config=yes system=yes certs=ok active=no repair=no\n";
+    let is_go = || std::fs::read_to_string(at("home/root/rmfakecloud/rmfakecloud-proxy")).unwrap() == "the Go proxy" && at("home/root/rmfakecloud/ca.key").exists() && !at("home/root/rmfakecloud/proxy.yml").exists();
+
+    // the Rust install fails midway: the Go proxy is back, by its own installer with the address
+    go();
+    std::fs::write(at("status"), running).unwrap();
+    std::fs::write(at("rustfails"), "").unwrap();
+    let (code, said) = tablet.run_err("rmfakecloud-link-test", "rs-proxy install https://cloud.example.com");
+    let calls = std::fs::read_to_string(at("calls")).unwrap();
+    assert_eq!(code, Some(4), "{said}");
+    assert!(said.contains("the Go proxy was put back"), "{said}");
+    assert_eq!(calls, "rust install https://cloud.example.com\ngo install https://cloud.example.com\n");
+    assert!(is_go(), "the Go proxy's folder as it was");
+    assert!(!at("home/root/.homecloud/rs/go-proxy").exists(), "nothing kept once it is back");
+    std::fs::remove_file(at("rustfails")).unwrap();
+
+    // installed, but its service does not run: put back the same way
+    go();
+    std::fs::write(at("status"), stopped).unwrap();
+    let (code, said) = tablet.run_err("rmfakecloud-link-test", "rs-proxy install https://cloud.example.com");
+    assert_eq!(code, Some(4), "{said}");
+    assert!(said.contains("does not answer") && said.contains("the Go proxy was put back"), "{said}");
+    assert!(is_go());
+    // its service runs, but nothing answers on 127.0.0.1:443: put back the same way
+    go();
+    std::fs::write(at("status"), running).unwrap();
+    std::fs::write(at("silent"), "").unwrap();
+    let (code, said) = tablet.run_err("rmfakecloud-link-test", "rs-proxy install https://cloud.example.com");
+    assert!(code == Some(4) && said.contains("the Go proxy was put back"), "{code:?} {said}");
+    assert!(is_go());
+    std::fs::remove_file(at("silent")).unwrap();
+
+    // the Go installer fails too: the page is told, and the Go proxy's folder stays kept for a hand to put back
+    go();
+    std::fs::write(at("status"), stopped).unwrap();
+    std::fs::write(at("gofails"), "").unwrap();
+    let (code, said) = tablet.run_err("rmfakecloud-link-test", "rs-proxy install https://cloud.example.com");
+    assert_eq!(code, Some(4), "{said}");
+    assert!(said.contains("the Go proxy could not be put back"), "{said}");
+    assert_eq!(std::fs::read_to_string(at("home/root/.homecloud/rs/go-proxy/rmfakecloud-proxy")).unwrap(), "the Go proxy");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(at("home/root/.homecloud/rs/go-proxy")).unwrap().permissions().mode() & 0o777, 0o700, "the kept copy, its key with it, is root's alone");
+    }
+    std::fs::remove_file(at("gofails")).unwrap();
+
+    // a switch whose service runs is kept: nothing of the Go proxy is kept aside any more
+    go();
+    std::fs::write(at("status"), running).unwrap();
+    let (code, said, _) = tablet.run("rmfakecloud-link-test", "rs-proxy install https://cloud.example.com");
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.starts_with("homecloud-link rs-proxy rmfakecloud-proxy installed restart=done"), "{said}");
+    assert_eq!(std::fs::read_to_string(at("calls")).unwrap(), "rust install https://cloud.example.com\n");
+    assert!(at("home/root/rmfakecloud/proxy.yml").exists() && !at("home/root/.homecloud/rs/go-proxy").exists());
+
+    // a copy an earlier run left (a put back that failed, a run cut off) goes with the next good install over the
+    // Rust proxy in place, the Go proxy's key with it
+    std::fs::create_dir_all(at("home/root/.homecloud/rs/go-proxy")).unwrap();
+    std::fs::write(at("home/root/.homecloud/rs/go-proxy/ca.key"), "the Go proxy's key").unwrap();
+    let (code, said, _) = tablet.run("rmfakecloud-link-test", "rs-proxy install https://cloud.example.com");
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!at("home/root/.homecloud/rs/go-proxy").exists(), "the leftover copy is gone");
 }
 
 /// A stand-in for the tailnet's resolver: it answers one PTR query with `name`, with "no such name" for None, or not at
