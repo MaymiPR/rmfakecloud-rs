@@ -61,7 +61,7 @@ async fn fetch(what: &str, url: String, sum: &str) -> Result<Vec<u8>, String> {
 }
 
 /// vellum-cli's installer, the release the dispatcher pins: its address and the sha256 vellum-cli's README gives.
-pub const VELLUM_BOOTSTRAP_URL: &str = "https://github.com/vellum-dev/vellum-cli/releases/latest/download/bootstrap.sh";
+pub const VELLUM_BOOTSTRAP_URL: &str = "https://github.com/vellum-dev/vellum-cli/releases/download/v0.3.3/bootstrap.sh";
 pub const VELLUM_BOOTSTRAP_SUM: &str = "ae062f89dad4e3d5e6e44c1314293d966013a0d75a875e689503a5d005a61b53";
 
 /// vellum-cli's installer, downloaded once and checked against its pinned sha256.

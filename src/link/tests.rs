@@ -51,9 +51,16 @@ struct State {
     vellum: Vec<String>,
     /// the session of the next Vellum write ends without an exit status, as a dropped link does; then vellum-log runs
     drops_vellum: bool,
+
     /// what vellum-reenable says of the interface after it, and of a take back (running and none when empty)
     reenable_ui: &'static str,
     reenable_back: &'static str,
+    /// the uninstall's unit log went with Vellum's folder, as on dispatchers before 78
+    uninstall_log_lost: bool,
+    /// vellum-state fails, as when the tablet can not read it
+    vellum_state_fails: bool,
+    /// more lines of vellum-state, such as a package installed
+    vellum_state_extra: &'static str,
     vellum_logs: u32,
     no_appload: bool,
     restarted: u32,
@@ -240,6 +247,7 @@ impl Tablet {
                             let (ui, back) = (if st.reenable_ui.is_empty() { "running" } else { st.reenable_ui }, if st.reenable_back.is_empty() { "none" } else { st.reenable_back });
                             (0, format!("reenabled\nhomecloud-link reenable ok\nhomecloud-link vellum vellum-reenable  code=0 ui={ui} back={back}\n"), String::new())
                         }
+                        _ if self.state.lock().unwrap().uninstall_log_lost => (4, String::new(), "cat: can't open '/home/root/.vellum/state/homecloud-vellum.log': No such file or directory\nhomecloud-link: the Vellum unit ended without saying how\n".into()),
                         _ => (0, format!("removed\nhomecloud-link vellum vellum-uninstall {} code=0 ui=running\n", &command[17..]), String::new()),
                     }
                 }
@@ -407,7 +415,8 @@ impl Tablet {
                     (0, "homecloud-link removed rm-convert\n".into(), String::new())
                 }
                 "facts" => (0, "homecloud-link facts battery=76/1 clock=1800000000 home-free=2048000 starts=2 clear-in=90\n".into(), String::new()),
-                "vellum-state" => (0, "homecloud-link vellum-state present=yes os=3.29.1.0 osver=3.29.1.0 arch=aarch64 machine=x reenable=ok\ninstalled demo 1.0.0-r1\n".into(), String::new()),
+                "vellum-state" if self.state.lock().unwrap().vellum_state_fails => (1, String::new(), "homecloud-link: busy\n".into()),
+                "vellum-state" => (0, format!("homecloud-link vellum-state present=yes os=3.29.1.0 osver=3.29.1.0 arch=aarch64 machine=x reenable=ok\ninstalled demo 1.0.0-r1\n{}", self.state.lock().unwrap().vellum_state_extra), String::new()),
                 "vellum-log" => (0, "vellum says add demo\nhomecloud-link vellum-log running=no code=0\n".into(), String::new()),
                 c if c.starts_with("vellum-") => {
                     self.state.lock().unwrap().vellum.push(c.to_string());
@@ -4341,6 +4350,35 @@ fn an_uploaded_backup_is_named_by_the_time_in_its_file_name() {
     }
 }
 
+
+#[test]
+fn a_vellum_package_the_tablet_is_reached_through_is_named() {
+    let ok = Some(0);
+    assert_eq!(super::vellum_route_package(ok, "homecloud-link vellum-state present=yes os=3.29.1.0\ninstalled xovi 1\ninstalled tailscale 1.104.5-r1\n"), Some(Some("tailscale")));
+    assert_eq!(super::vellum_route_package(ok, "homecloud-link vellum-state present=yes os=3.29.1.0\ninstalled xovi 1\ninstalled tailscale-tun 1\nworld tailscale\n"), Some(None), "only an installed package, by its whole name");
+    assert_eq!(super::vellum_route_package(ok, "homecloud-link vellum-state present=no"), Some(None));
+    // a read that did not answer whole knows nothing of what Vellum installed
+    assert_eq!(super::vellum_route_package(Some(1), "homecloud-link vellum-state present=yes os=3.29.1.0\n"), None, "an exit other than 0");
+    assert_eq!(super::vellum_route_package(None, "homecloud-link vellum-state present=no"), None, "no exit status");
+    assert_eq!(super::vellum_route_package(ok, ""), None, "nothing said");
+    assert_eq!(super::vellum_route_package(ok, "installed xovi 1\n"), None, "no head line");
+}
+
+#[test]
+fn an_uninstall_without_its_log_is_judged_by_the_system_read_after_it() {
+    let sys = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<std::collections::BTreeMap<_, _>>();
+    let command = "vellum-uninstall keep";
+    assert_eq!(super::uninstall_seen(command, Some(&sys(&[("vellum", "no"), ("mods", "yes")]))).unwrap()["code"], 0);
+    assert_eq!(super::uninstall_seen(command, Some(&sys(&[("vellum", "no"), ("mods", "no")]))).unwrap()["code"], 0, "keep or all, with or without the mods");
+    let still = super::uninstall_seen(command, Some(&sys(&[("vellum", "yes"), ("mods", "yes")]))).unwrap_err().to_string();
+    assert!(still.contains("Vellum is still on the tablet"), "{still}");
+    let down = super::uninstall_seen(command, Some(&sys(&[("vellum", "no")]))).unwrap_err().to_string();
+    assert!(down.contains("interface is not running"), "{down}");
+    let unread = super::uninstall_seen(command, None).unwrap_err().to_string();
+    assert!(unread.contains("could not be read"), "{unread}");
+    assert!(super::uninstall_seen(command, Some(&sys(&[("mods", "yes")]))).is_err(), "no word of Vellum is not Vellum gone");
+}
+
 #[tokio::test]
 async fn the_tablet_page_s_own_actions_run_from_dispatcher_59() {
     let data = tempfile::tempdir().unwrap();
@@ -4386,6 +4424,28 @@ async fn the_tablet_page_s_own_actions_run_from_dispatcher_59() {
     state.lock().unwrap().reenable_back = "failed";
     let e = links.run(DEVICE, Action::VellumReenable, &none).await.unwrap_err().to_string();
     assert!(e.contains("could not be taken back"), "{e}");
+    state.lock().unwrap().reenable_back = "";
+    // never while the tablet may be reached through a package Vellum installed: its program goes with Vellum's folder
+    state.lock().unwrap().vellum_state_extra = "installed tailscale 1.104.5-r1\n";
+    let e = links.run(DEVICE, Action::VellumUninstall, &none).await.unwrap_err().to_string();
+    assert!(e.contains("Vellum installed tailscale") && e.contains("Keep Vellum"), "{e}");
+    let ran = state.lock().unwrap().ran.iter().filter(|(c, _)| c.starts_with("vellum-uninstall")).count();
+    assert!(links.run(DEVICE, Action::VellumUninstallAll, &none).await.is_err());
+    assert_eq!(state.lock().unwrap().ran.iter().filter(|(c, _)| c.starts_with("vellum-uninstall")).count(), ran, "refused before it runs");
+    state.lock().unwrap().vellum_state_extra = "";
+    // nor when the tablet's state can not be read: what Vellum installed is then unknown
+    state.lock().unwrap().vellum_state_fails = true;
+    for action in [Action::VellumUninstall, Action::VellumUninstallAll] {
+        let e = links.run(DEVICE, action, &none).await.unwrap_err().to_string();
+        assert!(e.contains("Could not check what Vellum installed"), "{e}");
+    }
+    assert_eq!(state.lock().unwrap().ran.iter().filter(|(c, _)| c.starts_with("vellum-uninstall")).count(), ran, "refused before it runs");
+    state.lock().unwrap().vellum_state_fails = false;
+    // Vellum's uninstall takes its own folder away, with the unit's log in it: the tablet's system then says it is gone
+    state.lock().unwrap().uninstall_log_lost = true;
+    let gone = links.run(DEVICE, Action::VellumUninstall, &none).await.unwrap();
+    assert_eq!(gone["code"].as_i64(), Some(0), "an uninstall whose log went with Vellum is done once Vellum is gone: {gone}");
+    state.lock().unwrap().uninstall_log_lost = false;
     state.lock().unwrap().reenable_back = "earlier";
     assert_eq!(links.run(DEVICE, Action::VellumReenable, &none).await.unwrap()["earlier"], true);
     // an older dispatcher has none of them
@@ -5084,7 +5144,12 @@ fn vellum_installs_with_its_pinned_installer_only_where_it_is_not() {
     assert_eq!((code, log.contains("bootstrap")), (Some(2), false), "another release is refused before anything runs");
     let (code, _, log) = install("echo changed\n", &sum);
     assert_eq!((code, log.contains("systemd-run")), (Some(4), false), "an installer that did not arrive as pinned does not run");
-    // the pinned installer runs once in the Vellum unit, with root's home, and is not left on the tablet
+    // the pinned installer runs once in the Vellum unit, with root's home, and is not left on the tablet; what an
+    // earlier action kept for a take back, of the Vellum that is gone, goes
+    std::fs::create_dir_all(t.at("home/root/.homecloud/vellum")).unwrap();
+    for (f, what) in [("state", "failed\n"), ("world", "demo\n"), ("installed", "demo 1.0-r0\n")] {
+        std::fs::write(t.at(&format!("home/root/.homecloud/vellum/homecloud-before.{f}")), what).unwrap();
+    }
     let (code, said, log) = install(&boot, &sum);
     assert_eq!(code, Some(0), "{said}\n{log}");
     assert!(log.contains("bootstrap ran /home/root") || log.contains("bootstrap ran"), "{log}");
@@ -5093,6 +5158,7 @@ fn vellum_installs_with_its_pinned_installer_only_where_it_is_not() {
     assert!(said.contains("installed"), "the installer's output is passed on: {said}");
     assert!(!t.at("home/root/.homecloud/vellum/vellum-bootstrap.sh").exists(), "the installer is not kept");
     assert!(t.at("home/root/.vellum/bin").exists());
+    assert!(["state", "world", "installed"].iter().all(|f| !t.at(&format!("home/root/.homecloud/vellum/homecloud-before.{f}")).exists()), "the kept take back is gone");
 }
 
 #[test]

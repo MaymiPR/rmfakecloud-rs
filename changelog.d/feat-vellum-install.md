@@ -1,7 +1,7 @@
 ### New
 
 - The tablet link can install Vellum on a tablet without it, with vellum-cli's own installer in the release this
-  server pins (dispatcher 78).
+  server pins (dispatcher 78), from **Install** on the Vellum row of the tablet's **Tools** tab.
 - The tablet's system read says whether the sleep screen is the tablet's own or a custom picture.
 
 ### Fixed

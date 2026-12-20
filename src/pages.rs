@@ -33,9 +33,17 @@ pub fn templates_dir() -> PathBuf {
 /// The fonts folder and the set read from it, read again whenever a font is added or removed.
 static FONTS: OnceLock<(PathBuf, RwLock<FontSet>)> = OnceLock::new();
 
-/// The fonts in use: the owner's, read from the folder, or the free ones when there is no folder.
+/// The fonts in use: the owner's, read from the folder, or the free ones when there is no folder; with a short tag
+/// that changes whenever the folder's font files do, for the validators of what is drawn with them.
 #[derive(Clone)]
-pub struct FontSet(Option<Arc<Fonts>>);
+pub struct FontSet(Option<Arc<Fonts>>, Arc<str>);
+
+impl FontSet {
+    /// "free" for the free fonts, else a hash of the names, sizes and times of the folder's font files.
+    pub fn tag(&self) -> &str {
+        &self.1
+    }
+}
 
 impl std::ops::Deref for FontSet {
     type Target = Fonts;
@@ -55,7 +63,28 @@ pub fn init_fonts(data_dir: &Path) {
 /// The owner's fonts in `dir`; the free ones when there is no such folder, the usual case, which is not worth a
 /// warning.
 fn own_fonts(dir: &Path) -> FontSet {
-    FontSet(dir.exists().then(|| Arc::new(Fonts::from_dir(dir))))
+    let own = dir.exists().then(|| Arc::new(Fonts::from_dir(dir)));
+    let mut files: Vec<(String, u64, Option<std::time::SystemTime>)> = std::fs::read_dir(dir)
+        .map(|r| {
+            r.flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().into_string().ok().filter(|n| font_file_name(n))?;
+                    let m = e.metadata().ok()?;
+                    Some((name, m.len(), m.modified().ok()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    let tag = if files.is_empty() {
+        "free".to_string()
+    } else {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        files.hash(&mut h);
+        format!("{:08x}", h.finish() as u32)
+    };
+    FontSet(own, tag.into())
 }
 
 fn fonts_set() -> &'static (PathBuf, RwLock<FontSet>) {

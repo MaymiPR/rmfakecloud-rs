@@ -78,7 +78,7 @@ function CheckSoftware({ device, now, onClose }) {
 
 // The link actions the server's queue runs (docs/usage/tablet-queue.md), as their press sends them
 const QUEUED = new Set(["restart", "install-tripletap", "install-obsidian", "install-paprika", "install-converter", "remove-converter",
-  "repair-config", "rebuild-hashtable", "sleep-screen-reset", "vellum-reenable", "vellum-uninstall", "vellum-uninstall-all"]);
+  "repair-config", "rebuild-hashtable", "sleep-screen-reset", "vellum-reenable", "vellum-uninstall", "vellum-uninstall-all", "vellum-install"]);
 
 // One piece this server puts on the tablet (the patches, an extra): its state, and the one action that state needs.
 // `run(replace, anyway)` installs it; `remove` takes it off; `repair` writes its config.qml again.
@@ -99,7 +99,7 @@ function Piece({ icon, title, piece, extra, name, busy, current, config, unteste
     <Row icon={icon} title={title} sub={[line, triedText(tried), extra].filter(Boolean).join(" ")} meta={<Mark tone={tone}>{word}</Mark>}>
       {remove && piece && piece.state !== "none" && (
         <Action spec={{ title: `Remove ${title}?`, does: removeDoes || "Takes its files off the tablet.", tablet: restarts(name), restart: true, danger: true, go: "Remove", steps: [`Removing ${title}`], run: remove, done: `${title} removed`, waitOn: waitOn(removeAs, {}) }}>
-          {(press) => <Button small variant="quiet" disabled={busy} onClick={press}>Remove</Button>}
+          {(press) => <Button small disabled={busy} onClick={press}>Remove</Button>}
         </Action>
       )}
       {broken && repair && (
@@ -115,7 +115,7 @@ function Piece({ icon, title, piece, extra, name, busy, current, config, unteste
           run: () => run(replace, anyway), done: `${title} ${verb === "Update" ? "updated" : "installed"}`,
           waitOn: anyway ? undefined : waitOn(queueAs, replace ? { replace: true } : {}),
         }}>
-          {(press) => <Button small variant={piece?.state === "current" ? "quiet" : undefined} disabled={busy} onClick={press}>{label}</Button>}
+          {(press) => <Button small disabled={busy} onClick={press}>{label}</Button>}
         </Action>
       )}
     </Row>
@@ -133,9 +133,14 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
   const [browsing, setBrowsing] = useState(false);
   const [checking, setChecking] = useState(false);
   const [removeMods, setRemoveMods] = useState(false);
+  // the packages Vellum installed, read when its Uninstall is pressed: removing Vellum deletes their programs
+  const [vellumHas, setVellumHas] = useState(null);
   const picker = useRef(null);
   const [sleepFile, setSleepFile] = useState(null);
   const pressSleep = useRef(null);
+  // the sleep screen as the tablet last said (Default or Custom), or as a press here just left it
+  const [sleepNow, setSleepNow] = useState(null);
+  const sleepWord = sleepNow || sys.sleepscreen;
   const then = (p) => p.finally(onLinks);
   // a tool whose output is worth reading opens it when done
   const tool = (action, title, confirmed) => () => then((confirmed ? apiService.runConfirmedTabletAction(id, action) : apiService.runTabletAction(id, action))
@@ -244,7 +249,7 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
           <Row icon="link" title="Cloud proxy" sub={[link.pieces.proxy.installed && `Version ${link.pieces.proxy.installed}.`, rustTool(link.pieces.proxy, "rmfakecloud-proxy repair")].filter(Boolean).join(" ")} meta={<Mark tone={pieceMark(link.pieces.proxy)[0]}>{pieceMark(link.pieces.proxy)[1]}</Mark>} />
         )}
         </>) },
-        { id: "tools-extras", icon: "box", title: "Extras from this server", sub: extrasLine, ...needs(extrasNeeds), children: (<>
+        { id: "tools-extras", icon: "box", title: "Server packages", sub: extrasLine, ...needs(extrasNeeds), children: (<>
         {offered.map((p) => {
           const piece = pieces[p.field];
           const untried = p.tried && link.tested === false;
@@ -268,8 +273,8 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
           </Row>
         )}
         {current && updatable.length > 0 && link.tested !== false && (
-          <Row title={`${updatable.length === 1 ? "1 update" : `${updatable.length} updates`} for extras`} sub={updatable.map((p) => p.name).join(", ")} className="tools-updateall">
-            <Action spec={{ title: "Update all extras?", does: `Updates ${updatable.map((p) => `${p.name} ${pieces[p.field].installed ? `${pieces[p.field].installed} ` : ""}to ${pieces[p.field].pinned}`).join(", ")}.`, tablet: restarts(name, ", after the last"), restart: true, go: "Update all", steps: updatable.map((p) => `Updating ${p.name}`), run: updateAll }}>
+          <Row title={`${updatable.length === 1 ? "1 update" : `${updatable.length} updates`} for server packages`} sub={updatable.map((p) => p.name).join(", ")} className="tools-updateall">
+            <Action spec={{ title: "Update all server packages?", does: `Updates ${updatable.map((p) => `${p.name} ${pieces[p.field].installed ? `${pieces[p.field].installed} ` : ""}to ${pieces[p.field].pinned}`).join(", ")}.`, tablet: restarts(name, ", after the last"), restart: true, go: "Update all", steps: updatable.map((p) => `Updating ${p.name}`), run: updateAll }}>
               {(press) => <Button small disabled={busy} onClick={press}>Update all</Button>}
             </Action>
           </Row>
@@ -278,11 +283,13 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
         { id: "tools-tablet", icon: "tablet", title: "On the tablet", children: (<>
         {current && <KeepAwake device={device} link={link} busy={busy} name={name} />}
         {current && (
-          <Row icon="sleep" title="Sleep screen">
-            <Action spec={{ title: "Use its own sleep screen?", does: "Your picture goes; the tablet's own comes back.", tablet: restarts(name), restart: true, go: "Use its own", run: () => then(act(id, "sleep-screen-reset").then(() => ({ done: "Its own sleep screen again" }))), waitOn: { device: id, action: "sleep-screen-reset", args: {} } }}>
-              {(press) => <Button small variant="quiet" disabled={busy} onClick={press}>Use its own</Button>}
-            </Action>
-            <Action spec={{ title: "Use this sleep screen?", does: sleepFile ? `${sleepFile.name} shows while it sleeps.` : "", tablet: restarts(name), restart: true, go: "Use it", run: () => then(tabletWork(apiService.setSleepScreen(id, sleepFile)).then(() => ({ done: "Sleep screen set" }))) }}>
+          <Row icon="sleep" title="Sleep screen" meta={sleepWord ? <Mark tone={sleepWord === "custom" ? "good" : "unknown"}>{sleepWord === "custom" ? "Custom" : "Default"}</Mark> : null}>
+            {sleepWord !== "default" && (
+              <Action spec={{ title: "Reset the sleep screen?", does: "Your picture goes; the tablet's own comes back.", tablet: restarts(name), restart: true, go: "Reset", run: () => then(act(id, "sleep-screen-reset").then(() => { setSleepNow("default"); return { done: "Sleep screen reset" }; })), waitOn: { device: id, action: "sleep-screen-reset", args: {} } }}>
+                {(press) => <Button small disabled={busy} onClick={press}>Reset</Button>}
+              </Action>
+            )}
+            <Action spec={{ title: "Use this sleep screen?", does: sleepFile ? `${sleepFile.name} shows while it sleeps.` : "", tablet: restarts(name), restart: true, go: "Use it", run: () => then(tabletWork(apiService.setSleepScreen(id, sleepFile)).then(() => { setSleepNow("custom"); return { done: "Sleep screen set" }; })) }}>
               {(press) => { pressSleep.current = press; return <Button small disabled={busy} onClick={() => picker.current?.click()}>Choose</Button>; }}
             </Action>
             <input ref={picker} type="file" accept="image/png" hidden aria-label="Sleep screen picture"
@@ -323,7 +330,7 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
             {table && (
               <Row title="Hashtable" sub={["warn", "bad"].includes(table.tone) ? table.desc : ""} meta={<Mark tone={table.tone}>{table.word}</Mark>}>
                 <Action spec={{ title: "Rebuild the mods' index?", does: "The patches find the app's files through it.", tablet: `${name} asks for its passcode: type it there. Then it restarts its app.`, restart: true, go: "Rebuild", run: tool("rebuild-hashtable", "Index rebuilt"), waitOn: { device: id, action: "rebuild-hashtable", args: {} } }}>
-                  {(press) => <Button small variant={table.tone === "good" ? "quiet" : undefined} disabled={busy} onClick={press}>Rebuild</Button>}
+                  {(press) => <Button small disabled={busy} onClick={press}>Rebuild</Button>}
                 </Action>
               </Row>
             )}
@@ -350,14 +357,36 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
               <Row title="Vellum" sub={vellumRow.word === "Upgrade" ? vellumRow.desc : ""} meta={<Mark tone={vellumRow.tone}>{vellumRow.word}</Mark>}>
                 <Action spec={{
                   title: "Remove the mod installer?",
-                  does: removeMods ? "Vellum and every mod it installed go, xovi and AppLoad among them." : "Only Vellum goes. The mods stay and keep working.",
+                  does: removeMods
+                    ? `Vellum and every package it installed go, with their settings and data: ${vellumHas?.length ? vellumHas.join(", ") : "xovi and AppLoad among them"}.`
+                    : `Vellum's folder goes, and with it the program of every package it installed there${vellumHas?.length ? `: ${vellumHas.join(", ")}` : ""}. Those stop working; xovi and its extensions stay.`,
                   tablet: removeMods ? restarts(name) : "No restart.", restart: removeMods, danger: true, go: removeMods ? "Remove Vellum and its mods" : "Remove Vellum",
                   extra: <label className="tools-also"><Check checked={removeMods} onChange={setRemoveMods} label="Remove the mods too" /> Remove the mods too</label>,
                   run: tool(removeMods ? "vellum-uninstall-all" : "vellum-uninstall", removeMods ? "Vellum and its mods removed" : "Vellum removed", true),
                   // queued as the tick says when the dialog's button is pressed; the kit names it as confirmed
                   waitOn: { device: id, action: removeMods ? "vellum-uninstall-all" : "vellum-uninstall", args: {} },
                 }}>
-                  {(press) => <Button small variant="quiet" disabled={busy} onClick={() => { setRemoveMods(false); press(); }}>Uninstall</Button>}
+                  {(press) => <Button small disabled={busy} onClick={() => {
+                    setRemoveMods(false);
+                    setVellumHas(null);
+                    // read only where mods are added on this server: elsewhere it has no list of the tablet's packages
+                    apiService.mods().then((m) => m.added && apiService.modsTablet(id))
+                      .then((t) => t && setVellumHas((t.rows || []).filter((m) => m.installed && m.source !== "homecloud").map((m) => m.title || m.name))).catch(() => {});
+                    press();
+                  }}>Uninstall</Button>}
+                </Action>
+              </Row>
+            )}
+            {sys.vellum === "no" && current && (
+              <Row title="Vellum" sub="The mod installer is not on the tablet." meta={<Mark tone="unknown">Not installed</Mark>}>
+                <Action spec={{
+                  title: "Install Vellum?",
+                  does: "Vellum, the mod installer, goes on the tablet with its own installer, the release this server pins: apk, Vellum and Vellum's key from GitHub, each checked against a sum it pins. It installs no mods and starts nothing.",
+                  tablet: "No restart. The tablet's app keeps running.", go: "Install Vellum", steps: ["Installing Vellum"],
+                  run: tool("vellum-install", "Vellum installed", true),
+                  waitOn: { device: id, action: "vellum-install", args: {} },
+                }}>
+                  {(press) => <Button small variant="primary" disabled={busy} onClick={press}>Install</Button>}
                 </Action>
               </Row>
             )}

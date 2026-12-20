@@ -346,14 +346,14 @@ function Preview({ r, tablet, starred, onStar, onDeveloper, onDone }) {
               <b>{v.version}</b>
               <span>{modelsOf(v)}</span>
               <span className="muted">Software {softwareOf(v)}</span>
-              {v.fits ? <Status mood="ok">Fits yours</Status> : <span className="muted">{v.why}</span>}
+              {v.fits ? <Status mood="ok">Compatible</Status> : <span className="muted">{v.why}</span>}
             </li>
           ))}
         </ul>
       )}
       {tab === "about" && (
         <Facts items={[
-          ["On yours", r.fits ? <Status mood="ok">{`Works on ${tablet.os}${fit && fit.version !== r.installed && fit.version !== r.version ? `, as ${fit.version}` : ""}`}</Status> : <Status mood="bad">{`Does not fit: ${r.why}`}</Status>],
+          ["On yours", r.fits ? <Status mood="ok">{`Works on ${tablet.os}${fit && fit.version !== r.installed && fit.version !== r.version ? `, as ${fit.version}` : ""}`}</Status> : <Status mood="bad">{`Not compatible: ${r.why}`}</Status>],
           newest && ["Models", modelsOf(newest)],
           newest && ["Software", softwareOf(newest)],
           ["Version", `${r.installed || r.version}${r.state === "update" ? ` · ${r.version} is out` : ""}`],
@@ -393,7 +393,7 @@ function ModRow({ r, chosen, onChoose, starred, onStar, open, onOpen }) {
         {r.repair && <Tag kind="warn">Needs repair</Tag>}
         {r.state === "update" ? <Tag kind="accent">Upgrade</Tag> : onTablet(r) ? <Tag>Installed</Tag> : null}
         {isOld(r) && <Tag kind="warn">{r.status === "deprecated" ? "Deprecated" : "Unmaintained"}</Tag>}
-        {!r.fits && !onTablet(r) && <Tag kind="bad">Does not fit</Tag>}
+        {!r.fits && !onTablet(r) && <Tag kind="bad">Not compatible</Tag>}
       </>} />
   );
 }

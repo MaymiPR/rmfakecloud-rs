@@ -1935,7 +1935,8 @@ HOOK
         vmoved
         # what Vellum has installed, read from its files without running it (every vellum call may add or remove its
         # virtual packages first): one head line, then the packages, the world file, and each file a package owns
-        # with the sha1 it has now, for the server to see a changed one. Writes nothing and starts nothing.
+        # with the sha1 it has now, for the server to see a changed one. Starts nothing, and writes nothing but the move,
+        # once, of the Vellum unit's files out of Vellum's folder (vmoved), so the read finds them where they are now.
         if [ ! -x "$vellum/bin/vellum" ]; then
             echo "homecloud-link vellum-state present=no"
             exit 0
@@ -2228,7 +2229,10 @@ HOOK
             vellum-reenable)
                 echo ended >"$snap.state"
                 ;;
-            vellum-install) ;;
+            vellum-install)
+                # a take back kept from a Vellum that is gone would put the next action's world onto the new one
+                [ "$code" = 0 ] && rm -f "$snap.state" "$snap.world" "$snap.installed"
+                ;;
             vellum-uninstall)
                 # what was kept stays until Vellum is gone
                 if [ "$code" = 0 ]; then rm -f "$snap.state" "$snap.world" "$snap.installed"; else echo ended >"$snap.state"; fi
@@ -2243,7 +2247,8 @@ HOOK
         ;;
     vellum-log)
         vmoved
-        # the last Vellum run's output and whether it still goes, for a server whose reading ended before it did
+        # the last Vellum run's output and whether it still goes, for a server whose reading ended before it did; it
+        # writes nothing but the move, once, of the Vellum unit's files out of Vellum's folder (vmoved)
         running=no
         systemctl is-active --quiet "$vunit.service" 2>/dev/null && running=yes
         tail -n 200 "$vlog" 2>/dev/null

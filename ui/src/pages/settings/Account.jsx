@@ -1,17 +1,13 @@
-// Settings > Your account (docs/design/spec.html, Settings): change the password, light or dark, sign out.
+// Settings > Your account (docs/design/spec.html, Settings): change the password, sign out.
 import { useState } from "react";
 import apiService from "../../services/api.service";
 import { useAuthState } from "../../common/useAuthContext";
 import { logout } from "../../common/actions";
 import { confirm } from "../../ui/Dialog";
-import { useTheme } from "../../ui/theme";
-import { BackLink, Button, Field, Group, Label, PageHead, Row, Select } from "../../ui/kit";
-
-const LOOKS = [{ value: "auto", label: "Same as this device" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }];
+import { BackLink, Button, Field, Group, Label, PageHead, Row } from "../../ui/kit";
 
 export default function Account() {
   const { state: { user }, dispatch } = useAuthState();
-  const [theme, setTheme] = useTheme();
   const [form, setForm] = useState({ userid: user.UserID, currentPassword: "", newPassword: "", confirmNewPassword: "" });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -51,7 +47,6 @@ export default function Account() {
         <Button type="submit" variant="primary" disabled={saving || !form.currentPassword || !form.newPassword || differ}>Change password</Button>
       </form>
       <Group>
-        <Row title="Look" keep><Select label="Look" value={theme} options={LOOKS} onChange={setTheme} /></Row>
         <Row title="Sign out" sub="On this browser." keep><Button small onClick={signOut}>Sign out</Button></Row>
       </Group>
     </div>

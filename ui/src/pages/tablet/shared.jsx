@@ -7,7 +7,7 @@ import { ago } from "../../ui/time";
 // and its own Install, Update, Repair or Remove, on the tablet's page. Convert and Triple-tap install from Mods
 // only, and Vellum's packages are Mods' too. `client`: the piece's config.qml, which Repair writes again; `remove`: the action that takes it off.
 export const OPTIONAL = [
-  { field: "obsidian", name: "Send to vault", action: "install-obsidian", client: "rmobsidian", desc: "The Obsidian entry in a document's menu. Needs the Obsidian connection.", tried: true },
+  { field: "obsidian", name: "rmObsidian patches", action: "install-obsidian", client: "rmobsidian", desc: "The Obsidian entry in a document's menu. Needs the Obsidian connection.", tried: true },
   { field: "paprika", name: "rmPaprika app", action: "install-paprika", client: "rmpaprika", desc: "Recipes, pantry and groceries from Paprika. Needs the Paprika connection.", tried: true },
 ];
 

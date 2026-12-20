@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import apiService from "../../services/api.service";
 import { useAuthState } from "../../common/useAuthContext";
 import { logout } from "../../common/actions";
@@ -60,6 +60,13 @@ function UserDialog({ user, isMe, onClose, onSaved }) {
   );
 }
 
+// An address written out whole: where it does not fit on one line it breaks after the @ or before a dot, never in the
+// middle of a word.
+function Email({ address }) {
+  if (!address) return null;
+  return address.split(/(?=\.)|(?<=@)/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}<span>{part}</span></Fragment>);
+}
+
 export function Users() {
   const { state: { user: me } } = useAuthState();
   const [users, setUsers] = useState(null);
@@ -93,13 +100,13 @@ export function Users() {
         <button className="btn primary" onClick={() => setDialog({})}><Icon name="plus" />Add user</button>
       </div>
       {users && (
-        <table className="ruled">
+        <table className="ruled users">
           <thead><tr><th>User</th><th className="hide-small">Email</th><th>Role</th><th className="hide-small">Added</th><th /></tr></thead>
           <tbody>
             {users.map((u) => (
               <tr key={u.userid}>
-                <td><span className="name-cell"><Icon name="user" /><span>{u.userid}</span></span></td>
-                <td className="hide-small cell-email" title={u.email}>{u.email}</td>
+                <td><span className="name-cell"><Icon name="user" /><span>{u.userid}{u.email && <span className="email-under"><Email address={u.email} /></span>}</span></span></td>
+                <td className="hide-small cell-email"><Email address={u.email} /></td>
                 <td className="num">{u.isAdmin ? "Admin" : "User"}</td>
                 <td className="num hide-small">{u.CreatedAt && !u.CreatedAt.startsWith("0001") ? new Date(u.CreatedAt).toLocaleDateString() : ""}</td>
                 <td className="tight">

@@ -346,7 +346,7 @@ pub fn start(st: Arc<Storage>, db: Arc<Db>, cfg: Arc<Config>, events: &crate::ev
                     Ok(ev) if ev.kind == crate::events::SYNC => {
                         due.insert(ev.uid.clone(), Instant::now() + SETTLE);
                     }
-                    Ok(ev) if matches!(ev.kind.as_str(), "doc.uploaded" | "doc.restored" | "doc.received" | "doc.deleted" | "doc.changed") => {
+                    Ok(ev) if matches!(ev.kind.as_str(), "doc.uploaded" | "doc.restored" | "doc.archive_trashed" | "doc.received" | "doc.deleted" | "doc.changed") => {
                         // sooner than a sync that is still settling
                         let at = due.entry(ev.uid.clone()).or_insert_with(Instant::now);
                         *at = (*at).min(Instant::now());
