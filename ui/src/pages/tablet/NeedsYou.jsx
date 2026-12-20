@@ -1,20 +1,9 @@
-// A tablet's Overview tab (docs/design/spec.html, Tablet): what needs you on this tablet, each with its fix, then four
-// tiles that say how it is: Sync, Backup, Software and Mods. It reads only what the server already holds.
+// A tablet's Overview tab (docs/design/spec.html, Tablet): what needs you on this tablet, each with its fix. The cards
+// that say how it is follow, in Cards.jsx. It reads only what the server already holds.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import apiService from "../../services/api.service";
 import { needs as readNeeds, sitePath } from "../../services/tablet.api";
-import { Group, Label, Row, Tile, Tiles } from "../../ui/kit";
-import { ago } from "../../ui/time";
-
-// a backup's name is its time: 20261217T180000Z.tar
-const backupTime = (name) => {
-  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(name || "");
-  return m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])).toISOString() : "";
-};
-
-// a time at the start of a tile, as the start of a sentence: "Yesterday", "2 min ago"
-const Ago = (t) => { const a = ago(t); return a ? a[0].toUpperCase() + a.slice(1) : ""; };
+import { Group, Label, Row } from "../../ui/kit";
 
 // Where a fix that changes the tablet is pressed: on the page that asks for it, never from here without its dialog.
 const FIX_PLACE = { reapply: "cloud", relink: "", "repair-config": "cloud", backup: "backups" };
@@ -31,11 +20,9 @@ function fromLink(device, link) {
 }
 
 // `own`: items the page adds, each { id, title, why, button }; `onRelink` presses Link again for the server's item.
-export default function NeedsYou({ device, link, admin, sync, onGo, own = [], onRelink }) {
+export default function NeedsYou({ device, link, onGo, own = [], onRelink }) {
   const id = device.id;
   const [items, setItems] = useState(null);
-  const [backups, setBackups] = useState(null);
-  const [mods, setMods] = useState(null);
 
   const load = useCallback(() => {
     readNeeds()
@@ -48,11 +35,6 @@ export default function NeedsYou({ device, link, admin, sync, onGo, own = [], on
     window.addEventListener("rmfakecloud:changed", changed);
     return () => window.removeEventListener("rmfakecloud:changed", changed);
   }, [load]);
-  useEffect(() => {
-    if (!admin || !link) return;
-    apiService.tabletBackups(id).then(setBackups).catch(() => setBackups({ backups: [], job: null, failed: true }));
-    apiService.mods().then((o) => setMods(o?.added ? (o.tablets || []).find((t) => t.device === id) || { none: true } : { off: true })).catch(() => setMods({ off: true }));
-  }, [id, admin, link]);
 
   const fix = (n) => {
     const f = n.fix || {};
@@ -61,19 +43,6 @@ export default function NeedsYou({ device, link, admin, sync, onGo, own = [], on
     if (f.action && Object.hasOwn(FIX_PLACE, f.action)) return <button type="button" className="btn small" onClick={() => onGo(FIX_PLACE[f.action])}>{f.label}</button>;
     return null;
   };
-
-  const newest = backups?.backups?.[0];
-  const job = backups?.job;
-  const backupTile = !backups ? { value: "Reading" }
-    : job && !job.ended ? { mood: "busy", value: job.kind === "restore" ? "Putting back" : "Backing up", sub: job.stepName || "" }
-      : job && job.ended === "failed" && job.kind === "backup" ? { mood: "bad", value: "Did not finish", sub: newest ? `The one before: ${ago(backupTime(newest.name))}` : "" }
-        : newest ? { mood: "ok", value: Ago(backupTime(newest.name)), sub: `${backups.backups.length} kept on this server` }
-          : { mood: "warn", value: "None yet", sub: "Back up before anything big." };
-  const modsTile = !mods ? { value: "Reading" }
-    : mods.off ? { value: "Not added", sub: "Add mods under Connections." }
-      : mods.none ? { value: "Not read yet", sub: "Open Mods to read the tablet." }
-        : mods.upgrades ? { mood: "warn", value: `${mods.upgrades} ${mods.upgrades === 1 ? "update" : "updates"}`, sub: "Waiting to install" }
-          : { mood: "ok", value: "Up to date", sub: mods.readAt ? `Read ${ago(mods.readAt)}` : "" };
 
   return (
     <div className="tablet-overview">
@@ -87,21 +56,6 @@ export default function NeedsYou({ device, link, admin, sync, onGo, own = [], on
             ))}
           </Group>
         </>
-      )}
-      {admin && link && (
-        <Tiles>
-          <Tile name="Sync" icon="sync" mood={link.softwareChanged ? "bad" : sync.mood === "ok" ? "ok" : undefined} value={sync.title} sub={link.softwareChanged ? "Reconnect to sync again." : ""} />
-          <Tile name="Backup" icon="disk" mood={backupTile.mood} value={backupTile.value} sub={backupTile.sub}>
-            <button type="button" className="btn small quiet" onClick={() => onGo("backups")}>Backups</button>
-          </Tile>
-          <Tile name="Software" icon="tablet" mood={link.tested === false ? "warn" : "ok"} value={link.version || "Not read yet"}
-            sub={link.tested === false ? "Not tested with this server" : "Tested with this server"}>
-            <button type="button" className="btn small quiet" onClick={() => onGo("os")}>Software</button>
-          </Tile>
-          <Tile name="Mods" icon="box" mood={modsTile.mood} value={modsTile.value} sub={modsTile.sub}>
-            <button type="button" className="btn small quiet" onClick={() => onGo("mods")}>Mods</button>
-          </Tile>
-        </Tiles>
       )}
     </div>
   );

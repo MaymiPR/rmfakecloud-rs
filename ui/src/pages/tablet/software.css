@@ -1,11 +1,15 @@
-/* The Software tab, at the tablet tabs' full width: the tablet's two systems as cards side by side, stacked
+/* The reMarkable OS tab, at the tablet tabs' full width: Partition A and Partition B as cards side by side, stacked
    when the column is too narrow for two. Tokens only. */
 .sw-tab > .k-notice { margin-bottom: var(--s-3); }
 .sw-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s-3); }
 .sw-slots + .k-group { margin-top: var(--s-3); }
-.sw-slot { background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-lg); padding: var(--s-4); min-width: 0; }
+.sw-slot { position: relative; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-lg); padding: var(--s-4); min-width: 0; }
 .sw-slot.now { border-color: color-mix(in srgb, var(--c-accent) 50%, var(--c-line)); }
 .sw-slot .k { font-size: var(--fs-xs); color: var(--c-faint); text-transform: uppercase; letter-spacing: 0.06em; font-weight: var(--fw-strong); }
-.sw-slot .v { font-size: var(--fs-xl); font-weight: var(--fw-strong); margin: var(--s-1) 0 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.sw-slot .s { color: var(--c-muted); font-size: var(--fs-sm); }
-.sw-slot .sw-fit, .sw-slot .sw-act { margin-top: var(--s-3); }
+.sw-slot .sw-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-3); }
+.sw-slot .sw-head .t { font-weight: var(--fw-strong); }
+.sw-slot .sw-cols { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s-3); }
+.sw-slot .v { font-size: var(--fs-lg); font-weight: var(--fw-strong); margin-top: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sw-slot .sw-fit { text-align: right; }
+.sw-slot .sw-fit .k { margin-bottom: 2px; }
+.sw-slot .sw-act:has(.k-progress, .k-result) { margin-top: var(--s-3); position: relative; z-index: 1; }

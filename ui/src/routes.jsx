@@ -6,7 +6,7 @@ import apiService from "./services/api.service";
 import { useAuthState } from "./common/useAuthContext";
 
 // A tablet's five tabs; the empty one is Overview.
-export const TABLET_TABS = [["", "Overview"], ["mods", "Mods"], ["backups", "Backups"], ["software", "Software"], ["tools", "Tools"]];
+export const TABLET_TABS = [["", "Overview"], ["mods", "Mods"], ["backups", "Backups"], ["software", "reMarkable OS"], ["tools", "Tools"]];
 // the folders of a tablet's page, and the tab each belongs to
 export const TAB_OF = { cloud: "tools", interface: "tools", tools: "tools", manage: "tools", os: "software", software: "software", backups: "backups", mods: "mods" };
 // a folder's name in the address: the software folder is "software", the rest keep theirs

@@ -515,10 +515,10 @@ input[type="radio"] {
   }
 }
 
-/* the smallest phones: the five tabs still fit */
+/* the smallest phones: the five tabs, reMarkable OS among them, still fit */
 @media (max-width: 350px) {
   .tablet-tabs a {
-    padding: var(--s-2) 6px;
+    padding: var(--s-2) 3px;
   }
 }
 

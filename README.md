@@ -60,7 +60,7 @@ original Go server stays in the repository as the reference: every change is che
   with one button. It checks each client's token on the tablet and repairs a refused one with **Repair**, and says
   whether the tablet's software is **Tested** or **Not tested**. **Tools** has the tablet's own **Settings**,
   **Backups** kept on the server, and **Files**, which keeps keys, passwords and the link's own files back; a Paper
-  Pro's **Software** tab checks the other system slot, picks the slot the next restart boots and installs a reMarkable
+  Pro's **reMarkable OS** tab checks the standby partition, picks the slot the next restart boots and installs a reMarkable
   OS image; **Over Tailscale** reaches the tablet at its Tailscale address, at home or away
   ([remarkable/tablet-link.md](docs/remarkable/tablet-link.md)). Not yet run on a real tablet: the OS slot controls,
   putting a backup back and Over Tailscale. **Install anyway**, for software not tested, is built and stays off.

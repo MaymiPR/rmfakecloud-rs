@@ -13,6 +13,10 @@ export const OPTIONAL = [
   { field: "converter", name: "Convert", action: "install-converter", remove: "remove-converter", desc: "Turns a PDF into a notebook, and back, from a document's More menu.", tried: true },
 ];
 
+// Whether the tablet has a mod stack (xovi or Vellum): true until its system is read. The Mods tab's own rule; it
+// moves to routes.jsx with that tab's change, and this one goes then.
+export const modsSetUp = (link) => !link?.system || link.system.xovi === "yes" || link.system.vellum === "yes";
+
 // A client's config.qml, checked by the server against the token it accepts.
 export const CONFIG = {
   ok: ["good", "Connected", ""],
@@ -44,12 +48,12 @@ export function interfaceRows(link) {
     rows.push({
       name: "Mods",
       desc: sys.mods === "yes" ? `xovi ${v("xovi")}`.trim() : "Restart to load them.",
-      ...(sys.mods === "yes" ? { tone: "good", word: "Running" } : sys.mods === "no" ? { tone: "bad", word: "Not running", brief: "Mods not running" } : { tone: "unknown", word: "Interface stopped" }),
+      ...(sys.mods === "yes" ? { tone: "good", word: "Running" } : sys.mods === "no" ? { tone: "bad", word: "Not running", brief: "Mods not running" } : { tone: "unknown", word: "UI stopped" }),
     });
   }
   if (sys.qrr === "yes") {
     const [tone, word, why] = table();
-    rows.push({ name: "Hash table", desc: [why, v("qrr") && `qt-resource-rebuilder ${v("qrr")}.`].filter(Boolean).join(" "), tone, word });
+    rows.push({ name: "Hashtable", desc: [why, v("qrr") && `qt-resource-rebuilder ${v("qrr")}.`].filter(Boolean).join(" "), tone, word });
   }
   if (sys.appload === "yes") rows.push({ name: "AppLoad", desc: ver("appload"), tone: "good", word: "Installed" });
   if (sys.vellum === "yes") {
@@ -65,7 +69,7 @@ export function interfaceRows(link) {
 export function osRows(link) {
   const sys = link.system || {};
   const rows = [{
-    name: "Software",
+    name: "reMarkable OS",
     desc: [link.version, link.tested === false && misfit(link)].filter(Boolean).join(". "),
     tone: link.tested === false ? "warn" : "good",
     word: link.tested === false ? "Not tested" : "Tested",
@@ -116,7 +120,7 @@ export const nameOf = (d) => (d.named ? d.description : d.product || d.descripti
 export const SECTIONS = {
   cloud: { name: "Cloud", icon: "sync", desc: "Sync, patches, repairs" },
   interface: { name: "Interface", icon: "screen", desc: "The reMarkable UI and its mods" },
-  os: { name: "Software", icon: "tablet", desc: "Updates and your way back" },
+  os: { name: "reMarkable OS", icon: "tablet", desc: "Partition A and B, updates" },
   tools: { name: "Tools", icon: "gear", desc: "Settings, files" },
   manage: { name: "Manage", icon: "user", desc: "Rename, unlink, unpair" },
 };

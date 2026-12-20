@@ -5,11 +5,13 @@ import { Button, Fold, Group, Label, Loading, Notice, Progress, Row, Select, Sta
 import { tabletWork } from "../../ui/tabletBusy";
 import useWhileVisible from "../../ui/useWhileVisible";
 import { toast, reason } from "../../ui/toast";
+import "./cards.css";
 import "./software.css";
 
-// The Software tab: what runs now and the tablet's way back, a newer version to install, reMarkable's own updates,
-// and other versions in a fold. Software, a switch to the way back and a reboot run only on a press, each with its own
-// dialog. The words are the redesign's: the other system slot is "your way back", or "standby" while it is written.
+// The reMarkable OS tab: the tablet's two partitions as cards, Partition A and Partition B, one Running and one
+// Standby (reManager's names); a newer version to install, reMarkable's own updates, and other versions in a fold. An
+// install, a switch to the other partition and a reboot run only on a press, each with its own dialog: the switch is
+// a press on the partition's card itself.
 
 // the version in a reMarkable image's name
 const imageVersion = (file) => /^remarkable-production-image-(\d+\.\d+\.\d+\.\d+)-[a-z]+-public\.swu$/.exec(file)?.[1];
@@ -22,19 +24,23 @@ const older = (a, b) => {
 };
 const OLDER = "Documents written since may not open in it.";
 
-// One of the tablet's two systems as a card: what runs now, outlined, beside your way back. Its own action goes
-// inside it, and shows its progress and result there.
-function Slot({ now, label, version, line, fit, children }) {
+// One of the tablet's two partitions as a card: its name, Running or Standby, its version and whether it fits. The
+// one it can switch to is pressed as a whole: `children` is that press, a button over the card, or its progress and
+// result while it runs.
+function Partition({ label, word, now, version, fit, children }) {
   return (
     <section className={now ? "sw-slot now" : "sw-slot"} aria-label={label}>
-      <div className="k">{label}</div>
-      <div className="v">{version}</div>
-      {line && <div className="s">{line}</div>}
-      {fit && <div className="sw-fit">{fit}</div>}
+      <div className="sw-head"><span className="t">{label}</span><Status mood={now ? "ok" : word === "Standby" ? "none" : "warn"}>{word}</Status></div>
+      <div className="sw-cols">
+        <div><div className="k">Version</div><div className="v">{version}</div></div>
+        <div className="sw-fit"><div className="k">Compatibility</div>{fit || <Status mood="none">Not known</Status>}</div>
+      </div>
       {children && <div className="sw-act">{children}</div>}
     </section>
   );
 }
+// a card's press: one button laid over all of it
+const pressCard = (label) => (press) => <button type="button" className="card-press" aria-label={label} onClick={press} />;
 const AFTER = "After the reboot, Reconnect puts the link to this server back.";
 const mb = (bytes) => `${Math.round(bytes / 1048576)} MB`;
 // how far an install is, in percent: the download is the first half, the send the second
@@ -109,6 +115,15 @@ export function Software({ device, link, busy, name, onLinks }) {
     return f.misfits.length ? `${f.total - f.misfits.length} of ${f.total} mods work on it` : "Your mods work on it";
   };
 
+  // the Compatibility of a partition's version: not tested with this server, how many mods fit, or that it fits
+  const fitOf = (version, now) => {
+    if (now && link.tested === false) return <Status mood="warn">Not tested</Status>;
+    const f = fits[version];
+    if (f && f.total && f.misfits.length) return <Status mood="warn">{`${f.total - f.misfits.length} of ${f.total} mods`}</Status>;
+    if ((f && f.total) || now) return <Status mood="ok">Compatible</Status>;
+    return null;
+  };
+
   // the software changed since the link was set up: Reconnect puts back what the change took
   const changed = link.softwareChanged;
   const away = link.reach === "unreachable";
@@ -116,7 +131,7 @@ export function Software({ device, link, busy, name, onLinks }) {
   if (!system) {
     return (
       <div className="sw-slots">
-        <Slot now label="Running now" version={link.version || "Not read yet"} line={away ? "Away: what it runs is read when it is back." : ""} />
+        <Partition now label="Running partition" word="Running" version={link.version || "Not read yet"} fit={link.tested === false ? <Status mood="warn">Not tested</Status> : null} />
       </div>
     );
   }
@@ -124,7 +139,7 @@ export function Software({ device, link, busy, name, onLinks }) {
   const top = (
     <>
       {changed && <Changed device={id} link={link} busy={busy} onLinks={onLinks} />}
-      {!changed && away && <Notice kind="info" icon="moon"><b>{name} is away.</b> Software is installed and switched only while it is here.</Notice>}
+      {!changed && away && <Notice kind="info" icon="moon"><b>{name} is away.</b> reMarkable OS is installed and switched only while it is here.</Notice>}
     </>
   );
   if (!slots) return <>{top}<Loading rows={2} label="Reading the tablet" /></>;
@@ -133,8 +148,8 @@ export function Software({ device, link, busy, name, onLinks }) {
       <div className="sw-tab">
         {top}
         <div className="sw-slots">
-          <Slot now label="Running now" version={link.version} />
-          <Slot label="Your way back" version="Not read" line="This model's way back is not read here." />
+          <Partition now label="Running partition" word="Running" version={link.version} />
+          <Partition label="Standby partition" word="Standby" version="Not read" />
         </div>
         <Updates device={id} link={link} busy={busy} onLinks={onLinks} />
       </div>
@@ -145,7 +160,9 @@ export function Software({ device, link, busy, name, onLinks }) {
   const versionOf = (slot) => (slot === slots.running ? slots.os : slots.versions?.[slot] || "");
   const back = versionOf(other);
   // what the next reboot starts, in words
-  const nextName = back || (slots.pending ? "the new version" : "your way back");
+  const nextName = back || (slots.pending ? "the new version" : "the standby partition");
+  // reManager's names: the lower slot is Partition A
+  const letter = (slot) => (slot === Math.min(slots.running, other ?? slots.running) ? "A" : "B");
   const switched = slots.next === other && !slots.pending;
   // what holds the tablet now, as the server says ("a backup"); a read of the tablet is not counted, Install waits
   // for it by itself
@@ -167,13 +184,13 @@ export function Software({ device, link, busy, name, onLinks }) {
       report(0);
       const check = await tabletWork(apiService.checkTabletSlot(id, slot));
       if (slots.switch === "unsupported") throw new Error("this model does not switch back from here");
-      if (!check.sound || !check.version) throw new Error(`the way back holds ${check.version || "no version"} and did not pass its check`);
+      if (!check.sound || !check.version) throw new Error(`the standby partition holds ${check.version || "no version"} and did not pass its check`);
       if (!(slots.bootable || []).includes(slot)) throw new Error(`${check.version} was not seen running here, and no install of it here ended well`);
     }
     report(slot === slots.running ? 0 : 1);
     await tabletWork(apiService.switchTabletSlot(id, slot));
     read();
-    return slot === slots.running ? { done: `${slots.os} stays`, sub: "Nothing restarts." } : { done: `${versionOf(slot) || "Your way back"} starts at the next reboot`, sub: "Nothing restarts until you reboot." };
+    return slot === slots.running ? { done: `${slots.os} stays`, sub: "Nothing restarts." } : { done: `${versionOf(slot) || `Partition ${letter(slot)}`} starts at the next reboot`, sub: "Nothing restarts until you reboot." };
   };
   const reboot = async (report) => {
     report(0);
@@ -208,7 +225,7 @@ export function Software({ device, link, busy, name, onLinks }) {
         from,
         misfit ? `${fit.misfits.length} of your mods do not work on it yet: ${fit.misfits.join(", ")}.` : "",
         isOlder ? `${version} is older than ${slots.os}. ${OLDER}` : "",
-        `It replaces ${back || "what is kept as your way back"}.`,
+        `It replaces ${back || "what the standby partition holds"}.`,
       ].filter(Boolean).join(" "),
       tablet: "Keeps working while it installs · about 10 minutes · no restart · keep it charging and awake",
       go: misfit ? "Install anyway" : isOlder ? "Install the older version" : "Install",
@@ -233,38 +250,43 @@ export function Software({ device, link, busy, name, onLinks }) {
     <div className="sw-tab">
       {top}
       <div className="sw-slots">
-        <Slot now label="Running now" version={slots.os}
-          fit={fitLine(slots.os) ? <Status mood={fits[slots.os]?.misfits.length ? "warn" : "ok"}>{fitLine(slots.os)}</Status> : null} />
-        <Slot label="Your way back" version={back || "Not read"}
-          line={slots.pending ? "The new version waits in standby. Reboot to start it."
-            : switched ? "Starts at the next reboot."
-              : slots.switch === "unsupported" ? "This model goes back only right after an install."
-                : back ? "Kept in standby. Switch to it any time." : "Read when you switch to it."}>
-          {!slots.pending && !switched && slots.switch !== "unsupported" && !installing && (
-            <Action label="Switch back" small spec={{
-              kind: "slotSwitch",
-              title: `Switch back to ${back || "your way back"}?`,
-              does: `It starts at the next reboot, instead of ${slots.os}. Nothing restarts now: Reboot is a press of its own, and until then you can stay on ${slots.os}.${back && older(back, slots.os) ? ` ${back} is older. ${OLDER}` : ""}`,
-              tablet: "No restart now · it is checked first",
-              go: "Switch back",
-              blocked: away || holder || busy ? blocked : null,
-              steps: ["Checking your way back", "Setting it to start next"],
-              run: switchTo(other),
-            }} />
-          )}
-          {switched && (
-            <Action label={`Stay on ${slots.os}`} small variant="quiet" spec={{
-              kind: "slotSwitch",
-              title: `Stay on ${slots.os}?`,
-              does: `${back || "Your way back"} no longer starts at the next reboot.`,
-              tablet: "No restart",
-              go: "Stay",
-              blocked: away || holder || busy ? blocked : null,
-              steps: ["Setting it back"],
-              run: switchTo(slots.running),
-            }} />
-          )}
-        </Slot>
+        {[slots.running, other].filter((slot) => slot !== undefined && slot !== null).sort((a, b) => a - b).map((slot) => {
+          const now = slot === slots.running;
+          const version = now ? slots.os : back || "Not read";
+          // the card that is not the next start is the one pressed: Standby to switch to it, or, once switched, the
+          // running one to stay on it
+          const switchable = !now && !slots.pending && !switched && slots.switch !== "unsupported" && !installing;
+          const stay = now && switched;
+          return (
+            <Partition key={slot} label={`Partition ${letter(slot)}`} now={now} version={version}
+              word={now ? "Running" : slots.pending || switched ? "Starts next" : "Standby"} fit={fitOf(version, now)}>
+              {switchable && (
+                <Action label={`Switch to Partition ${letter(slot)}`} spec={{
+                  kind: "slotSwitch",
+                  title: `Switch to Partition ${letter(slot)}${back ? `, ${back}` : ""}?`,
+                  does: `It starts at the next reboot, instead of ${slots.os}. Nothing restarts now: Reboot is a press of its own, and until then you can stay on ${slots.os}.${back && older(back, slots.os) ? ` ${back} is older. ${OLDER}` : ""}`,
+                  tablet: "No restart now · it is checked first",
+                  go: "Switch",
+                  blocked: away || holder || busy ? blocked : null,
+                  steps: ["Checking the standby partition", "Setting it to start next"],
+                  run: switchTo(other),
+                }}>{pressCard(`Partition ${letter(slot)}, ${version}: switch to it`)}</Action>
+              )}
+              {stay && (
+                <Action label={`Stay on ${slots.os}`} spec={{
+                  kind: "slotSwitch",
+                  title: `Stay on ${slots.os}?`,
+                  does: `${back || `Partition ${letter(other)}`} no longer starts at the next reboot.`,
+                  tablet: "No restart",
+                  go: "Stay",
+                  blocked: away || holder || busy ? blocked : null,
+                  steps: ["Setting it back"],
+                  run: switchTo(slots.running),
+                }}>{pressCard(`Partition ${letter(slot)}, ${version}: stay on it`)}</Action>
+              )}
+            </Partition>
+          );
+        })}
       </div>
       {waiting && !installing && (
         <Group>
@@ -327,14 +349,14 @@ export function Software({ device, link, busy, name, onLinks }) {
               {offer.images.length > 0 && pick && (
                 <div style={LINE}>
                   <Select label="Version" value={pick.version} onChange={setChosen}
-                    options={offer.images.map((i) => ({ value: i.version, label: `${i.version}${i.version === back ? " · your way back" : ""}${i.version === slots.os ? " · runs now" : ""}` }))} />
+                    options={offer.images.map((i) => ({ value: i.version, label: `${i.version}${i.version === back ? " · standby" : ""}${i.version === slots.os ? " · running" : ""}` }))} />
                   <Action label="Install" small spec={installSpec(pick.version, pick.size, `It comes from ${offer.host}, ${mb(pick.size)}.`, install(pick), pick.older)} />
                 </div>
               )}
               <div style={LINE}>
                 <Button small variant="quiet" icon="upload" onClick={() => chooser.current.click()}>From a file</Button>
                 <span style={HINT}>{file ? file.name : "A .swu image you downloaded from reMarkable"}</span>
-                <input ref={chooser} type="file" accept=".swu" hidden aria-label="Software image" onChange={(e) => {
+                <input ref={chooser} type="file" accept=".swu" hidden aria-label="reMarkable OS image" onChange={(e) => {
                   const f = e.target.files[0];
                   e.target.value = "";
                   if (f && !imageVersion(f.name)) { toast.error(`${f.name} is not a reMarkable image: its name is remarkable-production-image, the version, the model and public.swu`); return; }

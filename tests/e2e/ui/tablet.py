@@ -61,7 +61,8 @@ check(need_link.locator(".t").inner_text() == "Not linked to this server" and ne
       "an unlinked device's page offers Link in Needs you, with its one button")
 check(page.locator(".tablet-line .k-dot.ok").count() == 1 and page.locator(".tablet-line").inner_text().strip().startswith(("Active", "Connected")) and page.locator(".tablet-page .state-row").count() == 0,
       "a device that synced just now says so in green under its name, with no header card: %s" % page.locator(".tablet-line").inner_text())
-MANAGE_ROW = lambda: page.locator(".tablet-more a.k-row", has=page.locator(".t").filter(has_text=re.compile("^Manage$")))
+# This tablet: the Overview's card that opens Manage, pressed as a whole
+MANAGE_ROW = lambda: page.locator(".ov-cards .k-tile[aria-label='This tablet'] a.card-press")
 MANAGE_ROW().click()
 page.get_by_role("button", name="Unpair", exact=True).wait_for(timeout=5000)
 page.locator("details.k-fold summary", has_text="Details").click()
@@ -96,8 +97,9 @@ page.unroute("**/ui/api/devices")
 page.goto(manage)
 page.get_by_role("button", name="Unpair", exact=True).wait_for(timeout=10000)
 page.locator("a.k-back").click()
-check(page.locator(".tablet-more a.k-row").count() == 1 and MANAGE_ROW().count() == 1 and page.locator(".tablet-tabs a").all_inner_texts() == ["Overview"], "an unlinked tablet has its Overview tab and a Manage row only")
-check(page.get_by_role("button", name="Link", exact=True).count() == 1 and "unlink" not in MANAGE_ROW().inner_text().lower() and page.get_by_role("button", name="Fetch templates").count() == 0, "an unlinked tablet offers Link only")
+check([t.get_attribute("aria-label") for t in page.locator(".ov-cards .k-tile").all()] == ["This tablet"] and MANAGE_ROW().count() == 1 and page.locator(".tablet-tabs a").all_inner_texts() == ["Overview"],
+      "an unlinked tablet has its Overview tab and one card, This tablet")
+check(page.get_by_role("button", name="Link", exact=True).count() == 1 and page.get_by_role("button", name="Fetch templates").count() == 0, "an unlinked tablet offers Link only")
 shot("device")
 # a tablet unlinked keeps its backups here: listed to download or delete, put back only once it is linked again
 page.route("**/ui/api/tablets/*/backups", lambda r: r.fulfill(status=200, content_type="application/json",
@@ -288,24 +290,42 @@ page.goto(base + "/devices/" + device)
 page.locator("[data-need=link-software]").wait_for(timeout=15000)
 page.wait_for_timeout(500)
 check(len(reads) == 1 and page.locator("[role=status], .toast").filter(has_text="The link works").count() == 0, "opening the tablet's page reads the tablet once, with no toast: %d" % len(reads))
-# the page as the prototype has it: the name and its line over the tabs, then Needs you, the tiles, Update everything and
-# What happened; no header card and no folder rows, since the tabs open everything (the older folder addresses still work)
-SLUG = {"Cloud": "cloud", "Interface": "interface", "Software": "software", "Tools": "tools", "Backups": "backups", "Manage": "manage"}
+# the page as the owner has it: the name and its line over the tabs, then Needs you, six cards and the Log; no header
+# card and no folder rows, since the tabs and the cards open everything (the older folder addresses still work)
+SLUG = {"Cloud": "cloud", "Interface": "interface", "reMarkable OS": "software", "Tools": "tools", "Backups": "backups", "Manage": "manage"}
 def folder(name):
     page.goto(base + "/tablet/" + device + "/" + SLUG[name])
     page.locator(".tablet-section").wait_for(timeout=15000)
     return page.locator(".tablet-section")
 def front():
     page.goto(base + "/tablet/" + device)
-    page.locator(".tablet-overview").wait_for(timeout=15000)
-order = page.evaluate("() => [...document.querySelectorAll('.tablet-overview, .update-everything, .tablet-more, .k-label')].map((e) => e.className.includes('update-everything') ? 'updates' : e.className.includes('k-label') ? e.innerText.trim().toLowerCase() : '')").__str__()
-check(order.index("updates") < order.index("what happened"), "Updates sits above What happened, after Needs you and the tiles: %s" % order)
-check(page.locator("button.ob-nav").count() == 0 and page.locator(".tablet-page .state-row").count() == 0 and page.locator(".tablet-more a.k-row .t").all_inner_texts() == ["Manage"],
-      "a linked tablet's Overview has no header card and no folder rows: Manage, which has no tab, is its one row: %s" % page.locator(".tablet-more a.k-row .t").all_inner_texts())
-page.locator(".tablet-overview .k-tile").first.wait_for(timeout=15000)
-check([t.get_attribute("aria-label") for t in page.locator(".tablet-overview .k-tile").all()] == ["Sync", "Backup", "Software", "Mods"],
-      "a linked tablet's Overview has the four tiles: Sync, Backup, Software and Mods")
-check(page.locator(".tablet-overview .k-tile[aria-label=Software] .v").inner_text() == "3.29.1.0", "the Software tile says the version that runs")
+    page.locator(".ov-cards").wait_for(timeout=15000)
+page.locator(".ov-cards .k-tile[aria-label=Upgrades]").wait_for(timeout=15000)
+page.wait_for_timeout(500)
+card = lambda name: page.locator(".ov-cards .k-tile[aria-label='%s']" % name)
+cards = [t.get_attribute("aria-label") for t in page.locator(".ov-cards .k-tile").all()]
+mods_set_up = page.evaluate("async () => !!(await (await fetch('/ui/api/mods')).json()).added")
+check(cards == ["Sync", "Backup", "reMarkable OS"] + (["Mods"] if mods_set_up else []) + ["Upgrades", "This tablet"],
+      "a linked tablet's Overview has the cards Sync, Backup, reMarkable OS, Mods once mods are set up, Upgrades and This tablet: %s" % cards)
+check(card("reMarkable OS").locator(".v").inner_text() == "3.29.1.0", "the reMarkable OS card says the version that runs")
+check(page.locator("button.ob-nav").count() == 0 and page.locator(".tablet-page .state-row").count() == 0 and page.locator(".tablet-more").count() == 0
+      and page.locator(".ov-cards .k-tile button:not(.card-press), .ov-cards .k-tile .btn").count() == 0,
+      "a linked tablet's Overview has no header card, no folder rows and no button inside a card")
+hrefs = {n: card(n).locator("a.card-press").get_attribute("href") for n in ["Sync", "Backup", "reMarkable OS", "This tablet"]}
+check(hrefs == {"Sync": "/tablet/%s/cloud" % device, "Backup": "/tablet/%s/backups" % device, "reMarkable OS": "/tablet/%s/software" % device, "This tablet": "/tablet/%s/manage" % device},
+      "each card is one link to its place: %s" % hrefs)
+tops = [round(card(n).bounding_box()["y"]) for n in cards]
+check(len(set(tops[:3])) == 1 and len(set(tops[3:])) == 1 and tops[3] > tops[0] if len(cards) == 6 else len(set(tops[:3])) == 1, "at 1280 px the cards are two rows of three: %s" % tops)
+# the whole card is the press, from the keyboard too
+card("Backup").locator("a.card-press").focus()
+page.keyboard.press("Enter")
+page.wait_for_url("**/tablet/%s/backups" % device, timeout=15000)
+check(True, "a card opens its place from the keyboard")
+page.go_back()
+page.locator(".ov-cards .k-tile[aria-label=Upgrades]").wait_for(timeout=15000)
+page.locator(".what-happened").wait_for(timeout=15000)
+labels = [t.strip().lower() for t in page.locator(".k-label").all_inner_texts()]
+check("log" in labels and "what happened" not in labels and "updates" not in labels, "What happened is the Log, and Updates is a card: %s" % labels)
 shot("tablet-closed")
 page.goto(base + "/tablet/" + device + "/cloud")
 page.locator(".tools-tab .k-status").first.wait_for(timeout=15000)
@@ -373,7 +393,7 @@ check(folder("Cloud").locator(".tools-tab").count() == 1 and folder("Interface")
 mine.update({"current": True, "updates": 0, "pieces": {"dispatcher": {"state": "current", "installed": "16", "pinned": "16"}, "patches": {"state": "current", "installed": "66f8b58b", "pinned": "66f8b58b"}, "tripletap": {"state": "current", "installed": "v1.1.1", "pinned": "v1.1.1"}, "proxy": {"state": "current", "installed": "v0.0.11", "pinned": "v0.0.11"}}})
 tab = folder("Tools")
 # nothing needs you now, so every folder starts closed: the one with the line opens
-tools_text("Version 66f8b58b.")
+TOOLS_ROW("Home cloud patches").locator(".k-status", has_text="Installed").wait_for(timeout=15000)
 patchrow = TOOLS_ROW("Home cloud patches")
 check(tbuttons("Home cloud patches") == ["Reinstall"] and tmarks("Home cloud patches") == ["Installed"] and patchrow.locator(".k-dot.ok").count() == 1, "installed at the pinned version: Installed in green, with a quiet Reinstall")
 check(tbuttons("Reconnect") == ["Reconnect"] and tbuttons("Syncing") == ["Sync now"] and TOOLS_ROW("Health check").get_by_role("button", name="Check now").count() == 1,
@@ -387,7 +407,7 @@ check(all(h.locator(".k-status", has_text="Needs you").count() == 0 for h in hea
 check(page.locator(".k-foldg").nth(1).locator(".k-foldg-rows").is_hidden() and page.locator(".k-foldg").nth(1).locator(".k-foldg-head .s").inner_text().strip() != "",
       "a closed folder shows one line and none of its rows")
 open_folder("On the tablet")
-check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "true", "false"] and TOOLS_ROW("Files").is_visible(), "opening one folder closes the others")
+check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "true", "false"] and TOOLS_ROW("File Browser").is_visible(), "opening one folder closes the others")
 page.locator(".k-foldg-head", has=page.locator(".t").filter(has_text=re.compile("^On the tablet$"))).click()
 check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "false", "false"], "pressing an open folder's head closes it")
 mine_folder = open_folder("This tablet")
@@ -537,9 +557,13 @@ tools_text("Needs the USB web interface on")
 check(tmarks("rmPaprika app") == ["Not installed"] and TOOLS_ROW("rmPaprika app").locator(".k-dot.bad").count() == 0 and tbuttons("rmPaprika app") == ["Install"],
       "an extra not installed says so without a fault, with Install on its row")
 check(tbuttons("Convert") == ["Remove", "Update"], "Convert has its Remove and its Update on its row: %s" % tbuttons("Convert"))
+# a tablet with neither xovi nor Vellum: Extras offers setting mods up, as one row whose button opens Vellum's page
+howto = TOOLS_ROW("Mods").get_by_role("link", name="How to set up")
+check(tmarks("Mods") == ["Not set up"] and howto.get_attribute("href") == "https://github.com/vellum-dev/vellum#installation-and-usage"
+      and howto.get_attribute("target") == "_blank" and "noopener" in howto.get_attribute("rel"), "with no mods on the tablet, Extras has Mods, Not set up, with How to set up")
 # the extras show their projects' own icons
-check(tab.locator(".k-row .ri.brand svg[data-brand=rmobsidian]").count() == 1 and tab.locator(".k-row .ri.brand svg[data-brand=rmpaprika]").count() == 1,
-      "Send to vault and the rmPaprika app show their projects' own icons")
+check(all(tab.locator(".k-row .ri.brand svg[data-brand=%s]" % b).count() == 1 for b in ["rmobsidian", "rmpaprika", "tripletap", "rmfakecloud"]),
+      "Triple-tap, Send to vault, the rmPaprika app and Convert show their repositories' own icons")
 pieces_ran = []
 page.route("**/actions/install-*", lambda r: (pieces_ran.append(r.request.url.rsplit("/", 1)[1]), r.fulfill(status=200, content_type="application/json", body="{}")))
 TOOLS_ROW("2 updates for extras").get_by_role("button", name="Update all").click()
@@ -553,13 +577,13 @@ page.unroute("**/actions/install-*")
 for k in ("obsidian", "paprika", "converter"):
     del mine["pieces"][k]
 del mine["system"]
-# a row of the Software tab by its title, as the kit draws it
+# a row of the reMarkable OS tab by its title, as the kit draws it
 krow = lambda title: page.locator(".tablet-section .k-row", has=page.locator(".t").filter(has_text=re.compile("^%s$" % re.escape(title))))
-# the tablet's two systems, as cards: what runs now and your way back
+# the tablet's two partitions, as cards: Partition A and Partition B, one Running and one Standby
 slot = lambda label: page.locator(".tablet-section .sw-slot[aria-label='%s']" % label)
-folder("Software")
-slot("Running now").wait_for(timeout=15000)
-check(slot("Running now").locator(".v").inner_text() == "3.29.1.0", "before its system is read, Software says what runs now")
+folder("reMarkable OS")
+slot("Running partition").wait_for(timeout=15000)
+check(slot("Running partition").locator(".v").inner_text() == "3.29.1.0", "before its system is read, reMarkable OS says what runs now")
 # a software update since: not tested, and templates fetched before may have changed
 mine.update({"version": "3.30.0.1", "fits": False, "tested": False, "patchesFor": "3.29", "templatesStale": True, "fontsStale": False})
 mine["pieces"]["patches"] = {"state": "none", "installed": "", "pinned": "66f8b58b"}
@@ -617,7 +641,7 @@ shot("tablet")
 happened = page.locator(".what-happened")
 happened.wait_for(timeout=15000)
 check(happened.locator(".k-tl li.ev").count() > 0 or "Nothing yet" in happened.inner_text(),
-      "What happened shows the server's events, or that there are none yet: %s" % happened.inner_text()[:200])
+      "the Log shows the server's events, or that there are none yet: %s" % happened.inner_text()[:200])
 older_asks = []
 def answer_events(r):
     q = r.request.url
@@ -629,7 +653,7 @@ def answer_events(r):
 page.route("**/ui/api/tablets/*/events*", answer_events)
 page.reload()
 happened.locator(".k-tl li.ev").first.wait_for(timeout=15000)
-check(happened.locator(".k-tl li.ev").count() == 50 and "Synced 49 documents" in happened.inner_text(), "What happened lists a page of 50 events")
+check(happened.locator(".k-tl li.ev").count() == 50 and "Synced 49 documents" in happened.inner_text(), "the Log lists a page of 50 events")
 happened.get_by_role("button", name="Show older").click()
 # a title no event of the first page has, so the wait ends only once the older page is shown
 happened.get_by_text("An older sync, from 2020", exact=True).wait_for(timeout=10000)
@@ -638,8 +662,9 @@ check(any("before=2026-01-01T12%3A00%3A49Z" in q for q in older_asks) and happen
       and "2020" in happened.locator(".k-tl li.day").last.inner_text(),
       "Show older asks for the events before the oldest shown, labels their day with its year, and goes once none are left: %s" % older_asks)
 page.unroute("**/ui/api/tablets/*/events*")
-# Update everything: one row with what the tablet can update; its dialog lists every step of the plan, read-only, with
-# the software left to its own press; the press runs that plan by its id and the result says how the run ended
+# Upgrades: a card with what the tablet can update, pressed as a whole for Update everything; its dialog lists every
+# step of the plan, read-only, with reMarkable OS left to its own press; the press runs that plan by its id and the
+# card says how the run ended
 plan = {"id": "p1a2b3", "notes": [], "breaks": [], "steps": [
     {"kind": "backup", "title": "Back up the tablet", "ownPress": False},
     {"kind": "mods", "title": "Update 1 package", "packages": [{"verb": "upgrade", "name": "appload", "from": "0.5", "to": "0.6"}], "ownPress": False},
@@ -663,15 +688,16 @@ def answer_plan(r):
 
 page.route("**/ui/api/tablets/*/update-plan**", answer_plan)
 page.reload()
-updates = page.locator(".update-everything")
-updates.wait_for(timeout=15000)
-check("1 package, 1 extra, software 3.30.0.1 on its own press" in updates.inner_text(), "Update everything says what the tablet can update: %s" % updates.inner_text())
-updates.get_by_role("button", name="Update everything").click()
+updates = page.locator(".ov-cards .k-tile[aria-label=Upgrades]")
+updates.locator("button.card-press").wait_for(timeout=15000)
+check("1 package, 1 extra, reMarkable OS 3.30.0.1 on its own press" in updates.inner_text() and updates.locator(".btn").count() == 0,
+      "the Upgrades card says what the tablet can update, with no button inside: %s" % updates.inner_text())
+updates.locator("button.card-press").click()
 dialog = page.locator("dialog[open]")
 lines = dialog.locator(".k-plan li").evaluate_all("els => els.map(e => Array.from(e.children).map(c => c.textContent).join(' '))")
 check(lines == ["Back up The tablet's documents and settings, first", "Update appload 0.5 → 0.6", "Update Patches 1 → 2",
-                "Not here Install software 3.30.0.1 (512 MB): its own press on the Software tab"]
-      and "Its app may stop and start again while Vellum works, and restarts once at the end" in dialog.inner_text() and dialog.get_by_role("link", name="Software").count() == 1
+                "Not here Install software 3.30.0.1 (512 MB): its own press on the reMarkable OS tab"]
+      and "Its app may stop and start again while Vellum works, and restarts once at the end" in dialog.inner_text() and dialog.get_by_role("link", name="reMarkable OS").count() == 1
       and dialog.locator("input[type=checkbox]").count() == 0,
       "its dialog lists each step read-only, says the restart and leaves the software to its own tab: %s" % lines)
 dialog.get_by_role("button", name="Update everything").click()
@@ -682,7 +708,7 @@ check(posts == [posts[0]] and posts[0].endswith("/update-plan/p1a2b3/run") and "
 plan_asks.clear()
 plan_run["fail"] = True
 page.reload()
-updates.get_by_role("button", name="Update everything").click()
+updates.locator("button.card-press").click()
 page.locator("dialog[open]").get_by_role("button", name="Update everything").click()
 updates.locator(".k-result.failed").wait_for(timeout=15000)
 check("Update Patches: the tablet does not answer" in updates.inner_text() and updates.get_by_role("button", name="Try again").count() == 1,
@@ -691,14 +717,14 @@ check("Update Patches: the tablet does not answer" in updates.inner_text() and u
 plan_asks.clear()
 plan_run["lost"] = True
 page.reload()
-updates.get_by_role("button", name="Update everything").click()
+updates.locator("button.card-press").click()
 page.locator("dialog[open]").get_by_role("button", name="Update everything").click()
 updates.locator(".k-result.failed").wait_for(timeout=45000)
 check("the server lost the run" in updates.inner_text(), "a run the server lost says so: %s" % updates.inner_text())
 page.unroute("**/ui/api/tablets/*/update-plan**", answer_plan)
 page.reload()
 # the health check is under Tools, not on the Overview
-page.locator(".update-everything").wait_for(timeout=15000)
+page.locator(".ov-cards .k-tile[aria-label=Upgrades]").wait_for(timeout=15000)
 check(page.locator(".tablet-overview .tablet-health").count() == 0, "the Overview does not repeat the health check")
 folder("Tools")
 page.locator(".tablet-health").wait_for(timeout=15000)
@@ -756,8 +782,9 @@ check(page.locator("dialog[open]").count() == 0 and health_asks == ["POST", "POS
       "a health fix goes to the row that asks for it, and runs nothing: %s" % page.url)
 page.unroute("**/ui/api/tablets/*/health")
 tab = folder("Tools")
-check(tmarks("Restart its app") == ["Running"] and tmarks("xovi") == ["Mods: running"] and "xovi 0.3.3" in tab.inner_text() and tmarks("Hash table") == ["Matches"] and "Built for 3.29.1.0." in tab.inner_text() and "qt-resource-rebuilder 19.0.1." in tab.inner_text(),
-      "When something is off says the app and the mods run and their index matches the tablet's software")
+check(tmarks("reMarkable UI") == ["Running"] and tmarks("Mods") == ["Running"] and tmarks("Hashtable") == ["Matches"]
+      and all(TOOLS_ROW(n).locator(".s").count() == 0 for n in ["reMarkable UI", "Mods", "Hashtable"]),
+      "When something is off names the rows as reManager does, each with one state word and no line under it while all is well")
 check("AppLoad" not in tab.inner_text(), "what the tablet does not have is not shown")
 # a tablet that can not take an action now: Restart's dialog says why and queues exactly the restart on the server,
 # confirmed by its dialog, with Cancel after; the mod installer's removal queues what its tick says
@@ -769,23 +796,23 @@ page.route("**/ui/api/tablets/*/readiness", lambda r: r.fulfill(status=200, cont
 page.route("**/ui/api/tablets/*/queue**", answer_queue)
 page.reload()
 tab = folder("Tools")
-TOOLS_ROW("Restart its app").get_by_role("button", name="Restart").click()
+TOOLS_ROW("reMarkable UI").get_by_role("button", name="Restart").click()
 asked = page.locator("dialog[open]")
 asked.get_by_role("button", name="Run when it is back").click()
-TOOLS_ROW("Restart its app").get_by_role("button", name="Cancel").wait_for(timeout=10000)
+TOOLS_ROW("reMarkable UI").get_by_role("button", name="Cancel").wait_for(timeout=10000)
 check(waits[:1] == [("POST", device + "/queue", {"action": "restart", "args": {"confirmed": "restart"}, "when": "back"})],
       "with the tablet away, Restart's dialog queues exactly the restart, confirmed by the dialog: %s" % waits)
-TOOLS_ROW("Restart its app").get_by_role("button", name="Cancel").click()
+TOOLS_ROW("reMarkable UI").get_by_role("button", name="Cancel").click()
 page.wait_for_timeout(500)
 check(waits[-1][:2] == ("DELETE", device + "/queue/q1"), "Cancel takes the waiting restart off: %s" % waits[-1:])
-TOOLS_ROW("Vellum").get_by_role("button", name="Remove").click()
+TOOLS_ROW("Vellum").get_by_role("button", name="Uninstall").click()
 page.locator("dialog[open]").get_by_role("button", name="Run when it is back").click()
 TOOLS_ROW("Vellum").get_by_role("button", name="Cancel").wait_for(timeout=10000)
 check(waits[-1] == ("POST", device + "/queue", {"action": "vellum-uninstall", "args": {"confirmed": "vellum-uninstall"}, "when": "back"}),
       "unticked, the mod installer's removal queues Vellum only: %s" % waits[-1:])
 TOOLS_ROW("Vellum").get_by_role("button", name="Cancel").click()
-TOOLS_ROW("Vellum").get_by_role("button", name="Remove").wait_for(timeout=10000)
-TOOLS_ROW("Vellum").get_by_role("button", name="Remove").click()
+TOOLS_ROW("Vellum").get_by_role("button", name="Uninstall").wait_for(timeout=10000)
+TOOLS_ROW("Vellum").get_by_role("button", name="Uninstall").click()
 asked = page.locator("dialog[open]")
 asked.get_by_role("checkbox", name="Remove the mods too").click()
 asked.get_by_role("button", name="Run when it is back").click()
@@ -800,11 +827,11 @@ tab = folder("Tools")
 # Restart its app: asked first, since every start counts against the tablet's limit
 restarts = []
 page.route("**/actions/restart", lambda r: (restarts.append(r.request.method), r.fulfill(status=200, content_type="application/json", body='{"mods": true}')))
-TOOLS_ROW("Restart its app").get_by_role("button", name="Restart").click()
+TOOLS_ROW("reMarkable UI").get_by_role("button", name="Restart").click()
 asked = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
 check("app?" in asked and "The screen goes blank for about 20 seconds." in asked and restarts == [], "Restart asks first, says what the tablet does, and does nothing when declined: %s" % asked)
-TOOLS_ROW("Restart its app").get_by_role("button", name="Restart").click()
+TOOLS_ROW("reMarkable UI").get_by_role("button", name="Restart").click()
 page.locator("dialog[open]").get_by_role("button", name="Restart").click()
 page.locator(".k-result", has_text="Its app restarted").wait_for(timeout=10000)
 check(restarts == ["POST"], "confirmed, Restart runs the link's restart once: %s" % restarts)
@@ -819,12 +846,12 @@ page.route("**/actions/stock-start", answer_act)
 page.route("**/actions/rebuild-hashtable", answer_act)
 page.route("**/actions/sleep-screen-reset", answer_act)
 page.route("**/sleep-screen", answer_act)
-TOOLS_ROW("xovi").get_by_role("button", name="Run without").click()
+TOOLS_ROW("Mods").get_by_role("button", name="Stop").click()
 asked = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Run without").click()
 page.locator(".k-result", has_text="It runs without the mods").wait_for(timeout=10000)
 check("until its next restart" in asked and acted[-1] == ("POST", device + "/actions/stock-start"), "Run without asks first, then starts the app without the mods: %s" % acted)
-TOOLS_ROW("Hash table").get_by_role("button", name="Rebuild").click()
+TOOLS_ROW("Hashtable").get_by_role("button", name="Rebuild").click()
 asked = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Rebuild").click()
 page.locator("dialog[open]").get_by_label("Output").wait_for(timeout=10000)
@@ -856,18 +883,18 @@ page.unroute("**/ui/api/devices/*")
 # Tools, When something is off: set up the mods' system files again, collect for a bug report, and remove the mod
 # installer, whose button names what goes
 tab = folder("Tools")
-check(all(TOOLS_ROW(n).count() == 1 for n in ["Vellum reenable", "For a bug report", "Vellum", "Before a software update"]), "When something is off has each tool where the tablet has the mods")
+check(all(TOOLS_ROW(n).count() == 1 for n in ["System partition mods", "xovi-extensions", "Vellum", "Check OS"]), "When something is off has each tool where the tablet has the mods")
 check(FOLDERS() == ["Link to this server", "Extras from this server", "On the tablet", "When something is off", "This tablet"], "the Tools tab's five folders, in order: %s" % FOLDERS())
 removed = []
 page.route("**/actions/vellum-uninstall*", lambda r: (removed.append(r.request.url.split("/actions/")[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 0, "output": "removed"}))))
-TOOLS_ROW("Vellum").get_by_role("button", name="Remove").click()
+TOOLS_ROW("Vellum").get_by_role("button", name="Uninstall").click()
 sheet = page.locator("dialog[open]")
 check(sheet.get_by_role("button", name="Remove Vellum", exact=True).count() == 1 and "No restart." in sheet.inner_text(), "the mods stay unless chosen, and then nothing restarts")
 sheet.get_by_role("checkbox", name="Remove the mods too").click()
 check(sheet.get_by_role("button", name="Remove Vellum and its mods").count() == 1 and "restarts its app once" in sheet.inner_text(), "with the mods, the button says they go too, and the line says the app restarts")
 sheet.get_by_role("button", name="Cancel").click()
 check(removed == [], "Cancel removes nothing")
-TOOLS_ROW("Vellum").get_by_role("button", name="Remove").click()
+TOOLS_ROW("Vellum").get_by_role("button", name="Uninstall").click()
 check(page.locator("dialog[open]").get_by_role("button", name="Remove Vellum", exact=True).count() == 1, "opened again, the mods stay unless chosen again")
 page.locator("dialog[open]").get_by_role("checkbox", name="Remove the mods too").click()
 page.locator("dialog[open]").get_by_role("button", name="Remove Vellum and its mods").click()
@@ -900,11 +927,11 @@ wide = page.evaluate("() => [document.documentElement.scrollWidth, ...[...docume
 check(wide == [], "at 375 px the Tools tab fits the screen: %s" % wide)
 shot("tablet-tools-375")
 page.set_viewport_size({"width": 1280, "height": 800})
-osgroup = folder("Software")
+osgroup = folder("reMarkable OS")
 upd = krow("Install updates by itself")
 upd.wait_for(timeout=15000)
 check(upd.locator(".k-status").inner_text().strip() == "On" and upd.get_by_role("button", name="Turn off").count() == 1 and osgroup.get_by_role("switch").count() == 0,
-      "Software says automatic updates are on, with Turn off as a button: a change that restarts is never a switch")
+      "reMarkable OS says automatic updates are on, with Turn off as a button: a change that restarts is never a switch")
 # Turn off: only on this press, once confirmed with what the tablet will do; the request names the action again
 asked_updates = []
 held_updates = []
@@ -943,7 +970,7 @@ def answer_conf(r):
     r.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 page.route("**/ui/api/tablets/*/config**", answer_conf)
 tools = folder("Tools")
-TOOLS_ROW("Its settings").get_by_role("button", name="Open").click()
+TOOLS_ROW("Configuration").get_by_role("button", name="Open").click()
 sheet = page.locator("dialog[open]")
 sheet.get_by_label("Find a setting").wait_for(timeout=15000)
 general = sheet.get_by_label("General", exact=True)
@@ -1022,7 +1049,7 @@ page.route("**/ui/api/tablets/*/replaced**", answer_replaced)
 front()
 # the tabs once drawn, not the page's first paint
 page.locator(".tablet-tabs a").nth(4).wait_for(timeout=15000)
-check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Mods", "Backups", "Software", "Tools"], "a linked tablet has five tabs: %s" % page.locator(".tablet-tabs a").all_inner_texts())
+check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Mods", "Backups", "reMarkable OS", "Tools"], "a linked tablet has five tabs: %s" % page.locator(".tablet-tabs a").all_inner_texts())
 bk = folder("Backups")
 check(page.locator(".tablet-tabs a.on").inner_text() == "Backups", "backups have a tab of their own")
 bk.get_by_text("No backup yet").wait_for(timeout=15000)
@@ -1144,7 +1171,7 @@ def answer_files(r):
     r.fulfill(status=200, content_type="application/json", body=json.dumps({"path": path, "items": items} if r.request.method == "GET" else {"size": 5}))
 page.route("**/ui/api/tablets/*/files**", answer_files)
 tools = folder("Tools")
-TOOLS_ROW("Files").get_by_role("button", name="Open").click()
+TOOLS_ROW("File Browser").get_by_role("button", name="Open").click()
 sheet = page.locator("dialog[open]")
 sheet.get_by_text("a.txt").wait_for(timeout=15000)
 download = sheet.get_by_role("link", name="Download").first
@@ -1179,9 +1206,10 @@ sheet.get_by_role("button", name="home/").wait_for(timeout=15000)
 check(sheet.get_by_role("button", name="Upload").is_disabled() and "Read only here" in sheet.inner_text() and sheet.get_by_role("button", name="Delete").count() == 0, "outside /home/root it is read only, and says so")
 sheet.get_by_role("button", name="Close").click()
 page.unroute("**/ui/api/tablets/*/files**")
-# Software: what runs now and the way back, a newer version with one Install press, its progress in place with
-# Cancel until the tablet has it, and Reboot as a press of its own. Install, switching back and Reboot run only on a
-# press, each with its own dialog saying what the tablet will do; the request names the action again.
+# reMarkable OS: Partition A and Partition B, a newer version with one Install press, its progress in place with
+# Cancel until the tablet has it, and Reboot as a press of its own. Install, a switch (a press on the standby card) and
+# Reboot run only on a press, each with its own dialog saying what the tablet will do; the request names the action
+# again.
 os_calls = []
 slots = {"os": "3.29.1.0", "running": 3, "next": 3, "other": 2, "pending": False, "install": "none", "job": None, "bootable": [3], "switch": "supported", "versions": {"3": "3.29.1.0"}}
 def answer_os(r):
@@ -1232,52 +1260,57 @@ def answer_slow(r):
 page.unroute("**/ui/api/tablets/*/os**")
 page.route("**/ui/api/tablets/*/os**", answer_slow)
 page.reload()
-osgroup = folder("Software")
+osgroup = folder("reMarkable OS")
 osgroup.get_by_role("status", name="Reading the tablet").wait_for(timeout=15000)
 waiting, held = held, None
 for r in waiting:
     answer_os(r)
 dialog = lambda: page.locator("dialog[open]").last
-way = slot("Your way back")
+# slot 2 is Partition A, the standby one here; slot 3, Partition B, runs
+way = slot("Partition A")
+now_card = slot("Partition B")
 # whether the mods work comes from its own request after the versions show: wait for it, not the first paint
-slot("Running now").get_by_text("Your mods work on it").wait_for(timeout=15000)
-check(slot("Running now").locator(".v").inner_text() == "3.29.1.0" and "Your mods work on it" in slot("Running now").inner_text()
-      and "Not read" in way.inner_text() and way.get_by_role("button", name="Switch back").count() == 1,
-      "what runs now says whether the mods work on it, and the way back offers Switch back: %s" % osgroup.inner_text())
+now_card.get_by_text("Compatible").wait_for(timeout=15000)
+check([c.get_attribute("aria-label") for c in osgroup.locator(".sw-slot").all()] == ["Partition A", "Partition B"]
+      and now_card.locator(".v").inner_text() == "3.29.1.0" and "Running" in now_card.inner_text() and "Standby" in way.inner_text() and "Not read" in way.inner_text()
+      and way.locator("button.card-press").count() == 1 and now_card.locator("button").count() == 0 and osgroup.get_by_role("button", name="Switch back").count() == 0,
+      "Partition A and B as cards, Running and Standby, each with its version and compatibility; the standby card is the switch, with no button of its own: %s" % osgroup.inner_text())
 # as the prototype draws them: side by side at half a screen, one above the other on a phone
 for width, side in ((800, True), (375, False)):
     page.set_viewport_size({"width": width, "height": 800})
     page.wait_for_timeout(200)
-    a, b = slot("Running now").bounding_box(), way.bounding_box()
+    a, b = now_card.bounding_box(), way.bounding_box()
     check((abs(a["y"] - b["y"]) < 2) == side and page.evaluate("document.documentElement.scrollWidth") <= width,
-          "at %d px the two systems are %s, and nothing runs off the side" % (width, "side by side" if side else "one above the other"))
+          "at %d px the two partitions are %s, and nothing runs off the side" % (width, "side by side" if side else "one above the other"))
 page.set_viewport_size({"width": 1280, "height": 800})
-# the way back is checked first, and a sound one never seen running here, nor installed here, is not started
-way.get_by_role("button", name="Switch back").click()
-dialog().get_by_role("button", name="Switch back").click()
+# the standby partition is checked first, and a sound one never seen running here, nor installed here, is not started
+way.locator("button.card-press").click()
+dialog().get_by_role("button", name="Switch").click()
 way.get_by_text("was not seen running here").wait_for(timeout=15000)
 check(any("/os/check/2" in u for m, u in os_calls) and not any("/os/switch/" in u for m, u in os_calls) and way.get_by_role("button", name="Try again").count() == 1,
-      "a way back not seen working is checked, then not switched to, and the failure stays with Try again")
-# a model whose bootloader the link does not know: said so, with no Switch back
+      "a standby partition not seen working is checked, then not switched to, and the failure stays in its card with Try again")
+# a model whose bootloader the link does not know: its standby card is no press
 slots["switch"] = "unsupported"
 page.reload()
-way.get_by_text("goes back only right after an install").wait_for(timeout=15000)
-check(way.get_by_role("button").count() == 0, "a model the link can not check offers no switch, and says so")
+way.get_by_text("Standby").wait_for(timeout=15000)
+page.wait_for_timeout(300)
+check(way.get_by_role("button").count() == 0, "a model the link can not check offers no switch")
 slots["switch"] = "supported"
 slots["bootable"] = [2, 3]
 page.reload()
-way.get_by_role("button", name="Switch back").click()
+way.locator("button.card-press").click()
 switch_text = dialog().inner_text()
-dialog().get_by_role("button", name="Switch back").click()
-way.get_by_text("starts at the next reboot").first.wait_for(timeout=15000)
-check("Nothing restarts now" in switch_text and "No restart now" in switch_text and any(u.endswith("/os/switch/2?confirmed=os-switch") for m, u in os_calls),
-      "Switch back says nothing restarts now, and is sent confirmed: %s %s" % (switch_text, os_calls))
-# while a reboot waits: Reboot is offered, a newer version is not, and Stay undoes the switch
-krow("Reboot into your way back").wait_for(timeout=15000)
-check(osgroup.get_by_text("Newer version").count() == 0 and way.get_by_role("button", name="Stay on 3.29.1.0").count() == 1, "a waiting reboot hides the newer version and offers staying")
-way.get_by_role("button", name="Stay on 3.29.1.0").click()
+dialog().get_by_role("button", name="Switch").click()
+way.locator(".sw-head", has_text="Starts next").wait_for(timeout=15000)
+check("Switch to Partition A?" in switch_text and "Nothing restarts now" in switch_text and "No restart now" in switch_text and any(u.endswith("/os/switch/2?confirmed=os-switch") for m, u in os_calls),
+      "a press on the standby card asks first, says nothing restarts now, and is sent confirmed: %s %s" % (switch_text, os_calls))
+# while a reboot waits: Reboot is offered, a newer version is not, and a press on the running card undoes the switch
+krow("Reboot into the standby partition").wait_for(timeout=15000)
+check(osgroup.get_by_text("Newer version").count() == 0 and "Starts next" in way.inner_text() and now_card.locator("button.card-press").count() == 1,
+      "a waiting reboot hides the newer version, and the running card offers staying")
+now_card.locator("button.card-press").click()
 dialog().get_by_role("button", name="Stay").click()
-way.get_by_role("button", name="Switch back").wait_for(timeout=15000)
+way.locator("button.card-press").wait_for(timeout=15000)
 check(any(u.endswith("/os/switch/3?confirmed=os-switch") for m, u in os_calls), "Stay sets what runs now to start next again: %s" % os_calls)
 page.reload()
 # the newest version, with whether the mods work on it
@@ -1352,14 +1385,14 @@ del slots["heldBy"], slots["battery"]
 # From a file: only a reMarkable image's name; an older one says so and is sent only once confirmed
 page.reload()
 osgroup.get_by_text("Choose a version").click()
-osgroup.get_by_label("Software image").set_input_files({"name": "update.swu", "mimeType": "application/octet-stream", "buffer": b"x"})
+osgroup.get_by_label("reMarkable OS image").set_input_files({"name": "update.swu", "mimeType": "application/octet-stream", "buffer": b"x"})
 page.get_by_text("is not a reMarkable image").wait_for(timeout=15000)
-osgroup.get_by_label("Software image").set_input_files({"name": "remarkable-production-image-3.29.0.9-chiappa-public.swu", "mimeType": "application/octet-stream", "buffer": b"image"})
+osgroup.get_by_label("reMarkable OS image").set_input_files({"name": "remarkable-production-image-3.29.0.9-chiappa-public.swu", "mimeType": "application/octet-stream", "buffer": b"image"})
 osgroup.get_by_role("button", name="Install 3.29.0.9").click()
 older_text = dialog().inner_text()
 dialog().get_by_role("button", name="Cancel").click()
 check("older than 3.29.1.0" in older_text and not any(m == "PUT" for m, u in os_calls), "an older image says so, and is not sent when declined: %s" % older_text)
-osgroup.get_by_label("Software image").set_input_files({"name": "remarkable-production-image-3.30.0.1-chiappa-public.swu", "mimeType": "application/octet-stream", "buffer": b"image"})
+osgroup.get_by_label("reMarkable OS image").set_input_files({"name": "remarkable-production-image-3.30.0.1-chiappa-public.swu", "mimeType": "application/octet-stream", "buffer": b"image"})
 osgroup.get_by_role("button", name="Install 3.30.0.1").click()
 file_text = dialog().inner_text()
 dialog().get_by_role("button", name="Install anyway").click()
@@ -1435,7 +1468,7 @@ check(wide <= 375, "Manage fits 375 px with its Details open: %s px" % wide)
 page.set_viewport_size({"width": 1280, "height": 800})
 # switched on the tablet itself: its switch stops the update service at once and writes its settings later; the
 # live read shows Off from the service, with no refresh
-osgroup = folder("Software")
+osgroup = folder("reMarkable OS")
 reads.clear()
 mine["system"]["engine"] = "inactive"
 page.wait_for_timeout(16000)
@@ -1448,7 +1481,7 @@ krow("Waiting on the tablet").get_by_text("It installs at the next restart.").wa
 check(krow("Waiting on the tablet").locator(".k-status").inner_text().strip() == "An update" and "is away" in osgroup.inner_text(),
       "an update waiting and a tablet away are said as they are: %s" % osgroup.inner_text())
 tab = folder("Tools")
-check(tmarks("xovi") == ["Mods: not running"] and tmarks("Hash table") == ["Rebuild"] and "Built for 3.28.0.1; the tablet runs 3.29.1.0." in tab.inner_text() and tmarks("Vellum") == ["Upgrade"],
+check(tmarks("Mods") == ["Not running"] and tmarks("Hashtable") == ["Rebuild"] and "Built for 3.28.0.1; the tablet runs 3.29.1.0." in tab.inner_text() and tmarks("Vellum") == ["Upgrade"],
       "mods not running, an index built for other software and the mod installer set up on other software are said, in yellow and red")
 check(tab.locator(".k-notice", has_text="is away").count() == 1, "a tablet that does not answer: the Tools tab says it is away")
 front()
@@ -1520,11 +1553,11 @@ manage = folder("Manage")
 check(managerow("Link again").get_by_role("button", name="Link again").count() == 1, "Manage keeps Link again beside Unlink")
 page.unroute("**/relink")
 folder("Tools")
-check(tmarks("Hash table") == ["Missing"] and TOOLS_ROW("Hash table").locator(".k-dot.bad").count() == 1, "no index for the mods is Missing, in red")
+check(tmarks("Hashtable") == ["Missing"] and TOOLS_ROW("Hashtable").locator(".k-dot.bad").count() == 1, "no index for the mods is Missing, in red")
 mine["reach"] = "ok"
 del mine["system"]
-osgroup = folder("Software")
-slot("Running now").wait_for(timeout=15000)
+osgroup = folder("reMarkable OS")
+slot("Running partition").wait_for(timeout=15000)
 check(osgroup.locator(".sw-slot").count() == 1 and osgroup.locator(".k-row").count() == 0 and osgroup.get_by_role("button").count() == 0, "with nothing read yet, Software shows the software only")
 tab = folder("Tools")
 TOOLS_ROW("Reconnect").get_by_role("button", name="Reconnect").click()
@@ -1578,13 +1611,13 @@ redone.clear()
 mine["softwareChanged"] = {"from": "3.29.1.0", "to": "3.29.1.0", "left": ["patches", "proxy"], "slot": 2, "slotFrom": 3}
 tab = folder("Tools")
 slot_row = TOOLS_ROW("Reconnect")
-slot_row.get_by_text("It started from its way back").wait_for(timeout=15000)
-check(tmarks("Reconnect") == ["Needed"] and "slot" not in slot_row.inner_text().lower(), "a start from its way back is said without the word slot: %s" % slot_row.inner_text())
+slot_row.get_by_text("It started from the standby partition").wait_for(timeout=15000)
+check(tmarks("Reconnect") == ["Needed"] and "slot" not in slot_row.inner_text().lower(), "a start from the standby partition is said without the word slot: %s" % slot_row.inner_text())
 slot_row.get_by_role("button", name="Reconnect").click()
 asked = page.locator("dialog[open]").inner_text()
 page.locator("dialog[open]").get_by_role("button", name="Reconnect").click()
 page.locator(".k-result", has_text="Reconnected").wait_for(timeout=10000)
-check("way back" in asked and redone == ["install-patches?replace=true"] + vellum + ["reapply?replace=true"], "Reconnect asks first, then the patches and the proxy: %s %s" % (asked, redone))
+check("standby partition" in asked and redone == ["install-patches?replace=true"] + vellum + ["reapply?replace=true"], "Reconnect asks first, then the patches and the proxy: %s %s" % (asked, redone))
 del mine["softwareChanged"]
 folder("Tools")
 page.wait_for_timeout(300)
