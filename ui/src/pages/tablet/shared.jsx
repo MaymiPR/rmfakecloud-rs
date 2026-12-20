@@ -85,8 +85,8 @@ export function osRows(link) {
       : { name: "Update", desc: "", tone: "good", word: "None waiting" });
   }
   if (sys.active) {
-    // the lower partition (mmcblk0p2) is A, the upper B
-    const letter = (p) => `Partition ${Number((part(p).match(/(\d+)$/) || [])[1]) % 2 === 0 ? "A" : "B"}`;
+    // the system partitions 2 and 3 are A and B; any other name is said as the tablet gives it
+    const letter = (p) => ({ 2: "Partition A", 3: "Partition B" })[(part(p).match(/p(\d+)$/) || [])[1]] || part(p);
     rows.push({ name: "Next start", desc: "", tone: "unknown", word: letter(sys.next || sys.active) });
   }
   return rows;
