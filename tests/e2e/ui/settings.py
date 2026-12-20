@@ -239,6 +239,11 @@ page.reload()
 page.goto(base + "/screenshare")
 page.wait_for_selector("h1:has-text('Screen share')", timeout=15000)
 check(True, "screen share page opens")
+# Screen share: no explaining sentence under the title; the waiting line is a kit notice that says what to do
+share = page.locator(".page").first
+check(share.locator(".page-head p").count() == 0 and "Start Screen share on it" in share.locator(".k-notice").first.inner_text()
+      and "screenshare session" not in share.inner_text(),
+      "screen share has a name only and a waiting notice that says what to do: %r" % share.locator(".k-notice").first.inner_text())
 page.goto(base + "/account")
 page.wait_for_url("**/settings/account", timeout=15000)
 page.get_by_role("button", name="Change password").wait_for(timeout=15000)
