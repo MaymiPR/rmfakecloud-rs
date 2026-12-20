@@ -11,7 +11,7 @@ WORKDIR /src
 COPY ui .
 RUN pnpm install --frozen-lockfile && pnpm build
 
-# The tools the tablet link installs (tablet/*.pin; today rmConverter): each built at the commit its pin names, on the
+# The tools the tablet link installs (tablet/*.pin: rmConverter and rmLink): each built at the commit its pin names, on the
 # build machine's own platform (its programs are for the tablet), by scripts/check_tablet_tools.sh, which CI runs too.
 # The pinned bytes are an amd64 build machine's: Cargo puts the build machine's name into the crates that have a build
 # script, so an arm64 machine builds other bytes. The release's arm64 job therefore passes in the amd64 job's build as
@@ -64,5 +64,6 @@ USER 65532:65532
 COPY --from=builder /rmfakecloud /rmfakecloud-rs
 # for the tablet, not run here, owned by root; the server checks each file against the pin again before it sends it
 COPY --from=tablet-tools-checked /tools/rmconverter/ /tablet/rmconverter/
+COPY --from=tablet-tools-checked /tools/rmlink/ /tablet/rmlink/
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/rmfakecloud-rs", "health"]
 ENTRYPOINT ["/rmfakecloud-rs"]

@@ -12,6 +12,9 @@ const PASSWORD: &str = "correct-horse-battery";
 struct State {
     /// Tailscale SSH: lets root in with no credentials
     none: bool,
+    /// the tablet has no link's agent yet; the sums of each one put since
+    agent_missing: bool,
+    agent_puts: Vec<String>,
     /// what the SSH server says before a login (Tailscale's approval link)
     banner: Option<String>,
     /// what `tailnet-ssh on` says when run from a root shell
@@ -459,6 +462,15 @@ impl Tablet {
                     (0, "homecloud-link removed rm-convert\n".into(), String::new())
                 }
                 "facts" => (0, "homecloud-link facts battery=76/1 clock=1800000000 home-free=2048000 starts=2 clear-in=90\n".into(), String::new()),
+                // the link's agent of this server's pin, as a tablet linked again has it
+                "agent-state" if self.state.lock().agent_missing => (0, "homecloud-link agent missing\n".into(), String::new()),
+                "agent-state" => (0, format!("homecloud-link agent ok {}\n", super::agent::for_board("reMarkable Chiappa").unwrap().1), String::new()),
+                c if c.starts_with("agent-put ") => {
+                    let mut st = self.state.lock();
+                    st.agent_puts.push(c[10..].to_string());
+                    st.agent_missing = false;
+                    (0, format!("homecloud-link agent-put done {}\n", "0.1.0"), String::new())
+                }
                 "vellum-state" if self.state.lock().vellum_state_fails => (1, String::new(), "homecloud-link: busy\n".into()),
                 "vellum-state" => (0, format!("homecloud-link vellum-state present=yes os=3.29.1.0 osver=3.29.1.0 arch=aarch64 machine=x reenable=ok\ninstalled demo 1.0.0-r1\n{}", self.state.lock().vellum_state_extra), String::new()),
                 "vellum-log" => (0, "vellum says add demo\nhomecloud-link vellum-log running=no code=0\n".into(), String::new()),
@@ -822,6 +834,15 @@ async fn link_again_with_a_valid_key_over_a_non_usb_address_succeeds_without_a_p
     let again = links.relink(DEVICE).await.unwrap();
     assert!(again.linked);
     assert_eq!(state.lock().passwords, before, "no password was tried");
+    assert!(state.lock().agent_puts.is_empty(), "the agent of this server's pin is not sent again");
+    // a tablet without the link's agent gets the pinned build, once
+    let (_, sum) = super::agent::for_board("reMarkable Chiappa").unwrap();
+    super::agent::preload(sum, b"the pinned build");
+    state.lock().agent_missing = true;
+    links.relink(DEVICE).await.unwrap();
+    assert_eq!(state.lock().agent_puts, [sum.to_string()]);
+    links.relink(DEVICE).await.unwrap();
+    assert_eq!(state.lock().agent_puts.len(), 1);
     // a dispatcher older than 45 cannot take a new one over the key: Outdated, and the command links it once,
     // without a one-time code, as the host key is pinned already
     let (old, old_state) = tablet_with(host_key(2), "SSH-2.0-dropbear_2025.89", false, 44).await;
@@ -1004,7 +1025,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (79, "b56ff7b0e55c23ca48f1b22d40ee209eb932964beafa540bc4abd3d5c8763436");
+const DISPATCHER_PIN: (u32, &str) = (83, "20275812990f332a9162a92347972cdb7053cb602e25fe432c150c3ddca75290");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -1994,7 +2015,7 @@ fn the_dispatcher_resets_the_start_limit_and_leaves_a_failing_interface_alone() 
     let said = run("pieces", "").1;
     let pieces: Vec<(&str, &str)> = said.strip_prefix("homecloud-link pieces ").unwrap().split(' ').map(|kv| kv.split_once('=').unwrap()).collect();
     let keys: Vec<&str> = pieces.iter().map(|(k, _)| *k).collect();
-    assert_eq!(keys, ["homecloud", "pairing", "rmobsidian", "rmpaprika", "sidebar", "installer", "tripletap", "converter", "proxyrs", "tripletaprs", "keepawake", "tailscale"], "{said}");
+    assert_eq!(keys, ["homecloud", "pairing", "rmobsidian", "rmpaprika", "sidebar", "installer", "tripletap", "converter", "proxyrs", "tripletaprs", "keepawake", "tailscale", "agent"], "{said}");
     let rmobsidian = super::proxy::sha256(entry);
     assert!(pieces.contains(&("homecloud", "none")) && pieces.contains(&("rmobsidian", rmobsidian.as_str())) && pieces.contains(&("rmpaprika", "none")), "{said}");
     // the icons rmObsidian's entry no longer uses go, and nothing else can be removed
@@ -3799,6 +3820,7 @@ const ACTION_WORDS: &[(&str, u8, u8, &str)] = &[
     ("keepawake", 1, 1, "status"), ("keepawake-file", 1, 1, "837fef38dacebf196b0ff012b59c10440f3ff23a2270d7c70b4f01aa6a608535"), ("keepawake-setup", 1, 1, "repair"),
     ("tailscale-file", 1, 1, "e900b0e6e25023a1e504b2c237ce2a32ea0535e006f8c1a1097a490886493b6c"), ("tailscale-setup", 1, 1, "state"),
     ("link-keys", 0, 0, ""), ("link-keys-drop", 1, 1, "old"),
+    ("agent-state", 0, 0, ""), ("agent-put", 1, 1, "837fef38dacebf196b0ff012b59c10440f3ff23a2270d7c70b4f01aa6a608535"), ("agent-back", 0, 0, ""),
 ];
 
 /// Words no action takes: each must be refused before anything runs or changes.
@@ -5138,6 +5160,26 @@ impl VellumTablet {
         std::fs::read_to_string(self.at(p)).unwrap_or_default()
     }
 
+    /// A stand-in for the link's agent: it notes each run, says its own sum at `self-test`, a fixed line at `facts`,
+    /// runs `extra` first and ends with the code in the file `acode`.
+    fn agent_body(extra: &str) -> String {
+        "#!/bin/sh\necho \"rmlink $*\" >> \"$(dirname \"$0\")/../../../../log\"\n".to_string()
+            + extra
+            + "\ncase \"$1\" in\n self-test) echo \"rmlink ok 0.1.0 $(sha256sum \"$0\" | cut -d' ' -f1)\" ;;\n\
+               facts) echo 'homecloud-link facts battery=76/1 clock=1800000000 home-free=2048000 starts=0 clear-in=0' ;;\nesac\n\
+               exit $(cat \"$(dirname \"$0\")/../../../../acode\" 2>/dev/null || echo 0)\n"
+    }
+
+    /// The stand-in agent installed as the dispatcher's install leaves it, with its sum; the sum.
+    fn agent(&self, extra: &str) -> String {
+        let body = Self::agent_body(extra);
+        std::fs::create_dir_all(self.at("home/root/.homecloud/agent")).unwrap();
+        self.script("home/root/.homecloud/agent/rmlink", body.trim_start_matches("#!/bin/sh\n").trim_end_matches('\n'));
+        let sum = super::proxy::sha256(self.read("home/root/.homecloud/agent/rmlink").as_bytes());
+        std::fs::write(self.at("home/root/.homecloud/agent/rmlink.sha256"), format!("{sum}\n")).unwrap();
+        sum
+    }
+
     fn command(&self, action: &str) -> std::process::Command {
         let _ = std::fs::remove_file(self.at("log"));
         let mut c = std::process::Command::new("sh");
@@ -5778,31 +5820,129 @@ async fn a_read_that_hangs_is_let_go_within_its_limit() {
     assert_eq!(super::read_within(DEVICE, "os-state", Duration::from_millis(200), async { Ok(7) }).await, Ok(7));
 }
 
-/// `facts`: one line, beside anything and with no lock: the tablet's own battery, its clock, the room under /home/root
-/// and the interface's starts counted over this boot's journal only.
+/// The link's agent (dispatcher 83): `facts` is handed to it, only while its sha256 is the one written at its install;
+/// its output and exit code are the dispatcher's. Without it, or changed, the dispatcher answers itself.
 #[test]
-fn facts_reads_one_line_and_counts_this_boot_s_starts() {
+fn facts_goes_to_the_agent_only_while_it_is_whole_and_to_the_shell_otherwise() {
+    if std::process::Command::new("sh").arg("-c").arg("exit 0").status().map(|s| !s.success()).unwrap_or(true) {
+        eprintln!("no sh here: skipped");
+        return;
+    }
+    let t = VellumTablet::new();
+    assert_eq!(t.run("agent-state").1, "homecloud-link agent missing");
+    t.script("bin/df", "echo 'Filesystem 1K-blocks Used Available Use% Mounted on'\necho '/dev/root 30000000 1000000 4096000 4% /home'");
+    let (code, said, log) = t.run("facts");
+    assert_eq!(code, Some(0), "{log}");
+    assert!(said.starts_with("homecloud-link facts battery=") && said.contains(" home-free=4096000 "), "the shell answers: {said}");
+    assert!(log.lines().filter(|l| l.starts_with("journalctl")).all(|l| l.contains(" -b ")), "this boot only: {log}");
+    t.agent("");
+    assert!(t.run("agent-state").1.starts_with("homecloud-link agent ok "));
+    let (code, said, log) = t.run("facts");
+    assert_eq!(code, Some(0), "{log}");
+    assert_eq!(said, "homecloud-link facts battery=76/1 clock=1800000000 home-free=2048000 starts=0 clear-in=0");
+    assert!(log.contains("rmlink facts") && !t.at("run/homecloud-link.lock").exists(), "no lock: {log}");
+    std::fs::write(t.at("acode"), "3").unwrap();
+    assert_eq!(t.run("facts").0, Some(3), "its exit code is the dispatcher's");
+    std::fs::remove_file(t.at("acode")).unwrap();
+    // changed after its install: never run
+    std::fs::write(t.at("home/root/.homecloud/agent/rmlink"), "#!/bin/sh\necho changed\n").unwrap();
+    assert_eq!(t.run("agent-state").1, "homecloud-link agent broken");
+    let (code, said, log) = t.run("facts");
+    assert_eq!(code, Some(0));
+    assert!(said.contains(" home-free=4096000 ") && !said.contains("changed") && !log.contains("rmlink facts"), "{said} {log}");
+    assert_eq!(t.run("facts more").0, Some(2), "only the one word");
+    let pieces = t.run("pieces").1;
+    assert!(pieces.ends_with(" agent=broken"), "{pieces}");
+}
+
+/// A run that ends while the agent works (a signal, a dropped link) ends the agent first, and only then lets go of
+/// what the agent held: its masks, the interface it stopped (started again, its counter reset) and its lock.
+#[test]
+fn a_run_ended_mid_action_ends_its_agent_then_lets_go() {
+    if std::process::Command::new("sh").arg("-c").arg("exit 0").status().map(|s| !s.success()).unwrap_or(true) {
+        eprintln!("no sh here: skipped");
+        return;
+    }
+    let t = VellumTablet::new();
+    let r = t.root.clone();
+    // the agent takes the masks, stops the interface and holds the lock in its own name, then its run is ended
+    t.agent(&format!(
+        "if [ \"$1\" = facts ]; then\n\
+         me=\"$$ boot-1 $(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20)\"\n\
+         for f in guard stopped lock; do echo \"$me\" > \"{r}/run/homecloud-link.$f\"; done\n\
+         : > \"{r}/masked\"; : > \"{r}/down\"\n\
+         kill -TERM $PPID\nexec sleep 30\nfi"
+    ));
+    let began = std::time::Instant::now();
+    let (code, _, log) = t.run("facts");
+    assert!(began.elapsed() < Duration::from_secs(15), "the agent was not ended: {log}");
+    assert_eq!(code, Some(1), "{log}");
+    for f in ["guard", "stopped", "lock"] {
+        assert!(!t.at(&format!("run/homecloud-link.{f}")).exists(), "{f} let go: {log}");
+    }
+    assert!(log.contains("systemctl unmask") && !t.at("masked").exists(), "{log}");
+    assert!(log.contains("systemctl reset-failed xochitl.service") && log.contains("xovi-start"), "{log}");
+}
+
+/// An interface a run killed with no trap left stopped is started by the next action that takes the lock, its counter
+/// reset first; one whose run still goes is left alone.
+#[test]
+fn an_interface_a_killed_run_stopped_is_started_by_the_next_write() {
+    if std::process::Command::new("sh").arg("-c").arg("exit 0").status().map(|s| !s.success()).unwrap_or(true) {
+        eprintln!("no sh here: skipped");
+        return;
+    }
+    let t = VellumTablet::new();
+    std::fs::write(t.at("run/homecloud-link.stopped"), "999999 boot-1 1\n").unwrap();
+    std::fs::write(t.at("down"), "").unwrap();
+    let (_, _, log) = t.run("agent-back");
+    assert!(!t.at("run/homecloud-link.stopped").exists(), "{log}");
+    assert!(log.contains("systemctl reset-failed xochitl.service") && log.contains("xovi-start") && !t.at("down").exists(), "{log}");
+    // a read leaves it to the next write
+    std::fs::write(t.at("run/homecloud-link.stopped"), "999999 boot-1 1\n").unwrap();
+    std::fs::write(t.at("down"), "").unwrap();
+    t.run("agent-state");
+    assert!(t.at("run/homecloud-link.stopped").exists() && t.at("down").exists());
+}
+
+/// `agent-put`: only an agent that arrives whole and names itself with the sum sent is put in place; the one it
+/// replaces is kept, and `agent-back` swaps the two.
+#[test]
+fn an_agent_is_put_whole_and_can_go_back() {
     if std::process::Command::new("sh").arg("-c").arg("exit 0").status().map(|s| !s.success()).unwrap_or(true) {
         eprintln!("no sh here: skipped");
         return;
     }
     let t = VellumTablet::new();
     t.script("bin/df", "echo 'Filesystem 1K-blocks Used Available Use% Mounted on'\necho '/dev/root 30000000 1000000 2048000 4% /home'");
-    let (code, said, log) = t.run("facts");
-    assert_eq!(code, Some(0), "{log}");
-    let line = said.lines().last().unwrap();
-    assert!(line.starts_with("homecloud-link facts battery=") && line.contains(" home-free=2048000 starts=0 clear-in=0"), "{line}");
-    let f = super::readiness::facts_line(&said).unwrap();
-    assert!(f.clock.is_some_and(|c| c > 1_700_000_000), "{line}");
-    assert!(log.contains("journalctl") && log.lines().filter(|l| l.starts_with("journalctl")).all(|l| l.contains(" -b ")), "this boot only: {log}");
-    assert!(!log.contains("systemctl stop") && !t.at("run/homecloud-link.lock").exists(), "no lock, nothing stopped: {log}");
-    // two starts in the window: the count and when the next one is let through
-    std::fs::write(t.at("journal"), "Started\nStarted\n").unwrap();
-    let f = super::readiness::facts_line(&t.run("facts").1).unwrap();
-    assert_eq!(f.starts.map(|s| s.0), Some(2));
-    assert!(f.starts.is_some_and(|s| s.1 >= 1));
-    // only the one word
-    assert_eq!(t.run("facts more").0, Some(2));
+    let one = t.agent("# one");
+    let two = VellumTablet::agent_body("# two");
+    let sum = super::proxy::sha256(two.as_bytes());
+    let put = |sum: &str, body: &str| {
+        let mut c = t.command(&format!("agent-put {sum}"));
+        c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).trim().to_string() + &String::from_utf8_lossy(&out.stderr))
+    };
+    // cut short, or another program: refused, and the one there stays
+    assert_eq!(put(&sum, &two[..two.len() - 3]).0, Some(4));
+    let other = "#!/bin/sh\necho \"rmlink ok 0.1.0 0000\"\n";
+    assert_eq!(put(&super::proxy::sha256(other.as_bytes()), other).0, Some(4));
+    let harness = "#!/bin/sh\necho \"rmlink ok 0.1.0 $(sha256sum \"$0\" | cut -d' ' -f1) harness\"\n";
+    assert_eq!(put(&super::proxy::sha256(harness.as_bytes()), harness).0, Some(4), "a test build is never put in place");
+    assert_eq!(t.run("agent-state").1, format!("homecloud-link agent ok {one}"));
+    let (code, said) = put(&sum, &two);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(said, "homecloud-link agent-put done 0.1.0");
+    assert_eq!(t.run("agent-state").1, format!("homecloud-link agent ok {sum}"));
+    assert_eq!(t.read("home/root/.homecloud/agent/rmlink.prev.sha256").trim(), one);
+    assert_eq!(t.run("agent-back").1, "homecloud-link agent-back done");
+    assert_eq!(t.run("agent-state").1, format!("homecloud-link agent ok {one}"));
+    assert_eq!(t.read("home/root/.homecloud/agent/rmlink.prev.sha256").trim(), sum);
+    assert!(t.run("pieces").1.ends_with(&format!(" agent={one}")));
 }
 
 /// The tablet holds three link keys and one key of the owner's: the dispatcher names the two other link keys, takes the
