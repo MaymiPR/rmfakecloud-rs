@@ -710,7 +710,7 @@ async fn action(State(app): State<S>, web: Web, body: Bytes) -> Response {
                 }
             }
             "keptToArchive" => format!("\"{}\" is in Archive", e.kept_to_archive(a.target.as_deref().unwrap_or(""), a.id.as_deref().unwrap_or(""))?),
-            t @ ("allow" | "resume" | "emptyTrash" | "archive") => {
+            t @ ("allow" | "resume" | "emptyTrash" | "archive" | "keepHandwriting") => {
                 e.request(t, a.target.as_deref(), a.kind.as_deref(), a.to.as_deref(), "the web ui").await;
                 "done".into()
             }
