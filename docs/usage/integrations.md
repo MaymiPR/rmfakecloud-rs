@@ -79,20 +79,20 @@ NAS's name says how its last test or use went.
 
 **Mods**, for administrators, installs, upgrades and removes the mods of
 [Vellum](https://github.com/vellum-dev/vellum), the tablet's mod installer, on a linked tablet. It is turned on here,
-under **Connections**, and lives on the tablet's own **Mods** tab, which lists the tablet's mods in one list; each
-says **Installed**, **Update** or nothing when it is not installed. **Install**, **Update**,
-**Remove** and **Update all** first show what they bring or take with them: dependencies, the newest version for the
+under **Connections**, and lives on the tablet's own **Mods** tab. The tab is there once the tablet has xovi or
+Vellum, and goes away when they are removed. Each mod says **Installed**, **Upgrade** or nothing when it is not
+installed. **Install**, **Upgrade**, **Remove** and **Upgrade all** first show what they bring or take with them: dependencies, the newest version for the
 tablet's software and model, and packages that exclude each other. Several packages chosen with their boxes install,
-or are removed, after one confirmation that names them all. Its **Home cloud** view lists the pieces this server
+or are removed, after one confirmation that names them all. Its **Home cloud** category lists the pieces this server
 installs itself (Triple-tap, Send to vault, the rmPaprika app, Convert, Keep awake): they install in the same plan as
 Vellum's packages and are removed on the tablet's page ([tablet-link.md](../remarkable/tablet-link.md#extras)). Keep
 awake is never chosen by default: the tablet stays unlocked and uses battery while it is on, and installing it restarts
 nothing.
 
-At the top of the list are the search, the order (popular, recently updated, new, name), **Settings**, the views
-(**All**, **Home cloud**, **Installed**, **Updates**, **Starred**), and what narrows the list: a kind, a developer, only
-what fits the tablet, and hiding what is no longer kept up. **Settings** opens the settings for mods on a page of their
-own: the daily look for updates, reading the mod list and the tablet again, and turning mods off on this server. The
+At the top of the list are the search and **Settings**, the views as tabs (**Discover**, **Installed** with its count,
+**Upgrades**), the categories with their counts (**All**, **Starred**, **Home cloud**, then Vellum's), and what narrows
+the list: the order (popular, recently updated, new, name), a developer, **Compatible only** and **Hide unmaintained**.
+**Settings** opens the settings for mods on a page of their own: the daily look for upgrades, reading the mod list and the tablet again, and turning mods off on this server. The
 categories, developers, release dates and maintenance come from Vellum's package metadata and the downloads from its
 statistics; both are unsigned, so they only sort and filter the list.
 
