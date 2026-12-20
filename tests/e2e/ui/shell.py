@@ -156,9 +156,9 @@ check(True, "with the tick the action runs")
 page.get_by_role("button", name="Show a failure").click()
 page.wait_for_timeout(4000)
 check(page.locator(".toast.error").count() == 1, "a failure toast stays")
-bad = page.locator(".toast.error")
-check("SSH" not in bad.locator("span").first.evaluate("(e) => e.firstChild.textContent") and bad.locator("details.k-details summary").inner_text() == "Details"
-      and not bad.locator("pre").is_visible(), "a failure toast is one plain sentence, the raw text folded under Details")
+failure_toast = page.locator(".toast.error")
+check("SSH" not in failure_toast.locator("span").first.evaluate("(e) => e.firstChild.textContent") and failure_toast.locator("details.k-details summary").inner_text() == "Details"
+      and not failure_toast.locator("pre").is_visible(), "a failure toast is one plain sentence, the raw text folded under Details")
 page.locator(".toast.error").get_by_role("button", name="Close").click()
 check(page.locator(".toast.error").count() == 0, "a failure toast closes")
 
