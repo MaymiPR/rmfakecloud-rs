@@ -1732,6 +1732,7 @@ mod tests {
         assert_eq!(pic(id3, &token).await.unwrap().status(), 404);
 
         // a sync 1.5 tablet uploads no pictures: a notebook's first page is drawn here instead, as an SVG of its ink
+        // and its typed text
         let ink = std::fs::read(format!("{}/tests/fixtures/rm6/writing_tools.rm", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let pages = |id: &'static str, name: &'static str, kind: &'static str, first: Vec<u8>| {
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -1754,12 +1755,19 @@ mod tests {
         assert_eq!(got.headers()["content-type"], "image/svg+xml");
         assert!(got.headers()["content-security-policy"].to_str().unwrap().contains("sandbox"), "{:?}", got.headers());
         let etag = got.headers()["etag"].to_str().unwrap().to_string();
-        assert!(etag.starts_with("\"ink1-"), "{etag}");
+        assert!(etag.starts_with(&format!("\"ink2-{}-", crate::pages::fonts().tag())), "{etag}");
         let svg = got.text().await.unwrap();
         assert!(svg.starts_with("<svg") && svg.contains("<path"), "the first page's ink: {}", &svg[..svg.len().min(200)]);
         let again = http.get(format!("{base}/ui/api/documents/{drawn}/thumbnail")).bearer_auth(&token).header("if-none-match", &etag).send().await.unwrap();
         assert_eq!(again.status(), 304, "a page the browser has is not drawn again");
         assert_eq!(pic(drawn, &friend).await.unwrap().status(), 404);
+        // a page of typed text shows its letters, as outlines in the server's fonts, never as text
+        let typed = "5e5e5e5e-0000-4000-8000-00000000f1b4";
+        let page = rmapi::lines::page_with_markdown("# Font reference\n- Typed", uuid::Uuid::nil()).unwrap();
+        assert_eq!(pages(typed, "Typed", "notebook", page).await.unwrap().status(), 200);
+        let svg = pic(typed, &token).await.unwrap().text().await.unwrap();
+        assert_eq!(svg.matches("<use ").count(), "FontreferenceTyped".len(), "every letter is drawn: {svg}");
+        assert!(!svg.contains("Font reference") && !svg.contains("Typed") && !svg.contains("<text"), "{svg}");
         // a PDF's page can not be drawn here, and a page over the cap is not read
         let pdf = "5e5e5e5e-0000-4000-8000-00000000f1b2";
         assert_eq!(pages(pdf, "A PDF", "pdf", ink.clone()).await.unwrap().status(), 200);

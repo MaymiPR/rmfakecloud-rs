@@ -50,7 +50,7 @@ ring = "0.17"
 # a PDF and a notebook, each made from the other: shared with the tablet's converter
 rmconvert = { path = "crates/convert" }
 # the sync 1.5 formats and library model shared with the rmapi command line (formats only, no HTTP client)
-rmapi = { git = "https://github.com/MaymiPR/rmapi-rs", rev = "5c399c7d5d7d8558c2d4ea2fad7293fa7832743d", default-features = false }
+rmapi = { git = "https://github.com/MaymiPR/rmapi-rs", rev = "1d61d4cefcab82ecdcaf47fb3456fc4c894d1e20", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "multipart", "stream", "json"] }
 rrule = "0.13"
 rust-embed = { version = "8", features = ["include-exclude"] }
