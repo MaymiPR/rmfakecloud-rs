@@ -626,6 +626,7 @@ check(tmarks("Mods") == ["Not set up"] and howto.get_attribute("href") == "https
 # the extras show their projects' own icons
 check(all(tab.locator(".k-row .ri.brand svg[data-brand=%s]" % b).count() == 1 for b in ["rmobsidian", "rmpaprika", "tripletap", "rmfakecloud"]),
       "Triple-tap, rmObsidian patches, the rmPaprika app and Convert show their repositories' own icons")
+check(icons_off() == [], "Server packages' icons are on one column at one size: %s" % icons_off())
 pieces_ran = []
 page.route("**/actions/install-*", lambda r: (pieces_ran.append(r.request.url.rsplit("/", 1)[1]), r.fulfill(status=200, content_type="application/json", body="{}")))
 TOOLS_ROW("2 updates for server packages").get_by_role("button", name="Update all").click()
