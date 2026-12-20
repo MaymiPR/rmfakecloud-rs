@@ -553,7 +553,9 @@ impl Manager {
     }
 
     /// How the account's Paprika sync stands, for the reMarkable's Home cloud page; None without Paprika connected.
-    /// Kinds of state only, never Paprika's own words, so nothing in it names the account.
+    /// Kinds of state only, never Paprika's own words, so nothing in it names the account. `paused` is "Pause
+    /// everything" on the Paprika page, beside `state` rather than one of its values, so a panel from before it
+    /// still reads `state` as it did.
     pub fn home_cloud(&self, uid: &str) -> Option<Value> {
         let r = self.runner(uid)?;
         let t = now();
@@ -561,7 +563,9 @@ impl Manager {
         let failed = r.error.lock().is_some();
         let synced = *r.synced.lock();
         let busy = r.net.try_lock().is_err();
-        Some(home_cloud_state(busy, r.login_refused.load(Ordering::SeqCst), t < pause_until, failed, synced.map(|s| t - s)))
+        let mut v = home_cloud_state(busy, r.login_refused.load(Ordering::SeqCst), t < pause_until, failed, synced.map(|s| t - s));
+        v["paused"] = r.paused().into();
+        Some(v)
     }
 
     /// The account whose app token this is.
