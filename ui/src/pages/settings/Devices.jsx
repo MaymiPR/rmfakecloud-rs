@@ -124,7 +124,7 @@ export default function Devices() {
         </PageHead>
 
         {devices && tablets.length === 0 && waiting.length === 0 && apps.length === 0 && (
-          <Group><Empty icon="tablet" title="Nothing is paired yet">{admin ? "Add a tablet to start." : "Pair a tablet with a code, under Pair an app or a tablet with a code."}</Empty></Group>
+          <Group><Empty icon="tablet" title="Nothing is paired yet" /></Group>
         )}
         {devices && (tablets.length > 0 || waiting.length > 0) && (
           <>
@@ -143,7 +143,7 @@ export default function Devices() {
             <Group>{apps.map((d) => <AppRow key={d.id} device={d} to={tabletPath(d.id)} />)}</Group>
           </>
         )}
-        <p className="devices-other"><Link to={`/settings/devices/${OTHER_WAYS}`}>Pair an app or a tablet with a code</Link></p>
+        <p className="devices-other"><Link to={`/settings/devices/${OTHER_WAYS}`}>Pair with a code</Link></p>
       </div>
     );
   }
