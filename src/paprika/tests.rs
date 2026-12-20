@@ -687,6 +687,60 @@ async fn pause_everything_stops_the_sync_and_survives_a_restart() {
     assert!(v["status"]["log"].as_array().unwrap().len() <= 15);
 }
 
+/// A reMarkable paired with `uid`, linked to the server: its token for the Home cloud panel.
+fn paired_tablet(b: &Bench, uid: &str, device: &str, fill: char) -> String {
+    b.app.db.device_paired(uid, device, "a tablet").unwrap();
+    let token = fill.to_string().repeat(40);
+    let info = crate::link::LinkInfo { linked: true, cloud_token: crate::link::proxy::sha256(token.as_bytes()), cloud_uid: uid.into(), ..Default::default() };
+    std::fs::create_dir_all(b._dir.path().join("tablets").join(device)).unwrap();
+    b.app.links.save(device, &info).unwrap();
+    token
+}
+
+#[tokio::test]
+async fn the_home_cloud_panel_pauses_everything() {
+    let b = Bench::start().await;
+    let token = paired_tablet(&b, "cook", "RM03A0000000001", 'p');
+    let pause = |token: String, body: Value| {
+        let (http, url) = (b.http.clone(), b.url.clone());
+        async move {
+            let r = http.post(format!("{url}/api/v1/pause")).bearer_auth(token).json(&body).send().await.unwrap();
+            (r.status().as_u16(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let status = |token: String| {
+        let (http, url) = (b.http.clone(), b.url.clone());
+        async move { http.get(format!("{url}/api/v1/status")).bearer_auth(token).send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+    assert_eq!(status(token.clone()).await["paprika"]["paused"], false);
+    // the panel's switch: the same "Pause everything" as the Paprika page, kept and said in the activity
+    let (code, v) = pause(token.clone(), json!({"paused": true, "sync": "paprika"})).await;
+    assert_eq!((code, &v), (200, &json!({"ok": true, "paused": true})));
+    assert_eq!(status(token.clone()).await["paprika"]["paused"], true);
+    assert_eq!(b.ui("GET", "", json!({})).await.1["paused"], true);
+    assert_eq!(b.ui("POST", "check", json!({})).await.0, 409, "the sync is paused");
+    // asked twice it stays paused, and says so once
+    assert_eq!(pause(token.clone(), json!({"paused": true, "sync": "paprika"})).await.0, 200);
+    let log = b.ui("GET", "", json!({})).await.1["status"]["log"].to_string();
+    assert_eq!(log.matches(" Paused").count(), 1, "{log}");
+    // without "sync" the switch is the Obsidian sync's, as before, which this account has not
+    assert_eq!(pause(token.clone(), json!({"paused": false})).await.0, 404);
+    assert_eq!(b.ui("GET", "", json!({})).await.1["paused"], true);
+    assert_eq!(pause(token.clone(), json!({"paused": false, "sync": "recipes"})).await.0, 400);
+    // the Paprika app's own token, a wrong one, and another account's reMarkable turn nothing
+    assert_eq!(pause(b.token.clone(), json!({"paused": false, "sync": "paprika"})).await.0, 401);
+    assert_eq!(pause("x".repeat(40), json!({"paused": false, "sync": "paprika"})).await.0, 401);
+    b.app.st.register_user(&crate::user::User::new("other", "pw").unwrap()).unwrap();
+    let other = paired_tablet(&b, "other", "RM03A0000000002", 'q');
+    assert_eq!(pause(other, json!({"paused": false, "sync": "paprika"})).await.0, 404, "the other account has no Paprika");
+    assert_eq!(b.ui("GET", "", json!({})).await.1["paused"], true);
+    // resumed from the panel
+    let (code, v) = pause(token.clone(), json!({"paused": false, "sync": "paprika"})).await;
+    assert_eq!((code, &v), (200, &json!({"ok": true, "paused": false})));
+    let v = b.ui("GET", "", json!({})).await.1;
+    assert!(v["paused"] == false && v["status"]["log"].to_string().contains(" No longer paused"), "{v}");
+}
+
 #[tokio::test]
 async fn the_web_ui_sets_it_up() {
     let b = Bench::start().await;

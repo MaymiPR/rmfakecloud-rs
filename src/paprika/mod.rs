@@ -543,6 +543,24 @@ impl Manager {
         Ok(())
     }
 
+    /// "Pause everything" on or off for an account, from the Paprika page or the reMarkable's Home cloud panel: kept in
+    /// config.json, said in the recent activity when it turns, and the sync woken. None without Paprika set up.
+    pub fn set_paused(&self, uid: &str, paused: bool) -> Option<anyhow::Result<bool>> {
+        let mut cfg = self.config(uid)?;
+        if cfg.paused == paused {
+            return Some(Ok(paused));
+        }
+        cfg.paused = paused;
+        if let Err(e) = self.save_config(uid, &cfg) {
+            return Some(Err(e));
+        }
+        if let Some(r) = self.runner(uid) {
+            r.say(if paused { "Paused" } else { "No longer paused" });
+            r.wake.notify_one();
+        }
+        Some(Ok(paused))
+    }
+
     /// What the integrations of the account may reach; an account that can not be read reaches only public addresses.
     fn reach(&self, uid: &str) -> net::Reach {
         self.st.get_user(uid).map(|u| net::Reach::of(&u)).unwrap_or(net::Reach::PUBLIC)
