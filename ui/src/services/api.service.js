@@ -193,8 +193,8 @@ class ApiServices {
     }).then(async (r) => {
       const data = await r.json().catch(() => ({}));
       if (r.status === 401) await handleError(r);
-      if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { approve: data.approve, reach: data.reach });
-      if (data.crashedOnExit) toast.info("The tablet's interface crashed on its way out and was started again.");
+      if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { approve: data.approve, reach: data.reach, details: data.details });
+      if (data.crashedOnExit) toast.info("The reMarkable UI crashed on its way out and was started again.");
       return data;
     });
     return method === "GET" || quiet ? asked : tabletWork(asked);

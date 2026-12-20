@@ -351,8 +351,9 @@ def log_covered():
       return bad.length ? [li.innerText.slice(0, 40) + ': ' + bad.join(', ')] : [];
     })""")
 long_events = [{"at": "2026-12-19T12:00:00Z", "kind": "sync", "title": "Synced 3 documents", "cause": "They changed on the tablet.", "mood": "ok"},
-               {"at": "2026-12-19T11:00:00Z", "kind": "mods", "title": "Could not remove Vellum", "mood": "bad",
-                "cause": "The tablet did not run vellum-uninstall keep: cat: cannot open a file that is not there, and the unit ended without saying how."}]
+               {"at": "2026-12-19T11:00:00Z", "kind": "error", "title": "Removing Vellum did not work", "mood": "bad",
+                "cause": "Removing Vellum did not finish on the tablet. Try again; if it fails again, restart the tablet.",
+                "details": "the tablet did not run vellum-uninstall keep: cat: can't open '/home/root/.vellum/state/x': No such file or directory"}]
 page.route("**/ui/api/tablets/*/events*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(long_events)))
 front()
 page.locator(".k-tl li.ev").first.wait_for(timeout=15000)
@@ -364,6 +365,13 @@ for w in (1600, 1280, 1000, 800, 375):
     covered = log_covered()
     check(page.locator(".k-tl li.ev").count() == 2 and covered == [], "at %d px each Log line is whole and uncovered: %s" % (w, covered))
 page.set_viewport_size({"width": 1280, "height": 800})
+# a failure's line is one plain sentence; what the tablet said folds under Details, shut until it is opened
+failed_line = page.locator(".k-tl li.ev", has_text="Removing Vellum did not work")
+fold = failed_line.locator("details.k-details")
+check(fold.count() == 1 and fold.get_attribute("open") is None and not failed_line.locator("pre").is_visible()
+      and "/home/root" not in failed_line.locator(".s").inner_text(), "a failed Log line says what failed and what to do, the raw text folded under Details")
+fold.locator("summary").click()
+check(failed_line.locator("pre").is_visible() and "No such file or directory" in failed_line.locator("pre").inner_text(), "Details opens to what the tablet said, as it said it")
 page.unroute("**/ui/api/tablets/*/events*")
 # six cards, or five when Mods is not set up (the connection not added, or the tablet without xovi and Vellum): the
 # five fill their rows, three and then two sharing a row, and two to a row when narrow, the last across both
