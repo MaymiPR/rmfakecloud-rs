@@ -43,6 +43,23 @@ page.unroute("**/ui/api/admin/updates**")
 # the server's own answer again: nothing checked here, so no update and no commands on the page
 page.reload()
 page.get_by_text("Version 1.1.0").wait_for(timeout=15000)
+# the S3 backup: no line on a server without a bucket; with one, one sentence of what the bucket holds, and the
+# files the last pass could not copy with their error folded under Details
+check(page.locator("#backup").count() == 0, "a server without a bucket shows no backup line")
+backup_state = {"scope": "documents", "lastPass": None, "failed": 0, "error": None}
+page.route("**/ui/api/admin/backup", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(backup_state)))
+page.reload()
+page.locator("#backup").wait_for(timeout=15000)
+said = page.locator("#backup").inner_text()
+check("Documents and accounts only" in said and "RM_S3_PASSPHRASE" in said and "in clear" in said, "without a passphrase the line says what the bucket leaves out: %r" % said)
+backup_state.update({"scope": "everything", "lastPass": "2026-01-01T00:00:00Z", "failed": 2, "error": "queue.json: s3 PUT: 503"})
+page.reload()
+page.locator("#backup").get_by_text("The whole data folder, encrypted.").wait_for(timeout=15000)
+said = page.locator("#backup").inner_text()
+check("2 files could not be copied" in said and "503" not in page.locator("#backup summary").inner_text(), "a failed pass names how many files, its error under Details: %r" % said)
+page.locator("#backup summary", has_text="Details").click()
+page.locator("#backup code", has_text="503").wait_for(timeout=15000)
+page.unroute("**/ui/api/admin/backup")
 # the older address of the Users tab opens the Users page
 page.goto(base + "/settings/server#users")
 page.wait_for_url("**/settings/users", timeout=15000)

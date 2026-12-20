@@ -205,7 +205,9 @@ Settings are environment variables, in `.env` beside `compose.yml`. The ones eve
 | `RM_TRUST_PROXY` | `1` behind a reverse proxy, so the log shows real addresses; `RM_TRUSTED_PROXIES` names the proxy when it does not connect from this machine itself (another container's own address, or the network's gateway for a proxy on the host) |
 
 Email, handwriting conversion, screen sharing, events for other programs and a live backup to S3-compatible storage
-are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md). The backup holds the whole data folder, encrypted, when a
+passphrase is set; without one it holds only the documents and the accounts, whose profiles keep the passwords of
+their connected storage in clear.
 
 ## Documentation
 
@@ -214,6 +216,7 @@ are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 | [INSTALL.md](docs/INSTALL.md) | Every install step with its check, updating, backups, moving from the original server |
 | [CONFIGURATION.md](docs/CONFIGURATION.md) | Every setting, the command line, the data folder |
 | [remarkable/setup.md](docs/remarkable/setup.md), [desktop-client.md](docs/remarkable/desktop-client.md), [tablet-link.md](docs/remarkable/tablet-link.md) | Pointing a reMarkable or the desktop app at the server; the tablet link |
+| [remarkable/firmware-update.md](docs/remarkable/firmware-update.md) | What to do when reMarkable ships a new software version |
 | [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | A reMarkable that does not sync, one link at a time |
 | [install/](docs/install) | nginx, Apache, fail2ban, access from outside your network |
 | [usage/](docs/usage) | Accounts and their files, integrations, Obsidian, sync 1.5, passcode reset, the browser extension |

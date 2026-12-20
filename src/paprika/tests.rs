@@ -607,8 +607,8 @@ async fn a_waiting_request_answers_when_the_phone_changes_something() {
     assert_eq!(rows(&v["state"], "L2"), ["Dairy: Eggs []", "Other: paper towels []"]);
     // the reMarkable's Home cloud page: connected, just synced, and nothing that names the account
     let home = b.app.paprika.home_cloud("cook").unwrap();
-    assert!(home["state"] == "connected" && home["lastSyncAgo"].as_u64().is_some_and(|s| s < 60), "{home}");
-    assert_eq!(home.as_object().unwrap().len(), 2, "{home}");
+    assert!(home["state"] == "connected" && home["lastSyncAgo"].as_u64().is_some_and(|s| s < 60) && home["paused"] == false, "{home}");
+    assert_eq!(home.as_object().unwrap().len(), 3, "{home}");
     assert!(b.app.paprika.home_cloud("nobody").is_none(), "nothing for an account without Paprika");
     let state = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("the waiting request answers").unwrap();
     assert_eq!(state["version"], v["state"]["version"]);
@@ -643,6 +643,51 @@ async fn paprika_is_left_alone_after_too_many_requests() {
 }
 
 #[tokio::test]
+async fn pause_everything_stops_the_sync_and_survives_a_restart() {
+    let b = Bench::start().await;
+    let r = b.app.paprika.runner("cook").unwrap();
+    // the first read is in the recent activity, as one sentence with its time and nothing of the account
+    let (_, v) = b.ui("GET", "", json!({})).await;
+    let log = v["status"]["log"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(log.iter().any(|l| l.ends_with(" Read Paprika: the lists, the groceries, the aisles, the pantry, the ingredients changed")), "{log:?}");
+    assert!(log.iter().all(|l| l.as_bytes()[2] == b':' && !l.contains("cook") && !l.contains("Milk") && !l.contains(&b.token)), "{log:?}");
+    assert_eq!(v["paused"], false);
+    // paused: kept in config.json, said in the activity, and Sync now is refused with a sentence
+    let (code, v) = b.ui("PUT", "settings", json!({"paused": true})).await;
+    assert_eq!((code, &v["paused"]), (200, &json!(true)), "{v}");
+    let saved: Value = serde_json::from_slice(&std::fs::read(b.app.st.user_path("cook").unwrap().join("paprika/config.json")).unwrap()).unwrap();
+    assert_eq!(saved["paused"], true);
+    let (code, v) = b.ui("POST", "check", json!({})).await;
+    assert_eq!((code, v["error"].as_str()), (409, Some("The sync is paused. Turn Pause everything off to sync now")));
+    // nothing is asked or sent; the app still answers with what the server has, and a tap waits
+    r.core.lock().state.checked -= 10.0;
+    let calls = b.fake.lock().calls.len();
+    assert_eq!(b.post("refresh", json!({})).await.0, 200);
+    b.ok("toggle", json!({"section": "L1", "uid": "G1", "value": true})).await;
+    tokio::time::sleep(Duration::from_millis(2600)).await;
+    assert_eq!(b.fake.lock().calls.len(), calls, "while paused Paprika is not asked and nothing is sent");
+    assert_eq!(b.get("state").await.1["sending"], true);
+    // a restart keeps the pause: the connection is read again from config.json
+    b.app.paprika.start();
+    let r = b.app.paprika.runner("cook").unwrap();
+    assert!(r.paused(), "the pause survives a restart");
+    let home = b.app.paprika.home_cloud("cook").unwrap();
+    assert_eq!(home["paused"], true, "the reMarkable's Home cloud page is told too: {home}");
+    assert_eq!(b.ui("GET", "", json!({})).await.1["paused"], true);
+    // changing the login keeps it too
+    assert_eq!(b.ui("POST", "connect", json!({"email": "cook@example.com", "password": PASSWORD})).await.0, 200);
+    assert_eq!(b.ui("GET", "", json!({})).await.1["paused"], true);
+    // off again: the waiting tap goes out, and the activity says both
+    let (code, v) = b.ui("PUT", "settings", json!({"paused": false})).await;
+    assert_eq!((code, &v["paused"]), (200, &json!(false)), "{v}");
+    assert_eq!(b.uploaded("groceries").await[0]["purchased"], true);
+    let (_, v) = b.ui("GET", "", json!({})).await;
+    let log = v["status"]["log"].to_string();
+    assert!(log.contains(" No longer paused") && log.contains("Sent 1 change to the groceries"), "{log}");
+    assert!(v["status"]["log"].as_array().unwrap().len() <= 15);
+}
+
+#[tokio::test]
 async fn the_web_ui_sets_it_up() {
     let b = Bench::start().await;
     let (_, v) = b.ui("GET", "", json!({})).await;
@@ -662,7 +707,7 @@ async fn the_web_ui_sets_it_up() {
     assert_eq!(b.ui("POST", "connect", json!({"email": "", "password": ""})).await.0, 400);
     // the pace: 0 is never, anything else has a floor
     let (_, v) = b.ui("PUT", "settings", json!({"interval": 5, "idle": 0, "heartbeat": " https://status.example.com/push "})).await;
-    assert_eq!(v, json!({"ok": true, "interval": 15, "idle": 0, "heartbeat": "https://status.example.com/push"}));
+    assert_eq!(v, json!({"ok": true, "interval": 15, "idle": 0, "heartbeat": "https://status.example.com/push", "paused": false}));
     assert_eq!(b.ui("PUT", "settings", json!({"page": true, "folder": "Kitchen"})).await.0, 200, "what an older page still sends is ignored");
     assert_eq!(b.ui("PUT", "settings", json!({"heartbeat": "ftp://x"})).await.0, 400);
     // an address in this server's own network is an administrator's to choose

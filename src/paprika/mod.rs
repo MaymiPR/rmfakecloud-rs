@@ -79,6 +79,30 @@ struct Config {
     /// an address called after a good check, at most once a minute (an Uptime Kuma push monitor, for example)
     #[serde(default)]
     heartbeat: String,
+    /// "Pause everything", as on the Obsidian page: nothing is read from or sent to Paprika; changes made on the
+    /// reMarkable wait. A server before this field reads the file and leaves it out.
+    #[serde(default)]
+    paused: bool,
+}
+
+/// How many lines of recent activity are kept, and how many the page shows (the same as the Obsidian page's).
+const LOG_KEEP: usize = 30;
+const LOG_SHOWN: usize = 15;
+
+/// What a part of Paprika's data is called in the recent activity.
+fn part_name(part: &str) -> &str {
+    match part {
+        "grocery_lists" => "the lists",
+        "groceries" => "the groceries",
+        "aisles" => "the aisles",
+        "pantry" => "the pantry",
+        "ingredients" => "the ingredients",
+        other => other,
+    }
+}
+
+fn changes(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "change" } else { "changes" })
 }
 
 /// `state`: "syncing" (Paprika is being asked or sent changes), "refused" (Paprika refused the login), "waiting"
@@ -148,6 +172,8 @@ pub struct Runner {
     library: Mutex<recipes::Library>,
     /// the timers started on the reMarkable; kept here only
     timers: Mutex<cook::Timers>,
+    /// the recent activity the page shows: "HH:MM:SS" and one sentence, never a list's contents or the account
+    log: Mutex<std::collections::VecDeque<String>>,
 }
 
 pub struct Manager {
@@ -158,6 +184,25 @@ pub struct Manager {
 }
 
 impl Runner {
+    /// Whether "Pause everything" is on.
+    fn paused(&self) -> bool {
+        self.cfg.lock().paused
+    }
+
+    /// A line for the recent activity, and for the log. The same sentence again in a row only moves its time.
+    fn say(&self, msg: &str) {
+        tracing::info!("paprika ({}): {msg}", self.uid);
+        let line = format!("{} {msg}", chrono::Local::now().format("%H:%M:%S"));
+        let mut log = self.log.lock();
+        if log.back().is_some_and(|last| last.get(9..) == Some(msg)) {
+            log.pop_back();
+        }
+        log.push_back(line);
+        while log.len() > LOG_KEEP {
+            log.pop_front();
+        }
+    }
+
     fn publish(&self, core: &mut Core) {
         if core.rebuild() {
             self.changed.send_modify(|n| *n += 1);
@@ -187,7 +232,7 @@ impl Runner {
 
     /// Whether it is time to ask Paprika if anything changed: only as often as someone can benefit.
     fn due(&self, t: f64) -> bool {
-        if self.login_refused.load(Ordering::SeqCst) || t < self.retry_at.lock().0 {
+        if self.paused() || self.login_refused.load(Ordering::SeqCst) || t < self.retry_at.lock().0 {
             return false;
         }
         let mut core = self.core.lock();
@@ -259,6 +304,12 @@ impl Runner {
         let mut fetched = Vec::new();
         for part in stale {
             fetched.push((part, self.client.part(part).await?));
+        }
+        if fetched.is_empty() {
+            self.say("Read Paprika: nothing changed");
+        } else {
+            let names: Vec<&str> = fetched.iter().map(|(part, _)| part_name(part)).collect();
+            self.say(&format!("Read Paprika: {} changed", names.join(", ")));
         }
         {
             let mut core = self.core.lock();
@@ -342,14 +393,17 @@ impl Runner {
             }
             Err(Error::RateLimited) => {
                 self.too_many();
+                self.say("Failed: Paprika asked for fewer requests. It is asked again in a few minutes");
                 *self.error.lock() = Some("Paprika asked for fewer requests; it is checked again in a few minutes".into());
             }
             Err(Error::Login(m)) => {
+                self.say("Failed: Paprika refused the login. Change it under Account");
                 self.login_refused.store(true, Ordering::SeqCst);
                 *self.error.lock() = Some(format!("{m}. Enter the Paprika login again under Integrations"));
                 tracing::warn!("paprika ({}): {m}; not trying again until the login is entered again", self.uid);
             }
             Err(Error::Other(m)) => {
+                self.say("Failed: Paprika could not be read. It is tried again in a minute");
                 self.retry_at.lock().0 = now() + 60.0;
                 *self.error.lock() = Some(m.clone());
                 tracing::warn!("paprika ({}): {m}", self.uid);
@@ -375,7 +429,7 @@ impl Runner {
             let fresh = self.client.part(part).await?;
             let merged = self.core.lock().merge(part, &fresh);
             if merged.dropped > 0 {
-                tracing::warn!("paprika ({}): {} change(s) to the {part} not sent: Paprika's copy changed since", self.uid, merged.dropped);
+                self.say(&format!("{} to {} not sent: Paprika's copy changed since", changes(merged.dropped), part_name(part)));
                 let mut core = self.core.lock();
                 self.publish(&mut core);
             }
@@ -386,6 +440,7 @@ impl Runner {
                     _ => self.client.save_groceries(&merged.send).await?,
                 }
                 self.core.lock().sent(part, &merged.send);
+                self.say(&format!("Sent {} to {}", changes(merged.send.len()), part_name(part)));
                 sent_any = true;
             }
             self.persist();
@@ -404,7 +459,7 @@ impl Runner {
         let t = now();
         let send = {
             let core = self.core.lock();
-            core.pending_since.is_some_and(|since| t - since >= FLUSH_SECONDS) && t >= core.state.pause_until && t >= self.retry_at.lock().1
+            !self.paused() && core.pending_since.is_some_and(|since| t - since >= FLUSH_SECONDS) && t >= core.state.pause_until && t >= self.retry_at.lock().1
         };
         if send {
             match self.flush().await {
@@ -416,6 +471,7 @@ impl Runner {
                     if let Some(wait) = send_retry(n) {
                         self.retry_at.lock().1 = now() + wait;
                         tracing::warn!("paprika ({}): sending to Paprika failed, trying again in {wait:.0} s: {e}", self.uid);
+                        self.say(&format!("Failed: changes could not be sent to Paprika. Tried again in {wait:.0} s"));
                     } else {
                         self.send_failures.store(0, Ordering::SeqCst);
                         let dropped = {
@@ -426,6 +482,7 @@ impl Runner {
                         };
                         self.persist();
                         tracing::warn!("paprika ({}): sending to Paprika failed {n} times; {dropped} change(s) dropped: {e}", self.uid);
+                        self.say(&format!("Failed: {} from the reMarkable could not be sent to Paprika and were dropped", changes(dropped)));
                         *self.error.lock() = Some(format!("{dropped} change(s) from the reMarkable could not be sent to Paprika and were dropped: {e}"));
                     }
                 }
@@ -496,7 +553,9 @@ impl Manager {
     }
 
     /// How the account's Paprika sync stands, for the reMarkable's Home cloud page; None without Paprika connected.
-    /// Kinds of state only, never Paprika's own words, so nothing in it names the account.
+    /// Kinds of state only, never Paprika's own words, so nothing in it names the account. `paused` is "Pause
+    /// everything" on the Paprika page, beside `state` rather than one of its values, so a panel from before it
+    /// still reads `state` as it did.
     pub fn home_cloud(&self, uid: &str) -> Option<Value> {
         let r = self.runner(uid)?;
         let t = now();
@@ -504,7 +563,9 @@ impl Manager {
         let failed = r.error.lock().is_some();
         let synced = *r.synced.lock();
         let busy = r.net.try_lock().is_err();
-        Some(home_cloud_state(busy, r.login_refused.load(Ordering::SeqCst), t < pause_until, failed, synced.map(|s| t - s)))
+        let mut v = home_cloud_state(busy, r.login_refused.load(Ordering::SeqCst), t < pause_until, failed, synced.map(|s| t - s));
+        v["paused"] = r.paused().into();
+        Some(v)
     }
 
     /// The account whose app token this is.
@@ -556,6 +617,7 @@ impl Manager {
             written: Mutex::new(0),
             library: Mutex::new(recipes::Library::load(&dir)),
             timers: Mutex::new(cook::Timers::load(&dir)),
+            log: Mutex::new(std::collections::VecDeque::new()),
         });
         if let Some(old) = self.runners.lock().insert(uid.to_string(), r.clone()) {
             old.stop.store(true, Ordering::SeqCst);
@@ -740,6 +802,9 @@ impl Runner {
         if self.library.lock().detail(uid, 1.0, "").is_none() {
             return Err(refuse(StatusCode::NOT_FOUND, "no such recipe"));
         }
+        if self.paused() {
+            return Err(refuse(StatusCode::CONFLICT, "The sync with Paprika is paused on the server. Try the edit once it is on again"));
+        }
         if now() < self.core.lock().state.pause_until {
             return Err(refuse(StatusCode::TOO_MANY_REQUESTS, "Paprika asked for a pause; try the edit again in a few minutes"));
         }
@@ -763,7 +828,7 @@ impl Runner {
         if let Err(e) = self.client.notify().await {
             tracing::warn!("paprika ({}): the edit is saved, but Paprika's apps were not told: {e}", self.uid);
         }
-        tracing::info!("paprika ({}): from the app: a recipe's {} changed", self.uid, edit::what(&change));
+        self.say(&format!("Saved a recipe's {} from the app to Paprika", edit::what(&change)));
         let factor = body["scale"].as_str().and_then(scale::factor).unwrap_or(1.0);
         let units = body["units"].as_str().filter(|u| matches!(*u, "us" | "metric")).unwrap_or_default();
         let mut lib = self.library.lock();
@@ -774,6 +839,10 @@ impl Runner {
     /// Checks Paprika now, whatever the regular pace is: for "I just changed something on my phone" and for the
     /// moment the app opens.
     async fn refresh(&self) -> Result<Value, ApiError> {
+        // paused: the app gets what the server has, and Paprika is not asked
+        if self.paused() {
+            return Ok(json!({"ok": true, "summary": "", "state": self.core.lock().snapshot()}));
+        }
         let (paused, checked) = {
             let core = self.core.lock();
             (now() < core.state.pause_until, core.state.checked)
@@ -953,7 +1022,7 @@ async fn overview(State(app): State<S>, web: Web) -> Response {
     let Some(cfg) = app.paprika.config(&web.uid) else { return Json(json!({"connected": false})).into_response() };
     let mut out = json!({
         "connected": true, "email": cfg.email, "token": !cfg.token_sha256.is_empty(), "url": app_url(&app),
-        "interval": pace(cfg.interval, 15), "idle": pace(cfg.idle, 60), "heartbeat": cfg.heartbeat,
+        "interval": pace(cfg.interval, 15), "idle": pace(cfg.idle, 60), "heartbeat": cfg.heartbeat, "paused": cfg.paused,
         // whether the tablet's setup script offers rmPaprika's sidebar entry (false until the package was fetched)
         "sidebarEntry": crate::tablet::rmpaprika_sidebar(false).await.is_some(),
     });
@@ -968,6 +1037,8 @@ async fn overview(State(app): State<S>, web: Web) -> Response {
         // 0 until the app has asked since the server started
         status["appSeen"] = (*r.seen.lock()).into();
         status["error"] = r.error.lock().clone().into();
+        let log = r.log.lock();
+        status["log"] = log.iter().skip(log.len().saturating_sub(LOG_SHOWN)).cloned().collect::<Vec<_>>().into();
         out["status"] = status;
     }
     Json(out).into_response()
@@ -1015,6 +1086,7 @@ async fn connect(State(app): State<S>, web: Web, body: Bytes) -> Response {
         interval: old.as_ref().map_or(default_interval(), |o| o.interval),
         idle: old.as_ref().map_or(default_idle(), |o| o.idle),
         heartbeat: old.as_ref().map(|o| o.heartbeat.clone()).unwrap_or_default(),
+        paused: old.as_ref().is_some_and(|o| o.paused),
     };
     // another account's lists must not be mixed with this one's
     if old.is_some_and(|o| o.email != cfg.email) {
@@ -1070,6 +1142,7 @@ struct Settings {
     interval: Option<u64>,
     idle: Option<u64>,
     heartbeat: Option<String>,
+    paused: Option<bool>,
 }
 
 /// How often Paprika is asked, and the address called after a good check.
@@ -1094,13 +1167,20 @@ async fn put_settings(State(app): State<S>, web: Web, body: Bytes) -> Response {
     }
     cfg.interval = pace(s.interval.unwrap_or(cfg.interval), 15);
     cfg.idle = pace(s.idle.unwrap_or(cfg.idle), 60);
+    let turned = s.paused.filter(|p| *p != cfg.paused);
+    if let Some(p) = turned {
+        cfg.paused = p;
+    }
     if let Err(e) = m.save_config(&web.uid, &cfg) {
         return err(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
     if let Some(r) = m.runner(&web.uid) {
+        if let Some(p) = turned {
+            r.say(if p { "Paused" } else { "No longer paused" });
+        }
         r.wake.notify_one();
     }
-    Json(json!({"ok": true, "interval": cfg.interval, "idle": cfg.idle, "heartbeat": cfg.heartbeat})).into_response()
+    Json(json!({"ok": true, "interval": cfg.interval, "idle": cfg.idle, "heartbeat": cfg.heartbeat, "paused": cfg.paused})).into_response()
 }
 
 /// A new token for the app on the reMarkable: shown once, only its hash is kept. The one before stops working.
@@ -1144,6 +1224,9 @@ pub fn keep_token(app: &S, uid: &str, token: &str) -> anyhow::Result<()> {
 /// "Check now" in the web ui: asks Paprika at once.
 async fn check_now(State(app): State<S>, web: Web) -> Response {
     let Some(r) = app.paprika.runner(&web.uid) else { return err(StatusCode::CONFLICT, "Paprika is not set up") };
+    if r.paused() {
+        return err(StatusCode::CONFLICT, "The sync is paused. Turn Pause everything off to sync now");
+    }
     match r.refresh().await {
         Ok(_) => Json(json!({"ok": true})).into_response(),
         Err(ApiError(code, msg)) => err(code, msg),

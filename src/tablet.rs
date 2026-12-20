@@ -195,6 +195,10 @@ fn setup(server: &str, sidebar: Option<&Parts>) -> String {
 }
 
 #[cfg(test)]
+#[path = "tablet_firmware_tests.rs"]
+mod firmware_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

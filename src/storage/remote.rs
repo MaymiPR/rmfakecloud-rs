@@ -99,7 +99,17 @@ impl Storage {
     /// Changes the library of user `uid` with rmapi's `Tree::commit`: `change` runs on the current library and runs
     /// again on a fresh copy when a tablet moved the root in between. `broadcast` is called once the new root is
     /// stored; with `None` the tablets are not told. Returns what `change` produced on the run that was committed.
+    /// The reading and writing runs off the async workers ([`crate::sync::off_worker`]).
     pub fn commit<T>(
+        &self,
+        uid: &str,
+        broadcast: Option<&(dyn Fn() + Sync)>,
+        change: impl FnMut(&mut Tree, &dyn Remote) -> rmapi::Result<T>,
+    ) -> Result<T> {
+        crate::sync::off_worker(|| self.commit_here(uid, broadcast, change))
+    }
+
+    fn commit_here<T>(
         &self,
         uid: &str,
         broadcast: Option<&(dyn Fn() + Sync)>,
@@ -109,15 +119,25 @@ impl Storage {
         let mut tree = library.lock();
         let remote = StoreRemote::new(self, uid, broadcast);
         let mut out = None;
-        let result = tree.mirror(&remote, MIRROR_THREADS).and_then(|_| {
-            for (id, why) in tree.broken() {
-                tracing::warn!("document {id} cannot be read and is kept as it is: {why}");
-            }
-            tree.commit(&remote, broadcast.is_some(), MIRROR_THREADS, |t, r| {
-                out = Some(change(t, r)?);
-                Ok(())
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            tree.mirror(&remote, MIRROR_THREADS).and_then(|_| {
+                for (id, why) in tree.broken() {
+                    tracing::warn!("document {id} cannot be read and is kept as it is: {why}");
+                }
+                tree.commit(&remote, broadcast.is_some(), MIRROR_THREADS, |t, r| {
+                    out = Some(change(t, r)?);
+                    Ok(())
+                })
             })
-        });
+        }));
+        let result = match result {
+            Ok(r) => r,
+            Err(panic) => {
+                // a panic half way may leave a half changed copy: as after an error, the next commit reads it again
+                *tree = server_tree();
+                std::panic::resume_unwind(panic)
+            }
+        };
         match result {
             Ok(()) => Ok(out.expect("a commit runs its change")),
             Err(e) => {
@@ -218,6 +238,28 @@ mod tests {
         let b = view.find_doc("b").unwrap();
         assert_eq!((b.meta.document_name.as_str(), b.meta.parent.as_str()), ("B moved", ""));
         assert_eq!(b.entry.size, b.files.iter().map(|f| f.size).sum::<i64>());
+    }
+
+    /// A change that panics half way leaves nothing of itself: the library is read again, and the next commit of the
+    /// same account works.
+    #[test]
+    fn a_commit_that_panics_leaves_the_library_as_stored() {
+        let (_d, s) = storage();
+        library(&s);
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            s.commit("u", None, |t, r| -> rmapi::Result<()> {
+                let d = t.doc_mut("b").unwrap();
+                d.edit_metadata(r, |m| m.0.set("visibleName", "half done"))?;
+                panic!("a change that panics half way");
+            })
+        }));
+        assert!(panicked.is_err());
+        s.commit("u", None, |t, _| {
+            assert_ne!(t.doc("b").unwrap().metadata.visible_name(), "half done", "the half done copy is gone");
+            Ok(())
+        })
+        .unwrap();
+        assert_ne!(fresh(&s).doc("b").unwrap().metadata.visible_name(), "half done");
     }
 
     #[test]
