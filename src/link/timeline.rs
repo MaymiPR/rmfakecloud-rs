@@ -238,9 +238,9 @@ impl Links {
         }
     }
 
-    /// A backup or a put back ended.
+    /// A backup or a restore ended. Its kind stays "putBack", as stored timelines carry it.
     pub fn note_job(&self, device: &str, kind: &str, ended: &Result<String, LinkError>) {
-        let (k, done, doing) = if kind == "restore" { ("putBack", "Put back", "Putting back") } else { ("backup", "Backed up", "Backing up") };
+        let (k, done, doing) = if kind == "restore" { ("putBack", "Restored", "Restoring") } else { ("backup", "Backed up", "Backing up") };
         let event = match ended {
             Ok(said) => Event::new(k, done, if said.is_empty() || said == "done" { "You started it from Backups.".to_string() } else { format!("You started it from Backups: {said}.") }, "ok"),
             Err(e) => Event::new("error", format!("{doing} did not work"), e.to_string(), "bad"),

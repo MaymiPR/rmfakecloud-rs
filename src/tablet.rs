@@ -498,6 +498,17 @@ mod tests {
     }
 
     #[test]
+    fn the_tablet_names_the_product_and_its_syncs_as_the_web_ui_does() {
+        // every line the reMarkable shows (qsTr) says rmfakecloud-rs and Obsidian, never an old name or a machine word
+        let (_, panel) = PATCHES[0];
+        let shown: Vec<&str> = panel.split("qsTr(\"").skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        assert!(shown.contains(&"rmfakecloud-rs") && shown.contains(&"rmfakecloud-rs: connected") && shown.contains(&"Obsidian: connected"), "{shown:?}");
+        for old in ["Home cloud", "LiveSync", "rmfakecloud:", "refused the token", "rMObsidian"] {
+            assert!(!shown.iter().any(|s| s.contains(old)), "{old}: {shown:?}");
+        }
+    }
+
+    #[test]
     fn the_setup_script_never_touches_the_system_s_own_parts() {
         let words: Vec<&str> = SCRIPT.split(|c: char| c.is_whitespace() || c == '(' || c == ';').collect();
         for bad in ["dd", "fw_setenv", "fw_printenv", "swupdate", "mkfs", "mount", "umount", "reboot"] {

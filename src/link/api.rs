@@ -1164,7 +1164,7 @@ async fn replaced_restore(State(app): State<S>, admin: Admin, Path((device, name
         return r;
     }
     if q.confirmed != "restore" {
-        return failed(&LinkError::Refused("taking documents back writes over the tablet's documents and runs only once confirmed on its page".into()));
+        return failed(&LinkError::Refused("undoing a restore writes over the tablet's documents and runs only once confirmed on its page".into()));
     }
     match app.links.replaced_restore(&device, &name).await {
         Ok(v) => Json(v).into_response(),

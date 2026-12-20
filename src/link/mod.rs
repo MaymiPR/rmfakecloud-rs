@@ -599,7 +599,7 @@ pub struct Input {
 pub const CLOUD_CONFIG: &str = "/home/root/.config/homecloud/config.qml";
 
 fn cloud_config_step() -> Step {
-    Step::Write { path: CLOUD_CONFIG.into(), what: "this server's address and a new token for the Home cloud page and Archive to server; the token before stops working".into() }
+    Step::Write { path: CLOUD_CONFIG.into(), what: "this server's address and a new token for the rmfakecloud-rs panel and Archive to server; the token before stops working".into() }
 }
 
 /// A new token for the cloud patches, and the config.qml that carries it.
@@ -2791,7 +2791,7 @@ impl Links {
         }
         // the cloud patches go with their config.qml: refused before anything is written without what it says
         if matches!(action, Action::InstallPatches | Action::Pair) && (input.cloud_url.is_empty() || input.uid.is_empty()) {
-            return Err(LinkError::Refused("this server has no address for the tablet's Home cloud page".into()));
+            return Err(LinkError::Refused("this server has no address for the tablet's rmfakecloud-rs panel".into()));
         }
         let key = self.key(device)?;
         let mut conn = Self::reach(&info).await?;
@@ -2973,7 +2973,7 @@ impl Links {
                     steady(&mut conn).await?;
                     // the menu entry runs on the Home cloud patch's pieces: this server's own must be there first
                     if pieces(&mut conn).await?.get("homecloud").map(String::as_str) != Some(homecloud_sum().as_str()) {
-                        return Err(LinkError::Refused("Send to vault needs this server's Home cloud patch: Install patches on the tablet's page first".into()));
+                        return Err(LinkError::Refused("Send to vault needs this server's rmfakecloud-rs patch: Install patches on the tablet's page first".into()));
                     }
                     let entry = clients::rmobsidian().await.map_err(LinkError::Failed)?;
                     if trying.is_some() {
@@ -3380,7 +3380,7 @@ impl Links {
         info.cloud_token = proxy::sha256(token.as_bytes());
         info.cloud_uid = input.uid.clone();
         self.save(device, info)?;
-        tracing::info!(target: "audit", "tablet link: device {device}: a new token for the Home cloud page; the one before no longer works");
+        tracing::info!(target: "audit", "tablet link: device {device}: a new token for the rmfakecloud-rs panel; the one before no longer works");
         Ok(CLOUD_CONFIG.into())
     }
 
@@ -3406,7 +3406,7 @@ impl Links {
             info.cloud_token.clear();
             info.cloud_uid.clear();
             if self.save(device, &info).is_ok() {
-                tracing::info!(target: "audit", "tablet link: device {device} is unpaired: its Home cloud token no longer works");
+                tracing::info!(target: "audit", "tablet link: device {device} is unpaired: its rmfakecloud-rs panel token no longer works");
             }
         }
     }

@@ -506,7 +506,7 @@ impl Links {
     pub fn backup_cancel(&self, device: &str, account: &str) -> Result<(), LinkError> {
         let mut jobs = self.jobs.lock();
         let Some(j) = jobs.get_mut(device).filter(|j| !matches!(j.kind, "os-install" | "os-download") && j.ended.is_empty() && !account.is_empty() && j.account == account) else {
-            return Err(LinkError::Refused("no backup or put back runs".into()));
+            return Err(LinkError::Refused("no backup or restore runs".into()));
         };
         if !j.cancellable {
             return Err(LinkError::Refused("the tablet has the whole backup and is swapping the documents in; it finishes on its own".into()));
@@ -536,7 +536,7 @@ impl Links {
         tokio::task::spawn_blocking(move || reads_back(&from))
             .await
             .map_err(|e| LinkError::Failed(e.to_string()))?
-            .map_err(|e| LinkError::Refused(format!("this is not a backup the server can put back: {e}")))?;
+            .map_err(|e| LinkError::Refused(format!("this is not a backup the server can restore: {e}")))?;
         let name = uploaded_name(file).unwrap_or_else(|| format!("{}.tar", now_name()));
         let kept = dir.join(&name);
         if kept.exists() {
@@ -588,14 +588,14 @@ impl Links {
                 return Err(LinkError::Refused("no such backup".into()));
             }
             if !other_tablet && self.backup_from_other_tablet(device, name) {
-                return Err(LinkError::Refused("this backup was made before this tablet was reset or replaced: confirm that to put it back".into()));
+                return Err(LinkError::Refused("this backup was made before this tablet was reset or replaced: confirm that to restore it".into()));
             }
         }
         if self.info(device).filter(|i| i.linked).is_none() {
             return Err(LinkError::NotLinked);
         }
         // held from here until the task ends, whatever way: a press made meanwhile is refused at once
-        self.take(device, if restore.is_some() { "a put back" } else { "a backup" })?;
+        self.take(device, if restore.is_some() { "a restore" } else { "a backup" })?;
         struct Owned(Arc<Links>, String);
         impl Drop for Owned {
             fn drop(&mut self) {
@@ -781,7 +781,7 @@ impl Links {
     /// A put back that was cut off (a battery gone flat, a dropped link), finished: the rest of its documents
     /// swapped in, with the interface stopped for it.
     pub async fn swap_finish(&self, device: &str) -> Result<(), LinkError> {
-        let _held = self.hold_after_reads(device, "finishing a put back").await?;
+        let _held = self.hold_after_reads(device, "finishing a restore").await?;
         let mut conn = self.backup_conn(device).await?;
         let out = async {
             if status(&mut conn).await?.1 < SWAP_FINISH_DISPATCHER {
@@ -796,7 +796,7 @@ impl Links {
         if out.code == Some(0) && out.stdout.trim() == "homecloud-link swap-finish done" {
             Ok(())
         } else {
-            Err(LinkError::Failed(format!("the tablet did not finish the put back: {}", out.stderr.trim().trim_start_matches("homecloud-link: "))))
+            Err(LinkError::Failed(format!("the tablet did not finish the restore: {}", out.stderr.trim().trim_start_matches("homecloud-link: "))))
         }
     }
 
@@ -806,7 +806,7 @@ impl Links {
         if !replaced_name(name) {
             return Err(LinkError::Refused("not a folder of replaced documents".into()));
         }
-        let _held = self.hold_after_reads(device, "taking documents back").await?;
+        let _held = self.hold_after_reads(device, "undoing a restore").await?;
         let mut conn = self.backup_conn(device).await?;
         let out = async {
             let info = self.info(device).ok_or(LinkError::NotLinked)?;
@@ -856,7 +856,7 @@ impl Links {
             let (size, files) = tokio::task::spawn_blocking(move || restore_counted(&from, &to, &time))
                 .await
                 .map_err(|e| LinkError::Failed(e.to_string()))?
-                .map_err(|e| LinkError::Failed(format!("this backup cannot be put back: {e}")))?;
+                .map_err(|e| LinkError::Failed(format!("this backup cannot be restored: {e}")))?;
             self.set_total(device, size);
             self.set_files(device, files);
             let (_, sum) = super::file_sum(&stream).await.map_err(|e| LinkError::Failed(e.to_string()))?;

@@ -125,8 +125,17 @@ for _ in range(60):
 check(any(e["id"] == nb for e in tree.get("Trash") or []) and any(e["name"] == "Typed in the browser" and e["id"] != nb for e in tree["Entries"]),
       "a replace uploads the new copy and moves the old document to the trash: %s" % {k: [(e.get("id", "")[:8], e.get("name")) for e in tree.get(k) or []] for k in ("Entries", "Trash")})
 page.goto(base + "/trash")
+# Delete forever can not be undone: its button waits for the tick, as the plug-in's does
+def delete_forever():
+    dialog = page.locator("dialog[open]")
+    dialog.locator(".k-require input[type=checkbox]").check()
+    dialog.get_by_role("button", name="Delete forever").click()
+
 bar_action("Typed in the browser", "Delete forever")
-page.locator("dialog").get_by_role("button", name="Delete forever").click()
+waits = page.locator("dialog[open]").get_by_role("button", name="Delete forever").is_disabled()
+asked = page.locator("dialog[open]").inner_text()
+check(waits and "This can not be undone" in asked, "Delete forever waits for the tick that it can not be undone: %r" % asked)
+delete_forever()
 page.wait_for_selector("text=The trash is empty", timeout=15000)
 page.goto(base + "/documents")
 page.wait_for_selector(".doc-row:has-text('Typed in the browser')", timeout=15000)
@@ -134,7 +143,7 @@ bar_action("Typed in the browser", "Trash")
 page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => r.innerText.includes('Typed in the browser'))", timeout=15000)
 page.goto(base + "/trash")
 bar_action("Typed in the browser", "Delete forever")
-page.locator("dialog").get_by_role("button", name="Delete forever").click()
+delete_forever()
 page.wait_for_selector("text=The trash is empty", timeout=15000)
 page.goto(base + "/documents")
 page.wait_for_selector(".doc-row", timeout=15000)
@@ -184,7 +193,7 @@ notice.wait_for(timeout=15000)
 check("A device sent a library with 2 of 40 documents. Take it, or keep the library?" in notice.inner_text(), "the notice says how many documents the sent library has: %s" % notice.inner_text())
 notice.get_by_role("button", name="Take").click()
 asks = page.locator("dialog").inner_text()
-check("from 40 documents to 2" in asks and ("POST", "root/held/allow") not in held_asked, "Take names the numbers and changes nothing before the answer: %s" % asks)
+check("From 40 documents to 2" in asks and ("POST", "root/held/allow") not in held_asked, "Take names the numbers and changes nothing before the answer: %s" % asks)
 page.locator("dialog").get_by_role("button", name="Cancel").click()
 notice.get_by_role("button", name="Keep").click()
 page.wait_for_function("() => !document.querySelector('.held-library')", timeout=15000)
@@ -193,9 +202,12 @@ held["held"] = {"before": 40, "after": 2, "since": "2026-01-01T00:00:00Z"}
 page.reload()
 notice.wait_for(timeout=15000)
 notice.get_by_role("button", name="Take").click()
-page.locator("dialog").get_by_role("button", name="Take it").click()
+check(page.locator("dialog[open]").get_by_role("button", name="Take it").is_disabled(), "Take it waits for the tick that it can not be undone")
+page.locator("dialog[open] .k-require input[type=checkbox]").check()
+page.locator("dialog[open]").get_by_role("button", name="Take it").click()
 page.wait_for_function("() => !document.querySelector('.held-library')", timeout=15000)
 check(("POST", "root/held/allow") in held_asked, "Take, once confirmed, takes the sent library: %s" % held_asked)
+page.locator("dialog[open]").wait_for(state="detached", timeout=15000)
 page.unroute("**/ui/api/root/held**")
 page.wait_for_selector(".doc-row", timeout=15000)
 page.get_by_label("Search all documents").fill("")
@@ -208,7 +220,7 @@ def note_worker(r):
 page.on("request", note_worker)
 row("renamed in the browser").get_by_role("link").click()
 page.wait_for_selector(".desk canvas", timeout=20000)
-check(True, "a document opens in the reader")
+check(page.locator("dialog[open]").count() == 0, "a document opens in the reader, without asking the list's last question again")
 w = page.request.get(workers[0]) if workers else None
 check(w is not None and w.status == 200 and "javascript" in w.headers.get("content-type", ""),
       "the reader loads pdf.js's worker from a bundled file: %s" % workers[:1])
@@ -227,6 +239,13 @@ fill = page.evaluate("""() => { const d = document.querySelector('.desk'), c = d
     const w = d.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), h = d.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
     return Math.max(c.width / w, c.height / h); }""")
 check(fill > 0.97, "the page fills the height or the width it has: %.2f" % fill)
+check(page.locator(".reader-head h1").get_attribute("title") == "renamed in the browser", "a cut name shows whole on hover")
+size = page.viewport_size
+page.set_viewport_size({"width": 375, "height": 760})
+page.wait_for_timeout(400)
+dl = page.locator(".reader-head").get_by_role("button", name="Download")
+check(dl.is_visible() and page.evaluate("document.documentElement.scrollWidth") <= 375, "on a phone the reader keeps Download beside the page turner, as an icon")
+page.set_viewport_size(size)
 page.set_viewport_size({"width": 800, "height": 720})
 page.locator(".reader-head").get_by_role("button", name="More", exact=True).click()
 check(page.get_by_role("menuitem", name="Trash").count() == 1 and page.locator(".reader-head").get_by_role("button", name="Download").is_visible(),
@@ -247,9 +266,9 @@ shot("trash")
 page.set_viewport_size({"width": 375, "height": 800})
 check("Deleted here or on the tablet" not in page.inner_text("main"), "the trash has no explaining line under its tab")
 trash_bar = page.locator(".docs-bar-sizer > .btn").evaluate_all("bs => bs.map(b => b.textContent.trim() || b.getAttribute('aria-label'))")
-check(page.evaluate("document.documentElement.scrollWidth") <= 375 and trash_bar == ["Put back", "Delete forever", "More"]
-      and page.locator(".docs-bar-acts").get_by_role("button", name="Put back").is_visible(),
-      "at 375 px the trash fits the width, with Put back and Delete forever (in More when narrow) and no Empty trash: %s" % trash_bar)
+check(page.evaluate("document.documentElement.scrollWidth") <= 375 and trash_bar == ["Restore", "Delete forever", "More"]
+      and page.locator(".docs-bar-acts").get_by_role("button", name="Restore").is_visible(),
+      "at 375 px the trash fits the width, with Restore and Delete forever (in More when narrow) and no Empty trash: %s" % trash_bar)
 page.goto(base + "/documents")
 page.get_by_role("button", name="New folder").wait_for(timeout=15000)
 check(page.get_by_role("button", name="New folder").inner_text().strip() == "New folder" and page.evaluate("document.documentElement.scrollWidth") <= 375 and page.locator(".crumbs").count() == 0 and page.get_by_role("heading", name="My files").count() == 1,
@@ -264,12 +283,12 @@ check(page.evaluate("""() => { const b = document.querySelector('.docs-bar'), s 
 page.goto(base + "/trash")
 page.wait_for_selector(".doc-row:has-text('renamed in the browser')", timeout=15000)
 page.set_viewport_size({"width": 1280, "height": 720})
-bar_action("renamed in the browser", "Put back")
-page.locator("dialog[open]").get_by_role("button", name="Put back").click()
+bar_action("renamed in the browser", "Restore")
+page.locator("dialog[open]").get_by_role("button", name="Restore").click()
 page.wait_for_selector("text=The trash is empty", timeout=15000)
 page.locator(".doc-tabs").get_by_role("link", name="My files").click()
 page.wait_for_selector(".doc-row:has-text('renamed in the browser')", timeout=15000)
-check(True, "Put back returns it to My files")
+check(True, "Restore returns it to My files")
 
 # dragging a row onto a folder moves it there; onto the breadcrumb moves it back out
 row("renamed in the browser").drag_to(row("Books"))
@@ -486,7 +505,7 @@ page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r
 bar_action("Into-open", "Trash")
 page.goto(base + "/trash")
 bar_action("pushed-live", "Delete forever")
-page.locator("dialog").get_by_role("button", name="Delete forever").click()
+delete_forever()
 page.wait_for_function("() => ![...document.querySelectorAll('.doc-row')].some(r => r.innerText.includes('pushed-live'))", timeout=15000)
 check(page.locator(".doc-row", has_text="Into-open").count() == 1, "Delete forever removes one item from the trash")
 # a folder in the trash with a folder in it: emptying the trash takes both, nothing stays behind
@@ -500,13 +519,13 @@ asked = page.locator("dialog").inner_text()
 check('"Old shelf"' in asked and '"Into-open"' in asked and "A folder goes with what is in it." in asked, "Delete forever names what goes: %r" % asked)
 # something trashed on the tablet while the question is open was not named, so it stays
 page.request.post(base + "/ui/api/folders", data={"name": "Late arrival", "parentId": "trash"}).json()
-page.locator("dialog").get_by_role("button", name="Delete forever").click()
+delete_forever()
 # the chosen go one by one, and the live list drops each as it goes: wait for the last, not the first
 page.wait_for_function("() => { const rs = [...document.querySelectorAll('.doc-row')]; return rs.length === 1 && rs[0].innerText.includes('Late arrival'); }", timeout=30000)
 left = [e["name"] for e in page.request.get(base + "/ui/api/documents").json()["Trash"]]
 check(left == ["Late arrival"], "an item that reaches the trash after the list loaded survives Delete forever: %s" % left)
 bar_action("Late arrival", "Delete forever")
-page.locator("dialog").get_by_role("button", name="Delete forever").click()
+delete_forever()
 page.wait_for_selector("text=The trash is empty", timeout=15000)
 check(page.get_by_role("button", name="Empty trash").count() == 0, "Select all and Delete forever empty the trash, which has no Empty trash")
 listing = json.dumps(page.request.get(base + "/ui/api/documents").json())
@@ -517,8 +536,12 @@ page.wait_for_selector("text=Archived \"renamed in the browser\"", timeout=15000
 check(True, "activity page shows the history")
 shot("activity")
 page.get_by_role("button", name="Sent emails").click()
-page.wait_for_selector("text=Not sent: email is not set up on this server", timeout=15000)
-check(True, "sent emails show an email refused without email set up, with the reason")
+failed = page.locator("details.k-fold").filter(has_text="Not sent").first
+failed.wait_for(timeout=15000)
+check(not page.get_by_text("email is not set up on this server").is_visible(), "a refused email says Not sent, with the mail server's words folded away")
+failed.locator("summary").click()
+page.get_by_text("email is not set up on this server").wait_for(timeout=5000)
+check(True, "sent emails show an email refused without email set up, with the reason under it")
 # a long history kept the documents bar only as a sliver (main's column squeezed it); now it keeps its height and stays
 # at the top while the list scrolls under it
 page.route("**/ui/api/events", lambda r: r.fulfill(status=200, content_type="application/json",
