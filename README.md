@@ -112,8 +112,8 @@ You need a machine with Docker that is always on, an HTTPS address for it, and S
    from a computer instead, and a pairing code ([remarkable/setup.md](docs/remarkable/setup.md)).
 
 The image `ghcr.io/maymipr/rmfakecloud-rs` runs on amd64 and arm64, a Raspberry Pi included. A release is its tag,
-for example `v1.2.0`; `latest` follows every change to the project. Coming from the original
-server: change the image name and keep your data folder and `JWT_SECRET_KEY`.
+for example `v1.2.0`, and `latest` is the newest release; `edge` follows every change to the project, for development.
+Coming from the original server: change the image name and keep your data folder and `JWT_SECRET_KEY`.
 
 ## Usage
 

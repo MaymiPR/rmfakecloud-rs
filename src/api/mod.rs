@@ -577,8 +577,8 @@ async fn fallback(method: Method, uri: Uri, headers: axum::http::HeaderMap) -> R
 
 /// The commit the program was built from, when the build said (the published images do).
 pub const REVISION: Option<&str> = option_env!("RM_REVISION");
-/// "latest" for an image built from main between releases.
-pub const CHANNEL: Option<&str> = option_env!("RM_CHANNEL");
+/// "edge" for an image built from main between releases; none for a release.
+const CHANNEL: Option<&str> = option_env!("RM_CHANNEL");
 /// When the commit it was built from was made (RFC 3339).
 const BUILT: Option<&str> = option_env!("RM_BUILT");
 

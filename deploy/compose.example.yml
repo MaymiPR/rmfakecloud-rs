@@ -2,7 +2,7 @@
 # then run: docker compose up -d. docs/INSTALL.md describes every step.
 services:
   rmfakecloud:
-    # a release's tag (v1.2.0) or a digest you chose: latest changes under you with every change to the project
+    # a release's tag (v1.2.0) or a digest you chose: latest moves with each release, edge with every change to main
     image: ghcr.io/maymipr/rmfakecloud-rs:CHANGE_ME
     container_name: rmfakecloud
     restart: unless-stopped

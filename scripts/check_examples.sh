@@ -42,6 +42,7 @@ compose() { # file
     need "$f" '^[[:space:]]*mem_limit:[[:space:]]*[1-9]' "mem_limit is missing"
     need "$f" '^[[:space:]]*healthcheck:' "healthcheck is missing"
     never "$f" '^[[:space:]]*image:.*:latest[[:space:]]*$' "the image is :latest, not a version the reader chooses"
+    never "$f" '^[[:space:]]*image:.*:edge[[:space:]]*$' "the image is :edge, the development channel"
     never "$f" '^[[:space:]]*privileged:[[:space:]]*true' "privileged: true"
     never "$f" '^[[:space:]]*(network_mode|pid|ipc):[[:space:]]*"?host' "shares the host's network, processes or memory"
     never "$f" 'docker\.sock' "mounts the Docker socket"
@@ -74,6 +75,7 @@ self_test() {
         '/mem_limit:/d' \
         's/^\( *\)healthcheck:/\1# healthcheck:/' \
         's/\(image: .*\):CHANGE_ME/\1:latest/' \
+        's/\(image: .*\):CHANGE_ME/\1:edge/' \
         's/^\( *\)read_only: true/&\n\1privileged: true/' \
         's/^\( *\)read_only: true/&\n\1network_mode: host/' \
         's/^\( *\)- \.\/data:\/data/&\n\1- \/var\/run\/docker.sock:\/var\/run\/docker.sock/' \

@@ -197,16 +197,16 @@ docker compose pull && docker compose up -d
 ```
 
 [`docker compose pull`](https://docs.docker.com/reference/cli/docker/compose/pull/) fetches the newest image; `up -d`
-restarts the server with it. `latest` is the newest build of `main` that passed every test. To stay on a release,
-replace `latest` in `compose.yml` with its version.
+restarts the server with it. The image in `compose.yml` names what it fetches: a release's tag (`v1.2.0`) stays on
+that release, and `latest` is always the newest release. `edge` is the newest build of `main` that passed every test,
+for development: its tablet scripts may not have run on a reMarkable yet.
 
 The server says when there is something to update: **Settings**, **Users and server**, **Updates** shows the version that runs, a
 newer one when there is one with these two commands and **Copy**, and **Check for updates**; the server's dot at
-the foot of the rail is blue until it is installed. A release image looks for a newer release, a `latest` image also for a
-newer commit on `main`. With **Check automatically** on (the default) it checks about once a day. It reads two
-public pages of this repository (where its latest release redirects to, and the branch heads git lists), sends
-nothing about the server, its accounts or its devices, keeps the answer in `update-check.json` in the data folder,
-and never downloads or installs anything itself.
+the foot of the rail is blue until it is installed. Every image, an `edge` image included, looks for a newer release
+only. With **Check automatically** on (the default) it checks about once a day. It reads one public page of this
+repository (where its latest release redirects to), sends nothing about the server, its accounts or its devices,
+keeps the answer in `update-check.json` in the data folder, and never downloads or installs anything itself.
 
 ## Backups
 
@@ -219,8 +219,8 @@ Everything the server keeps is in `~/rmfakecloud/data`. Copy that folder and `.e
 The data folder, the settings and the tokens are the same, so paired reMarkables keep working:
 
 1. Stop the old server.
-2. In its compose file, replace the image `ddvk/rmfakecloud` with `ghcr.io/maymipr/rmfakecloud-rs:latest`. Keep the
-   volume and the same `JWT_SECRET_KEY`.
+2. In its compose file, replace the image `ddvk/rmfakecloud` with `ghcr.io/maymipr/rmfakecloud-rs` and a release's
+   tag, for example `ghcr.io/maymipr/rmfakecloud-rs:v1.2.0`. Keep the volume and the same `JWT_SECRET_KEY`.
 3. `docker compose up -d`.
 4. In your own scripts and notes, replace `/rmfakecloud-docker` with `/rmfakecloud-rs`: commands such as
    `docker exec rmfakecloud /rmfakecloud-rs listusers` use the program's new name.
