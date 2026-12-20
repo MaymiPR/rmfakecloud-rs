@@ -374,8 +374,8 @@ export function Software({ device, link, busy, name, onLinks }) {
   );
 }
 
-// Updates from reMarkable: the tablet installs them by itself, or waits for you; and whether one waits now. The
-// setting restarts the tablet's app, so it is a button with its dialog, not a switch.
+// Automatic OS updates: the tablet installs them by itself, or waits for you; and whether one waits now. The
+// setting restarts the reMarkable UI, so it is a button with its dialog, not a switch.
 function Updates({ device, link, busy, onLinks }) {
   const sys = link.system || {};
   if (!sys.os) return null;
@@ -387,23 +387,23 @@ function Updates({ device, link, busy, onLinks }) {
     const r = await apiService.runConfirmedTabletAction(device, to ? "updates-off" : "updates-on");
     onLinks();
     apiService.readTablet(device).catch(() => {});
-    if (r.mods === false) return { done: `Updates are ${r.autoupdate === "off" ? "off" : "on"}`, sub: "The mods did not load: restart its app." };
-    return { done: r.autoupdate === "off" ? "It waits for you to install updates" : "It installs updates by itself" };
+    if (r.mods === false) return { done: `Automatic OS updates are ${r.autoupdate === "off" ? "off" : "on"}`, sub: "The mods did not load: restart the reMarkable UI." };
+    return { done: `Automatic OS updates are ${r.autoupdate === "off" ? "off" : "on"}` };
   };
   return (
     <>
-      <Label>Updates from reMarkable</Label>
+      <Label>Updates</Label>
       <Group>
-        <Row icon="update" title="Install updates by itself"
+        <Row icon="update" title="Automatic OS updates"
           sub={stillRuns ? "Off in its settings, but its update service still runs." : ""}
           meta={<Status mood={off ? "none" : "ok"}>{off ? "Off" : "On"}</Status>}>
           <Action label={off ? "Turn on" : "Turn off"} small spec={{
-            title: off ? "Let it install updates by itself?" : "Stop it installing updates by itself?",
+            title: off ? "Turn on automatic OS updates?" : "Turn off automatic OS updates?",
             does: "Its own setting changes, so its Settings show it. A copy of its settings is kept first.",
-            tablet: "Restarts its app once · about 20 seconds",
+            tablet: "Restarts the reMarkable UI once · about 20 seconds",
             restart: true,
             go: off ? "Turn on" : "Turn off",
-            steps: ["Changing the setting", "Restarting its app"],
+            steps: ["Changing the setting", "Restarting the reMarkable UI"],
             run: turn(!off),
           }}>
             {/* the press waits beside its reason; its own run keeps its progress in place */}
@@ -429,7 +429,7 @@ function Changed({ device, link, busy, onLinks }) {
   const steps = [
     left.includes("patches") && "Setting up the link",
     vellum && "Turning the mods' system parts on again",
-    left.includes("proxy") ? "Reconnecting and restarting its app" : "Restarting its app",
+    left.includes("proxy") ? "Reconnecting and restarting the reMarkable UI" : "Restarting the reMarkable UI",
   ].filter(Boolean);
   const why = waitWhy(busy);
   const run = async (report) => {
@@ -446,7 +446,7 @@ function Changed({ device, link, busy, onLinks }) {
       <Action label="Reconnect" small variant="primary" spec={{
         title: "Reconnect it?",
         does: slotOnly ? "It started from its way back, which has no link to this server. Reconnect sets it up again." : `Sets up its link to this server again after the update to ${changed.to}.`,
-        tablet: "Restarts its app once · about 1 minute",
+        tablet: "Restarts the reMarkable UI once · about 1 minute",
         restart: true,
         go: "Reconnect",
         steps,
@@ -457,7 +457,7 @@ function Changed({ device, link, busy, onLinks }) {
     }>
       {slotOnly
         ? <><b>It started from its way back, {changed.to}, and syncing stopped.</b> Reconnect puts the link back, with your mods and extras.</>
-        : <><b>The software changed to {changed.to} and syncing stopped.</b> Updates remove the link to this server. Reconnect puts it back, with your mods and extras.</>}
+        : <><b>reMarkable OS changed to {changed.to} and syncing stopped.</b> Updates remove the link to this server. Reconnect puts it back, with your mods and extras.</>}
     </Notice>
   );
 }

@@ -248,10 +248,11 @@ function List() {
   }, [location.search, history]);
 
   const add = <LinkButton to="/connections/add" variant="primary" icon="plus">Add a connection</LinkButton>;
-  const head = <PageHead title="Connections" lead="What your tablets can reach: notes, recipes and files.">{add}</PageHead>;
+  const head = <PageHead title="Connections">{add}</PageHead>;
   if (failed) return <div className="page narrow">{head}<ErrorBox what="your connections" why={`${failed}. Your connections are safe.`} onRetry={load} /></div>;
   if (!list) return <div className="page narrow">{head}<Loading rows={3} label="Loading your connections" /></div>;
-  const own = list.filter((i) => i.Provider !== "obsidianfiles");
+  // Obsidian and Paprika have rows of their own above; an older record of either kind is not listed twice (N9)
+  const own = list.filter((i) => !["obsidianfiles", "obsidian", "rmobsidian", "paprika", "rmpaprika"].includes(i.Provider));
   const none = own.length === 0 && !obsidian?.connected && !paprika?.connected && !mods?.added;
   const updates = (n) => (n > 0 ? <Tag kind="accent">{n === 1 ? "Update" : `${n} updates`}</Tag> : null);
   return (
@@ -275,7 +276,7 @@ function List() {
                 meta={<>{updates(waiting.paprika)}<StateWord state={paprikaState(paprika)} /></>} />
             )}
             {mods?.added && (
-              <Row icon="box" title="Mods" sub="Vellum's mod list for your tablets" to="/mods" data-kind="mods"
+              <Row icon="box" title="Mods" to="/mods" data-kind="mods"
                 meta={<>{updates(mods.tablets.reduce((n, t) => n + t.upgrades, 0))}<StateWord state={modsState(mods)} /></>} />
             )}
             {own.map((i) => {
@@ -283,7 +284,7 @@ function List() {
               const bad = i.Provider === "smb" && !checking[i.ID] && i.Check && !i.Check.ok;
               const status = i.Provider === "smb" ? nasStatus(i.Check, checking[i.ID])
                 : CLOUD.includes(i.Provider) && !i.Connected ? <Status mood="warn">Sign in again</Status>
-                  : <Status mood="ok">On</Status>;
+                  : <Status mood="ok">Connected</Status>;
               return (
                 <Row key={i.ID} icon={k.icon} title={i.Name} to={`/connections/item/${i.ID}`} data-kind={i.Provider} meta={status}
                   sub={bad ? <span className="cn-reason">{k.name}: {i.Check.message}</span> : k.name} />

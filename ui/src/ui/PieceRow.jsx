@@ -11,7 +11,7 @@ const MARK = { none: ["bad", "Not installed"], current: ["good", "Installed"], u
 const BUTTON = { none: "Install", update: "Update", changed: "Reinstall" };
 
 // A client's config.qml on the tablet, checked by the server: its token works, or it does not and Repair writes it
-// again. "lately": the file is right, but the interface still sends an older token.
+// again. "lately": the file is right, but the reMarkable UI still sends an older token.
 const CONFIG = {
   ok: ["good", "Connected", ""],
   refused: ["bad", "Token refused", "The tablet's token no longer works."],
@@ -23,7 +23,7 @@ const CONFIG = {
 export const pieceMark = (piece) => MARK[piece?.state] || ["unknown", ""];
 
 // What happens on software a piece was not tested on, said once before it is tried.
-export const ANYWAY_TEXT = (version) => `Not tested on ${version}. The entry may not appear, or the interface may not start; then the files before are put back and it starts again.`;
+export const ANYWAY_TEXT = (version) => `Not tested on ${version}. The entry may not appear, or the reMarkable UI may not start; then the files before are put back and it starts again.`;
 
 // How an install tried on untested software went, for its row.
 export const triedText = (t) => (!t ? "" : t.worked ? `Worked on this tablet on ${t.version}.` : `Did not work on ${t.version}: put back.`);
