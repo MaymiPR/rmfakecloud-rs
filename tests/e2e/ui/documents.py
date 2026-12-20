@@ -387,27 +387,25 @@ page.locator(".doc-tabs").get_by_role("link", name="Archive").click()
 page.wait_for_selector(".k-row:has-text('renamed in the browser')", timeout=15000)
 shot("archive")
 archived = page.locator(".k-row", has_text="renamed in the browser")
-check(archived.locator(".ri.thumb.paper").count() == 1 and page.locator(".docs-bar").get_by_role("button", name="Delete forever").is_disabled()
+acts = page.locator(".docs-bar-acts > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim() + (b.disabled ? ' (off)' : ''))")
+check(archived.locator(".ri.thumb.paper").count() == 1 and acts == ["Restore (off)", "Trash (off)"]
       and "Documents kept on this server" not in page.inner_text("main"),
-      "an archived document is a row with its tile; Restore and Delete forever wait in the bar, and no line explains")
-# Delete forever for several names what goes: the first five and how many more; Cancel deletes nothing
-real = page.request.get(base + "/ui/api/archive").json()
-many = real + [dict(real[0], id="CHANGE_ME-%d" % i, name="Kept %d" % i) for i in range(6)]
-deleted = []
-page.route("**/ui/api/archive", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(many)) if r.request.method == "GET" else r.continue_())
-page.route("**/ui/api/archive/*", lambda r: (deleted.append(r.request.url), r.continue_()) if r.request.method == "DELETE" else r.continue_())
+      "an archived document is a row with its tile; Restore and Trash wait in the bar, and no line explains: %s" % acts)
+# Trash moves an archived document into the trash, in one request
+page.evaluate("""async () => { const fd = new FormData(); fd.append('parent', 'root');
+    fd.append('file', new File(['%PDF-1.4 spare'], 'Archived spare.pdf', {type: 'application/pdf'}));
+    await fetch('/ui/api/documents/upload', {method: 'POST', body: fd}); }""")
+spare = [e["id"] for e in page.request.get(base + "/ui/api/documents").json()["Entries"] if e["name"] == "Archived spare"][0]
+page.request.post(base + "/ui/api/documents/%s/archive" % spare)
+asked_api = []
+page.on("request", lambda r: asked_api.append((r.method, r.url.split("/ui/api/")[-1])) if "/ui/api/archive/" in r.url else None)
 page.reload()
-page.wait_for_selector(".k-row:has-text('Kept 5')", timeout=15000)
-page.locator(".docs-bar").get_by_role("checkbox", name="Select all", exact=True).check()
-page.locator(".docs-bar").get_by_role("button", name="Delete forever").click()
-asked = page.locator("dialog[open]").inner_text()
-check("Delete 7 documents forever?" in asked and '"renamed in the browser", "Kept 0", "Kept 1", "Kept 2", "Kept 3" and 2 more.' in asked,
-      "Delete forever for several names the first five and how many more: %r" % asked)
-page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
-check(deleted == [], "Cancel deletes nothing: %s" % deleted)
-page.unroute("**/ui/api/archive")
-page.unroute("**/ui/api/archive/*")
-page.reload()
+page.locator(".k-row", has_text="Archived spare").locator("input[type=checkbox]").check()
+page.locator(".docs-bar").get_by_role("button", name="Trash").click()
+page.wait_for_function("() => ![...document.querySelectorAll('.k-row')].some(r => r.innerText.includes('Archived spare'))", timeout=15000)
+check(asked_api == [("POST", "archive/%s/trash" % spare)], "Trash asks the server once to move it: %s" % asked_api)
+trash_names = [e["name"] for e in page.request.get(base + "/ui/api/documents").json()["Trash"]]
+check("Archived spare" in trash_names, "an archived document moved to Trash waits in the trash: %s" % trash_names)
 archived = page.locator(".k-row", has_text="renamed in the browser")
 archived.locator("input[type=checkbox]").check()
 page.locator(".docs-bar").get_by_role("button", name="Restore").click()
