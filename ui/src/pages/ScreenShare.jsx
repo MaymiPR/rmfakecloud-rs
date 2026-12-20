@@ -591,7 +591,7 @@ export default function ScreenShare() {
           const isRotated = ((manualRotation % 360) + 360) % 360 % 180 !== 0;
           const canvasStyle = {
             background: "#000",
-            borderRadius: poppedOut ? 0 : "4px",
+            borderRadius: poppedOut ? 0 : "var(--r-sm)",
             transform: `rotate(${manualRotation}deg)`,
             transition: "transform 0.3s ease",
           };
@@ -674,7 +674,7 @@ export default function ScreenShare() {
                     zIndex: 10002,
                     display: "flex", flexDirection: "column", gap: 4,
                     background: light ? "rgba(255,255,255,0.95)" : "rgba(0,0,0,0.9)",
-                    borderRadius: 6, padding: 8,
+                    borderRadius: "var(--r-sm)", padding: 8,
                     alignItems: "stretch", minWidth: 160,
                   }}>
                     <div style={{ display: "flex", gap: 4 }}>
@@ -694,7 +694,7 @@ export default function ScreenShare() {
                           aria-label={name}
                           onClick={() => { setBackdrop(name); setBackdropPref(name); }}
                           style={{
-                            width: 22, height: 22, borderRadius: 3,
+                            width: 22, height: 22, borderRadius: "var(--r-sm)",
                             border: backdrop === name ? "2px solid #0d6efd" : "1px solid #666",
                             background: color, cursor: "pointer", padding: 0,
                           }}
@@ -702,7 +702,7 @@ export default function ScreenShare() {
                       ))}
                       <Tip text="Custom color"><label aria-label="Custom color" style={{ position: "relative", width: 22, height: 22, cursor: "pointer" }}>
                         <span style={{
-                          display: "block", width: 22, height: 22, borderRadius: 3,
+                          display: "block", width: 22, height: 22, borderRadius: "var(--r-sm)",
                           border: !BACKDROP_PRESETS[backdrop] ? "2px solid #0d6efd" : "1px solid #666",
                           background: "conic-gradient(red, yellow, lime, aqua, blue, magenta, red)",
                         }} />

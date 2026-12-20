@@ -43,9 +43,11 @@
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
 
   /* shape */
-  --r-sm: 6px;   /* chips, tags, inputs inside rows */
-  --r-md: 10px;  /* buttons, inputs, groups */
-  --r-lg: 14px;  /* tiles, dialogs */
+  /* one corner everywhere, near square as reManager's (the owner's decision, 2026-12-20); the three names stay so a
+     page says what it is */
+  --r-sm: 2px;   /* chips, tags, inputs inside rows */
+  --r-md: 2px;   /* buttons, inputs, groups */
+  --r-lg: 2px;   /* tiles, dialogs */
   --r-pill: 999px; /* round marks only (a count, a step number); never a button, filter or choice */
 
   /* size */
