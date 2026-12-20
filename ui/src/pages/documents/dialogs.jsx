@@ -67,7 +67,7 @@ export function ShareDialog({ items, onClose, onShare }) {
       footer={<><Cancel onClose={onClose} /><Go disabled={!to}>Share a copy</Go></>}>
       {error && <Notice kind="bad">{error}</Notice>}
       {users && users.length === 0 && (
-        <p className="sheet-text">There is nobody else on this server yet. An admin can add people under Settings, Users.</p>
+        <p className="sheet-text">No other accounts.</p>
       )}
       {users && users.length > 0 && (
         <>
@@ -75,7 +75,6 @@ export function ShareDialog({ items, onClose, onShare }) {
             <label>With</label>
             <Select name="with" label="With" value={to} onChange={setTo} options={users.map((u) => ({ value: u, label: u }))} />
           </div>
-          <p className="sheet-text">They get their own copy on their tablet. Later changes stay with whoever makes them.</p>
         </>
       )}
     </Dialog>
@@ -92,11 +91,11 @@ export function DownloadDialog({ items, onClose, onPick }) {
       <div className="k-group doc-formats">
         <button type="button" className="k-row" autoFocus onClick={() => onPick("pdf")}>
           <span className="ri"><Icon name="doc" /></span>
-          <div className="main"><div className="t"><strong>PDF</strong></div><div className="s">With your notes drawn in. Opens anywhere.</div></div>
+          <div className="main"><div className="t"><strong>PDF</strong></div><div className="s">With your notes</div></div>
         </button>
         <button type="button" className="k-row" onClick={() => onPick("rmdoc")}>
           <span className="ri"><Icon name="notebook" /></span>
-          <div className="main"><div className="t"><strong>reMarkable file</strong></div><div className="s">The original with editable notes, to put back on a tablet (.rmdoc).</div></div>
+          <div className="main"><div className="t"><strong>reMarkable file</strong></div><div className="s">.rmdoc, notes stay editable</div></div>
         </button>
       </div>
     </Dialog>

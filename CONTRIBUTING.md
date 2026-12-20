@@ -74,6 +74,8 @@ Never describe an unfixed weakness in a public issue, pull request, commit messa
 4. On approval, tag the commit with the version and a leading `v` (`v1.2.0`) and push the tag. Build and release
    checks the tag against `Cargo.toml`, whose version has no `v`, and publishes `ghcr.io/maymipr/rmfakecloud-rs:vx.y.z`
    for amd64 and arm64, and moves `latest` to it (a pre-release such as `v1.2.0-rc.1` gets its own tag only).
+   Every release tag moves `latest`, so a fix to an older line (`v1.1.1` after `v1.2.0`) would move it back: tag the
+   newest line last, or point `latest` at the newest release again afterwards.
 
 The image's tags are `vx.y.z` for a release, `latest` for the newest release, and `edge` and `sha-<commit>` for every
 change to `main` that passed CI.

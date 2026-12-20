@@ -40,7 +40,7 @@ export default function Archive() {
     load();
   };
   const restore = () => each((i) => apiService.restoreDocument(i.id), "Restored", "Could not restore");
-  // into the trash, which the tablets show at their next sync; Put back there brings it to My files
+  // into the trash, which the tablets show at their next sync; Restore there brings it to My files
   const trash = () => each((i) => apiService.trashArchived(i.id), "Moved to trash:", "Could not move to the trash");
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
