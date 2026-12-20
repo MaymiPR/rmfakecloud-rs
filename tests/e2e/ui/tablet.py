@@ -577,15 +577,15 @@ page.unroute("**/actions/install-*")
 for k in ("obsidian", "paprika", "converter"):
     del mine["pieces"][k]
 # Mods is optional: a tablet with neither xovi nor Vellum has no Mods tab, and the tab's address goes to its Overview
-check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Backups", "Software", "Tools"],
+check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Backups", "reMarkable OS", "Tools"],
       "without xovi or Vellum the tablet has no Mods tab: %s" % page.locator(".tablet-tabs a").all_inner_texts())
 page.goto(base + "/tablet/" + device + "/mods")
-page.locator(".tablet-overview").wait_for(timeout=15000)
+page.locator(".ov-cards").wait_for(timeout=15000)
 check(page.url.rstrip("/").endswith("/tablet/" + device) and page.locator(".mods-row").count() == 0, "the Mods tab's address goes to Overview while mods are not set up: %s" % page.url)
 mine["system"]["xovi"] = "yes"
 page.reload()
 page.locator(".tablet-tabs a").nth(4).wait_for(timeout=15000)
-check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Mods", "Backups", "Software", "Tools"], "once xovi is on the tablet, its Mods tab is there")
+check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Mods", "Backups", "reMarkable OS", "Tools"], "once xovi is on the tablet, its Mods tab is there")
 del mine["system"]
 # a row of the reMarkable OS tab by its title, as the kit draws it
 krow = lambda title: page.locator(".tablet-section .k-row", has=page.locator(".t").filter(has_text=re.compile("^%s$" % re.escape(title))))

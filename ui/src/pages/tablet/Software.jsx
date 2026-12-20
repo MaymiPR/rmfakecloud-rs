@@ -329,13 +329,12 @@ export function Software({ device, link, busy, name, onLinks }) {
                 <Action label="Install" small variant="primary" spec={installSpec(newer.version, newer.size, `It comes from ${offer.host} and is checked twice, by this server and by the tablet.`, install(newer), false)} />
               </Row>
             ) : (
-              <Row icon="check" title="Up to date" sub={`${slots.os} is the newest version reMarkable offers for it.`} />
+              <Row icon="check" title="Up to date" />
             )}
           </Group>
           {job && job.ended && job.ended !== "started" && !installing && (
             <p style={HINT}>{job.ended === "failed" ? `The last install did not finish: ${job.error}` : job.ended === "cancelled" ? "The last install was cancelled before the tablet had it." : ""}</p>
           )}
-          <p style={HINT}>It installs into standby while you keep working. Nothing restarts until you choose Reboot. If the new version does not start, the tablet goes back by itself.</p>
         </>
       )}
 
@@ -345,7 +344,7 @@ export function Software({ device, link, busy, name, onLinks }) {
         <>
           <Label>Other versions</Label>
           <Group>
-            <Fold title="Choose a version" sub="To go further back, or install from a file">
+            <Fold title="Choose a version">
               {offer.images.length > 0 && pick && (
                 <div style={LINE}>
                   <Select label="Version" value={pick.version} onChange={setChosen}
@@ -396,7 +395,7 @@ function Updates({ device, link, busy, onLinks }) {
       <Label>Updates from reMarkable</Label>
       <Group>
         <Row icon="update" title="Install updates by itself"
-          sub={stillRuns ? "Off in its settings, but its update service still runs." : off ? "Off: you choose here when to install. Each update removes the link, and Reconnect puts it back." : "On: it installs updates by itself. Each update removes the link, and Reconnect puts it back."}
+          sub={stillRuns ? "Off in its settings, but its update service still runs." : ""}
           meta={<Status mood={off ? "none" : "ok"}>{off ? "Off" : "On"}</Status>}>
           <Action label={off ? "Turn on" : "Turn off"} small spec={{
             title: off ? "Let it install updates by itself?" : "Stop it installing updates by itself?",
