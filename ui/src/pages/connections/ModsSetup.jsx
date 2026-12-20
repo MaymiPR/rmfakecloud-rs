@@ -1,5 +1,6 @@
 // Adding the Mods connection: mods turned on on this server, then Vellum installed on a linked tablet that has none,
-// each on its own confirmed press. The tablet's Mods tab shows once the tablet has xovi or Vellum.
+// each on its own confirmed press, also where xovi runs without Vellum. The tablet's Mods tab shows once the tablet
+// has xovi or Vellum.
 import { useCallback, useEffect, useState } from "react";
 import apiService from "../../services/api.service";
 import { Action } from "../../ui/action";
@@ -32,16 +33,16 @@ export default function ModsSetup() {
       ) },
       { title: "Install Vellum on a tablet", body: !tablets.length ? <p className="muted">Link a tablet first, on its Overview.</p> : (
         <Group>
-          {tablets.map((t) => (t.system?.vellum === "yes" || t.system?.xovi === "yes" ? (
-            <Row key={t.device} icon="tablet" title={t.name} meta={<Status mood="ok">{t.system?.vellum === "yes" ? "Vellum is on it" : "Mods are set up"}</Status>}>
+          {tablets.map((t) => (t.system?.vellum === "yes" ? (
+            <Row key={t.device} icon="tablet" title={t.name} meta={<Status mood="ok">Vellum is on it</Status>}>
               <LinkButton small to={tabletPath(t.device, "mods")}>Open Mods</LinkButton>
             </Row>
           ) : (
-            <Row key={t.device} icon="tablet" title={t.name} sub="No Vellum yet">
+            <Row key={t.device} icon="tablet" title={t.name} sub={t.system?.xovi === "yes" ? "Its mods run without Vellum" : "No Vellum yet"}>
               <Action spec={{
                 title: `Install Vellum on ${t.name}?`,
-                does: "Vellum, the mod installer, goes on the tablet with its own installer, the release this server pins. It downloads apk, Vellum and Vellum's key from GitHub, each checked against a sum it pins, into /home/root/.vellum, and installs mount-utils.",
-                tablet: "No restart.", go: "Install Vellum", steps: ["Installing Vellum"],
+                does: "Vellum, the mod installer, goes on the tablet with its own installer, the release this server pins. It downloads apk, Vellum and Vellum's key from GitHub, each checked against a sum it pins, into /home/root/.vellum, and installs mount-utils. It installs no mods and starts nothing.",
+                tablet: "No restart. The tablet's app keeps running.", go: "Install Vellum", steps: ["Installing Vellum"],
                 run: async () => { await apiService.runConfirmedTabletAction(t.device, "vellum-install"); load(); return { done: `Vellum is on ${t.name}` }; },
               }}>
                 {(press) => <Button small variant="primary" disabled={!mods.added} onClick={press}>Install Vellum</Button>}

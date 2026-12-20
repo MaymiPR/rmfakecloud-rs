@@ -470,6 +470,25 @@ page.get_by_role("button", name="Turn on mods").click()
 page.wait_for_selector("text=Mods are on", timeout=15000)
 check(page.get_by_text("Link a tablet first, on its Overview.").count() == 1 and page.get_by_role("button", name="Install Vellum").count() == 0,
       "mods are turned on from Connections, and with no linked tablet Install Vellum waits for a link")
+# a tablet with Vellum opens its Mods; one without Vellum is offered Install Vellum, also where xovi runs on its own
+three = {"links": [{"device": d, "linked": True, "system": sysd} for d, sysd in
+                   [("t-vel", {"vellum": "yes", "xovi": "yes"}), ("t-xovi", {"vellum": "no", "xovi": "yes"}), ("t-none", {"vellum": "no", "xovi": "no"})]]}
+page.route(re.compile(r"/ui/api/tablets$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(three)))
+page.route(re.compile(r"/ui/api/devices$"), lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
+    [{"id": "t-vel", "name": "Vellum tablet"}, {"id": "t-xovi", "name": "Xovi tablet"}, {"id": "t-none", "name": "Bare tablet"}])))
+page.reload()
+page.wait_for_selector("text=Its mods run without Vellum", timeout=15000)
+srow = lambda n: page.locator(".k-row", has_text=n)
+check(srow("Vellum tablet").get_by_role("link", name="Open Mods").count() == 1 and srow("Vellum tablet").get_by_role("button", name="Install Vellum").count() == 0
+      and srow("Xovi tablet").get_by_role("button", name="Install Vellum").count() == 1 and srow("Bare tablet").get_by_role("button", name="Install Vellum").count() == 1
+      and "No Vellum yet" in srow("Bare tablet").inner_text(),
+      "Install Vellum is offered wherever Vellum is not, also beside mods that run without it")
+srow("Xovi tablet").get_by_role("button", name="Install Vellum").click()
+asked = page.locator("dialog[open]").inner_text()
+check("No restart. The tablet's app keeps running." in asked and "installs no mods" in asked, "Install Vellum asks first and restarts nothing: %s" % asked)
+page.locator("dialog[open]").get_by_role("button", name="Cancel").click()
+page.unroute(re.compile(r"/ui/api/tablets$"))
+page.unroute(re.compile(r"/ui/api/devices$"))
 page.goto(base + "/mods")
 page.wait_for_url("**/tablet/*/mods", timeout=15000)
 page.wait_for_selector("text=Not linked yet", timeout=15000)
