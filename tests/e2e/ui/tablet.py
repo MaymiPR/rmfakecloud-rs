@@ -488,7 +488,7 @@ patchrow = TOOLS_ROW("rmfakecloud-rs patches")
 check(tbuttons("rmfakecloud-rs patches") == ["Reinstall"] and tmarks("rmfakecloud-rs patches") == ["Installed"] and patchrow.locator(".k-dot.ok").count() == 1, "installed at the pinned version: Installed in green, with a quiet Reinstall")
 check(tbuttons("Reconnect") == ["Reconnect"] and tbuttons("Syncing") == ["Sync now"] and TOOLS_ROW("Health check").get_by_role("button", name="Check now").count() == 1,
       "the Tools tab opens on the health check, then Syncing with Sync now and Reconnect for after a software update")
-check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet"], "with nothing read on the tablet, three folders; the tablet itself is Manage, from Overview: %s" % FOLDERS())
+check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "This tablet"], "with nothing read on the tablet, four folders, the tablet itself last: %s" % FOLDERS())
 # a folder: one line while closed, saying whether it needs you; opening one closes the others
 tab = folder("Tools")
 heads = page.locator(".k-foldg-head")
@@ -497,11 +497,14 @@ check(all(h.locator(".k-status", has_text="Needs you").count() == 0 for h in hea
 check(page.locator(".k-foldg").nth(1).locator(".k-foldg-rows").is_hidden() and page.locator(".k-foldg").nth(1).locator(".k-foldg-head .s").inner_text().strip() != "",
       "a closed folder shows one line and none of its rows")
 open_folder("On the tablet")
-check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "true"] and TOOLS_ROW("File Browser").is_visible(), "opening one folder closes the others")
+check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "true", "false"] and TOOLS_ROW("File Browser").is_visible(), "opening one folder closes the others")
 page.locator(".k-foldg-head", has=page.locator(".t").filter(has_text=re.compile("^On the tablet$"))).click()
-check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "false"], "pressing an open folder's head closes it")
-check(page.locator(".k-foldg-head", has=page.locator(".t").filter(has_text=re.compile("^This tablet$"))).count() == 0,
-      "Tools has no This tablet folder: the Overview's This tablet card opens Manage")
+check([h.get_attribute("aria-expanded") for h in heads.all()] == ["false", "false", "false", "false"], "pressing an open folder's head closes it")
+# the tablet itself is on Tools too, as the Overview's This tablet card opens it: Manage's rows in the folder's own frame
+manage_fold = open_folder("This tablet")
+check(TOOLS_ROW("Name").is_visible() and manage_fold.get_by_role("button", name="Remove tablet").count() == 1 and manage_fold.locator(".k-label").count() == 0 and manage_fold.locator(".k-group .k-group").count() == 0,
+      "This tablet holds Manage's rows, Name and Remove tablet among them, in the folder's own frame")
+page.locator(".k-foldg-head", has=page.locator(".t").filter(has_text=re.compile("^This tablet$"))).click()
 check(page.locator(".tablet-health").is_visible() and page.locator(".tablet-health, .k-foldg").first.evaluate("e => e.classList.contains('tablet-health')"), "the health check stays above the folders, never in one")
 # Keep awake: the tablet's own mod. Installed, a switch shows the tablet's answer and what holds it; a press sends the
 # switch and shows the line the tablet gives back. Not installed, the row says what it does and Install asks first;
@@ -1004,14 +1007,17 @@ page.locator("dialog[open]").get_by_role("button", name="Reset").click()
 TOOLS_ROW("Sleep screen").locator(".k-status", has_text="Default").wait_for(timeout=10000)
 check(acted[-1] == ("POST", device + "/actions/sleep-screen-reset") and tmarks("Sleep screen") == ["Default"] and "Reset" not in tbuttons("Sleep screen"),
       "Reset puts the tablet's own back: the state word Default, and only Choose: %s %s" % (acted[-1:], tbuttons("Sleep screen")))
-# one grid for every Tools row: the state words start in one column, and the buttons and switches end in one line
+# one grid for every Tools row: the state words start in one column, and a row with no state word ends its buttons
+# and switches at the row's right edge, in line with the arrow of the folder's head
 open_folder("On the tablet")
-edges = page.evaluate("""() => [...document.querySelectorAll('.tools-tab .k-foldg.open .k-foldg-rows > .k-row')].map((r) => {
-  const x = r.querySelector(':scope > .x'), m = r.querySelector(':scope > .m');
-  return [x ? Math.round(x.getBoundingClientRect().right) : null, m ? Math.round(m.getBoundingClientRect().left) : null]; })""")
-ends = {e[0] for e in edges if e[0] is not None}
-starts = {e[1] for e in edges if e[1] is not None}
-check(len(ends) == 1 and len(starts) <= 1, "On the tablet: every row's controls end at one line, and its state words start at one: %s" % edges)
+edges = page.evaluate("""() => { const g = document.querySelector('.tools-tab .k-foldg.open');
+  const inner = (el) => Math.round(el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
+  return [inner(g.querySelector(':scope > .k-foldg-head')), ...[...g.querySelectorAll(':scope > .k-foldg-rows > .k-row')].map((r) => {
+    const x = r.querySelector(':scope > .x'), m = r.querySelector(':scope > .m');
+    return [m ? null : Math.round(x.getBoundingClientRect().right), m ? Math.round(m.getBoundingClientRect().left) : null]; })]; }""")
+last_ends = {e[0] for e in edges[1:] if e[0] is not None}
+starts = {e[1] for e in edges[1:] if e[1] is not None}
+check(last_ends == {edges[0]} and len(starts) <= 1, "On the tablet: a row's controls end flush at its right edge, under the head's arrow, and the state words start at one line: %s" % edges)
 for r in ["**/actions/stock-start", "**/actions/rebuild-hashtable", "**/actions/sleep-screen-reset", "**/sleep-screen"]:
     page.unroute(r)
 shot("tablet-interface")
@@ -1026,7 +1032,7 @@ page.unroute("**/ui/api/devices/*")
 # installer, whose button names what goes
 tab = folder("Tools")
 check(all(TOOLS_ROW(n).count() == 1 for n in ["System partition mods", "xovi-extensions", "Vellum", "Check OS"]), "When something is off has each tool where the tablet has the mods")
-check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "When something is off"], "the Tools tab's four folders, in order: %s" % FOLDERS())
+check(FOLDERS() == ["Link to this server", "Server packages", "On the tablet", "When something is off", "This tablet"], "the Tools tab's five folders, in order: %s" % FOLDERS())
 removed = []
 page.route("**/actions/vellum-uninstall*", lambda r: (removed.append(r.request.url.split("/actions/")[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 0, "output": "removed"}))))
 # what removing Vellum takes with it, named from the packages it installed: their programs live in its folder
@@ -1792,7 +1798,7 @@ TOOLS_ROW("Reconnect").get_by_role("button", name="Reconnect").click()
 page.locator("dialog[open]").get_by_role("button", name="Reconnect").click()
 # a folder's head only opens and closes it, so it is not one of the buttons that wait; This tablet's rows are Manage's,
 # which stay pressable and say why they cannot run now
-link_buttons = "() => [...document.querySelectorAll('.tablet-section button:not(.k-foldg-head)')]"
+link_buttons = "() => [...document.querySelectorAll('.tablet-section button:not(.k-foldg-head)')].filter((b) => !b.closest('#tools-manage'))"
 page.wait_for_function("() => (%s)().length > 0 && [...(%s)()].every((b) => b.disabled)" % (link_buttons, link_buttons), timeout=10000)
 check(len(held_action) == 1, "while an action runs on the tablet, every button of the link waits")
 held_action[0].fulfill(status=200, content_type="application/json", body='{}')
@@ -2091,6 +2097,9 @@ page.get_by_label("Compatible only").check()
 page.get_by_label("Hide unmaintained").check()
 # reManager's manner: the views are underlined tabs, Installed with its count; under them the categories, each a
 # button with its count: All, Starred, Server packages, then Vellum's
+# a strip of tabs is one line with no scrollbar of its own: nothing in it reaches past its height
+strips = page.evaluate("() => [...document.querySelectorAll('[role=tablist], .tablet-tabs')].map((e) => [e.className, e.scrollHeight, e.clientHeight, getComputedStyle(e).overflowY])")
+check(len(strips) >= 2 and all(st[1] == st[2] and st[3] == "hidden" for st in strips), "every tab strip is as high as its tabs and scrolls sideways only: %s" % strips)
 views = page.locator(".mods-views").get_by_role("tab").all_inner_texts()
 check([" ".join(v.split()) for v in views] == ["Discover", "Installed 3", "Upgrades"] and page.locator(".mods-views [aria-selected=true]").inner_text() == "Discover",
       "the views are Discover, Installed with its count and Upgrades: %s" % views)
