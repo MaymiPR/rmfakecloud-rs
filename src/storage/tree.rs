@@ -87,7 +87,8 @@ fn metadata_changes(old: &MetadataFile, new: &MetadataFile) -> Vec<String> {
 }
 
 fn note_new_fields(content: &[u8]) {
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::OnceLock;
+    use crate::sync::Mutex;
     static SEEN: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
     let Ok(serde_json::Value::Object(map)) = serde_json::from_slice::<serde_json::Value>(content) else { return };
     let seen = SEEN.get_or_init(Default::default);
@@ -95,7 +96,7 @@ fn note_new_fields(content: &[u8]) {
         if KNOWN_METADATA.contains(&k.as_str()) {
             continue;
         }
-        if seen.lock().map(|mut s| s.insert(k.clone())).unwrap_or(false) {
+        if seen.lock().insert(k.clone()) {
             let shown: String = v.to_string().chars().take(80).collect();
             tracing::info!("document metadata has a field this server does not know: {k} = {shown}");
         }

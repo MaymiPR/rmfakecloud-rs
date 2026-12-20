@@ -11,7 +11,8 @@ use mqttbytes::{v4, v5, QoS};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
@@ -219,7 +220,7 @@ impl Broker {
 
     /// Delivers a message to every subscription that matches and that the subscriber may read.
     pub fn publish(&self, topic: &str, payload: &[u8], qos: QoS) {
-        for c in self.clients.lock().unwrap().values() {
+        for c in self.clients.lock().values() {
             if c.subs.iter().any(|f| mqttbytes::matches(topic, f)) && acl_allows(&c.user_id, topic, false) && c.tx.try_send((topic.to_string(), payload.to_vec(), qos)).is_err() {
                 tracing::warn!("MQTT: dropping message for slow client {}", c.client_id);
             }
@@ -232,7 +233,7 @@ impl Broker {
 
     pub fn has_connected_client(&self, user_id: &str) -> bool {
         let prefix = format!("{user_id}-");
-        self.clients.lock().unwrap().values().any(|c| c.user_id == user_id || c.client_id.starts_with(&prefix))
+        self.clients.lock().values().any(|c| c.user_id == user_id || c.client_id.starts_with(&prefix))
     }
 }
 
@@ -333,7 +334,7 @@ impl Broker {
         if device_id.is_empty() {
             return 0;
         }
-        let mut clients = self.clients.lock().unwrap();
+        let mut clients = self.clients.lock();
         let before = clients.len();
         clients.retain(|_, c| !(c.user_id == user_id && c.device_id == device_id));
         before - clients.len()
@@ -342,7 +343,7 @@ impl Broker {
     /// Closes the web ui's MQTT sessions of an account (those without a device), as when its sessions end with a
     /// password change. How many it closed.
     pub fn close_web(&self, user_id: &str) -> usize {
-        let mut clients = self.clients.lock().unwrap();
+        let mut clients = self.clients.lock();
         let before = clients.len();
         clients.retain(|_, c| !(c.user_id == user_id && c.device_id.is_empty()));
         before - clients.len()
@@ -353,7 +354,7 @@ impl Broker {
     pub fn fake_session(&self, user_id: &str, device_id: &str) -> mpsc::Receiver<(String, Vec<u8>, QoS)> {
         let (tx, rx) = mpsc::channel(1);
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.clients.lock().unwrap().insert(id, Client { client_id: format!("fake-{id}"), user_id: user_id.into(), device_id: device_id.into(), subs: Vec::new(), tx });
+        self.clients.lock().insert(id, Client { client_id: format!("fake-{id}"), user_id: user_id.into(), device_id: device_id.into(), subs: Vec::new(), tx });
         rx
     }
 
@@ -374,7 +375,7 @@ impl Broker {
             t.close().await;
             return Ok(());
         };
-        if self.clients.lock().unwrap().values().filter(|k| k.user_id == user_id).count() >= MAX_PER_ACCOUNT {
+        if self.clients.lock().values().filter(|k| k.user_id == user_id).count() >= MAX_PER_ACCOUNT {
             tracing::warn!("MQTT: {MAX_PER_ACCOUNT} connections of user_id={user_id} at once, one more is refused");
             t.write(connack(c.v5, false)?).await?;
             t.close().await;
@@ -386,10 +387,10 @@ impl Broker {
 
         let (tx, mut rx) = mpsc::channel(OUT_QUEUE);
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.clients.lock().unwrap().insert(id, Client { client_id: client_id.clone(), user_id: user_id.clone(), device_id, subs: vec![], tx });
+        self.clients.lock().insert(id, Client { client_id: client_id.clone(), user_id: user_id.clone(), device_id, subs: vec![], tx });
         let res = self.session(&mut t, &mut buf, &mut rx, id, &c, &client_id, &user_id).await;
         t.close().await;
-        self.clients.lock().unwrap().remove(&id);
+        self.clients.lock().remove(&id);
         self.rooms.remove_participant(&user_id, &client_id);
         tracing::info!("MQTT: client disconnected client_id={client_id} user_id={user_id}");
         res
@@ -415,7 +416,7 @@ impl Broker {
                         for (f, qos) in filters {
                             let granted = qos.min_at_least_once();
                             if mqttbytes::valid_filter(&f) && filter_allowed(user_id, &f) {
-                                if let Some(cl) = self.clients.lock().unwrap().get_mut(&id) {
+                                if let Some(cl) = self.clients.lock().get_mut(&id) {
                                     cl.subs.push(f);
                                 }
                                 v4codes.push(v4::SubscribeReasonCode::Success(granted));
@@ -432,7 +433,7 @@ impl Broker {
                         t.write(if c.v5 { encode(|b| v5::SubAck::new(pkid, v5codes).write(b))? } else { encode(|b| v4::SubAck::new(pkid, v4codes).write(b))? }).await?;
                     }
                     In::Unsubscribe { pkid, filters } => {
-                        if let Some(cl) = self.clients.lock().unwrap().get_mut(&id) {
+                        if let Some(cl) = self.clients.lock().get_mut(&id) {
                             cl.subs.retain(|s| !filters.contains(s));
                         }
                         t.write(if c.v5 { unsuback_v5(pkid, filters.len()) } else { encode(|b| v4::UnsubAck::new(pkid).write(b))? }).await?;

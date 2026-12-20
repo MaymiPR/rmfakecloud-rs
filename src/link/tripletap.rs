@@ -5,7 +5,7 @@
 //! a file.
 
 use super::proxy::sha256;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 /// The release of github.com/rmitchellscott/xovi-tripletap this server delivers, and its commit.
@@ -44,7 +44,7 @@ static FETCHED: Mutex<Vec<(&'static str, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// The file `from` of the pinned commit, checked against `sum`.
 pub async fn fetch(from: &'static str, sum: &str) -> Result<Vec<u8>, String> {
-    if let Some((_, data)) = FETCHED.lock().unwrap().iter().find(|(f, _)| *f == from) {
+    if let Some((_, data)) = FETCHED.lock().iter().find(|(f, _)| *f == from) {
         return Ok(data.clone());
     }
     let url = format!("https://raw.githubusercontent.com/rmitchellscott/xovi-tripletap/{COMMIT}/{from}");
@@ -62,14 +62,14 @@ pub async fn fetch(from: &'static str, sum: &str) -> Result<Vec<u8>, String> {
         tracing::warn!("xovi-tripletap {VERSION} {from}: the download does not match its pinned sha256");
         return Err("the downloaded triple-tap does not match its pinned checksum, so it was not used".into());
     }
-    FETCHED.lock().unwrap().push((from, got.to_vec()));
+    FETCHED.lock().push((from, got.to_vec()));
     Ok(got.to_vec())
 }
 
 /// A file as if it had been fetched before: the tests, which reach no network.
 #[cfg(test)]
 pub fn preload(from: &'static str, data: &[u8]) {
-    FETCHED.lock().unwrap().push((from, data.to_vec()));
+    FETCHED.lock().push((from, data.to_vec()));
 }
 
 #[cfg(test)]

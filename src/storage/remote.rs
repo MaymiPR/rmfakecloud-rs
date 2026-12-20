@@ -9,7 +9,8 @@ use super::blob::{BlobError, ROOT_BLOB};
 use super::Storage;
 use anyhow::Result;
 use rmapi::sync::{Remote, RootInfo, Tree};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use crate::sync::Mutex;
 
 /// How many documents a mirror reads at once.
 const MIRROR_THREADS: usize = 4;
@@ -92,7 +93,7 @@ impl Storage {
     /// The library of user `uid` as rmapi mirrors it, kept in memory between commits so that a commit reads only
     /// the documents that changed since the last one. One lock per user: commits of one user run one at a time.
     fn library(&self, uid: &str) -> Arc<Mutex<Tree>> {
-        self.libraries.lock().unwrap().entry(uid.to_string()).or_insert_with(|| Arc::new(Mutex::new(server_tree()))).clone()
+        self.libraries.lock().entry(uid.to_string()).or_insert_with(|| Arc::new(Mutex::new(server_tree()))).clone()
     }
 
     /// Changes the library of user `uid` with rmapi's `Tree::commit`: `change` runs on the current library and runs
@@ -105,7 +106,7 @@ impl Storage {
         mut change: impl FnMut(&mut Tree, &dyn Remote) -> rmapi::Result<T>,
     ) -> Result<T> {
         let library = self.library(uid);
-        let mut tree = library.lock().unwrap();
+        let mut tree = library.lock();
         let remote = StoreRemote::new(self, uid, broadcast);
         let mut out = None;
         let result = tree.mirror(&remote, MIRROR_THREADS).and_then(|_| {
@@ -228,7 +229,7 @@ mod tests {
         let t = fresh(&s);
         let lost = t.doc("b").unwrap().file(".metadata").unwrap().hash.clone();
         std::fs::remove_file(s.blob_dir("u").unwrap().join(&lost)).unwrap();
-        s.libraries.lock().unwrap().clear();
+        s.libraries.lock().clear();
         // a web ui rename of c
         s.update_blob_document("u", "c", "C renamed", "").unwrap();
         let mut t = Tree { lenient: true, ..Default::default() };
