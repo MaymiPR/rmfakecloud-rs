@@ -3077,7 +3077,12 @@ impl Links {
                     // never while one of them is what the tablet is reached by
                     if action != Action::VellumReenable {
                         let state = conn.run("vellum-state", b"").await?;
-                        if let Some(name) = vellum_route_package(&state.stdout) {
+                        let Some(found) = vellum_route_package(state.code, &state.stdout) else {
+                            return Err(LinkError::Refused(
+                                "Could not check what Vellum installed on this tablet, so Vellum stays: try again".into(),
+                            ));
+                        };
+                        if let Some(name) = found {
                             return Err(LinkError::Refused(format!(
                                 "Vellum installed {name} on this tablet: removing Vellum deletes its program, so {name} stops, and a link or session that goes over it with it. Keep Vellum, or remove {name} on the tablet yourself first"
                             )));
@@ -3540,10 +3545,17 @@ async fn keepawake_status(conn: &mut Conn, verb: &str) -> Result<keepawake::Stat
 /// The packages through which the tablet can be reached: removing Vellum would cut a link that goes over them.
 const VELLUM_ROUTE_PACKAGES: &[&str] = &["tailscale"];
 
-/// Of what `vellum-state` lists as installed, the first package the tablet may be reached through.
-pub(crate) fn vellum_route_package(said: &str) -> Option<&'static str> {
+/// Of what `vellum-state` lists as installed, the first package the tablet may be reached through. `None` when the
+/// read did not answer whole (an exit other than 0, or no head line saying whether Vellum is there): then nothing is
+/// known of what Vellum installed.
+pub(crate) fn vellum_route_package(code: Option<u32>, said: &str) -> Option<Option<&'static str>> {
+    let head = said.lines().next().unwrap_or("");
+    let answered = head == "homecloud-link vellum-state present=no" || head.starts_with("homecloud-link vellum-state present=yes ");
+    if code != Some(0) || !answered {
+        return None;
+    }
     let installed: Vec<&str> = said.lines().filter_map(|l| l.strip_prefix("installed ")?.split_whitespace().next()).collect();
-    VELLUM_ROUTE_PACKAGES.iter().copied().find(|p| installed.contains(p))
+    Some(VELLUM_ROUTE_PACKAGES.iter().copied().find(|p| installed.contains(p)))
 }
 
 /// What a dispatcher says when the Vellum unit's log has no last line, as one whose log Vellum's uninstall took away.
