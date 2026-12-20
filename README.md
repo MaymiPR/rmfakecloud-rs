@@ -91,7 +91,7 @@ Optional pieces this server installs, updates, repairs and removes, from **Tools
 
 - **Home cloud page:** the reMarkable's cloud settings become a page with **Sync now**, the server's state and the
   Obsidian and Paprika syncs; pairing reads its code by itself.
-- **Triple-tap** ([xovi-tripletap-rs](https://github.com/MaymiPR/xovi-tripletap-rs)): three presses of the power
+- **Triple-tap** ([rmTripletap](https://github.com/MaymiPR/rmTripletap)): three presses of the power
   button start the mods again after an update or a crash.
 - **Send to vault**, the **rmPaprika app**, and **Convert**, which makes a notebook of a PDF or a PDF of a notebook on
   the tablet itself, with no server and no Wi-Fi ([usage/convert.md](docs/usage/convert.md)).
@@ -240,7 +240,7 @@ to S3-compatible storage are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 | Repository | What it is |
 |---|---|
 | [rmfakecloud-proxy-rs](https://github.com/MaymiPR/rmfakecloud-proxy-rs) | The cloud proxy on the tablet, in Rust: points it at this server and repairs itself after an OS update. The server installs it, and puts it in place of ddvk's Go proxy on a tablet that has that |
-| [xovi-tripletap-rs](https://github.com/MaymiPR/xovi-tripletap-rs) | Triple-tap in Rust: three presses of the power button start xovi again. The server installs it, in place of the shell triple-tap where there is one |
+| [rmTripletap](https://github.com/MaymiPR/rmTripletap) | Triple-tap in Rust: three presses of the power button start xovi again. The server installs it, in place of the shell triple-tap where there is one |
 | [rmKeepAwake](https://github.com/MaymiPR/rmKeepAwake) | Keep awake, the optional mod above, which the server installs |
 | [rmapi-rs](https://github.com/MaymiPR/rmapi-rs) | The reMarkable file formats and a command line for a reMarkable cloud; this server uses its library for the sync 1.5 formats and the converter |
 | [rmObsidian](https://github.com/MaymiPR/rmObsidian) | The Obsidian plug-in for the vault connection |
@@ -320,7 +320,7 @@ rmfakecloud-rs is free software under the [GNU Affero General Public License v3]
 - [reManager](https://github.com/rmitchellscott/reManager) by rmitchellscott: the **Software** tab offers reMarkable's
   images and switches slots the way reManager does. No code of reManager is in this repository.
   [xovi-tripletap](https://github.com/rmitchellscott/xovi-tripletap) (GPL-3.0), by the same author, is the triple-tap
-  that xovi-tripletap-rs rewrites in Rust.
+  that rmTripletap rewrites in Rust.
 - [xovi](https://github.com/asivery/xovi), [AppLoad](https://github.com/asivery/rm-appload) and
   [Vellum](https://github.com/vellum-dev/vellum): the mod loader, the app launcher and the mod installer the tablet
   page works with, each installed on the tablet from its own project.
