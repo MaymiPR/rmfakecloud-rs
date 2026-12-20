@@ -67,6 +67,9 @@ tshook=/home/root/xovi/scripts/post-start/homecloud-tailscale.sh
 tsstate=/home/root/.local/var/lib/tailscale
 ts_sum_arm64=e900b0e6e25023a1e504b2c237ce2a32ea0535e006f8c1a1097a490886493b6c
 ts_sum_arm=39e2bdf0042f38bf49beec357375c11c711f9c60f8e7242f385b5616c63dcd6e
+# how long a new daemon has to come up (seconds), and how long it has to hold, with the same process and no restart
+ts_wait=60
+ts_settle=5
 vtime=600
 vmem=256M
 vtotal=7200
@@ -1204,19 +1207,56 @@ HOOK
             mv -f "$tshook.homecloud" "$tshook"
         fi
         rm -f "$ts/result"
-        # the switch, in a unit of its own: install moves the new programs in and starts the daemon on them, stopping
-        # the one that runs (one stop and start); repair starts it only where it does not run; uninstall stops it and
-        # takes the programs and the hook away
+        # whether Tailscale was up before: then the new daemon has to be up again, not only started
+        before=$(ts_up)
+        # the switch, in a unit of its own, which writes how it went whatever becomes of the link. Install keeps the
+        # programs that ran aside, moves the new ones in and starts the daemon on them, stopping the one that runs
+        # (one stop and start); repair starts it only where it does not run; uninstall stops it and takes the programs
+        # and the hook away. A daemon counts as running only once it holds: up again where it was up before, then
+        # active for ts_settle seconds with the same process and no restart. Otherwise what ran before is put back
+        # and started: the link's own earlier programs, or Vellum's tailscaled.service. The result is running,
+        # restored (it did not hold, and what ran before runs again), down (nor did that) or uninstalled.
         systemd-run --unit=homecloud-tailscale-setup --collect --wait --quiet -p StandardInput=null \
-            --setenv=TS="$ts" --setenv=HOOK="$tshook" --setenv=VERB="$arg" \
+            --setenv=TS="$ts" --setenv=HOOK="$tshook" --setenv=VERB="$arg" --setenv=BEFORE="$before" \
+            --setenv=WAIT="$ts_wait" --setenv=SETTLE="$ts_settle" \
             /bin/sh -c '
+                active() {
+                    n=0
+                    until systemctl is-active --quiet "$1"; do
+                        [ $n -ge "$2" ] && return 1
+                        sleep 1
+                        n=$((n + 1))
+                    done
+                }
+                proven() {
+                    active homecloud-tailscaled "$WAIT" || return 1
+                    if [ "$BEFORE" = up ]; then
+                        n=0
+                        until timeout 10 "$TS/bin/tailscale" status --json 2>/dev/null | grep -q "\"BackendState\"[[:space:]]*:[[:space:]]*\"Running\""; do
+                            [ $n -ge "$WAIT" ] && return 1
+                            sleep 2
+                            n=$((n + 2))
+                        done
+                    fi
+                    pid=$(systemctl show -p MainPID --value homecloud-tailscaled)
+                    sleep "$SETTLE"
+                    systemctl is-active --quiet homecloud-tailscaled &&
+                        [ "$(systemctl show -p MainPID --value homecloud-tailscaled)" = "$pid" ] &&
+                        [ "$(systemctl show -p NRestarts --value homecloud-tailscaled)" = 0 ]
+                }
                 case $VERB in
                     install)
                         for b in tailscaled tailscale; do mv -f "$TS/new/$b.prog" "$TS/new/$b"; done
                         mv -f "$TS/new/version" "$TS/version.new"
+                        rm -rf "${TS:?}/bin.old"
+                        rm -f "$TS/version.old"
                         systemctl stop homecloud-tailscaled 2>/dev/null
+                        systemctl reset-failed homecloud-tailscaled 2>/dev/null
                         systemctl stop tailscaled.service 2>/dev/null
-                        rm -rf "${TS:?}/bin"
+                        if [ -d "$TS/bin" ]; then
+                            mv -f "$TS/bin" "$TS/bin.old"
+                            cp -f "$TS/version" "$TS/version.old" 2>/dev/null
+                        fi
                         mv -f "$TS/new" "$TS/bin"
                         mv -f "$TS/version.new" "$TS/version"
                         ;;
@@ -1232,14 +1272,36 @@ HOOK
                         ;;
                 esac
                 sh "$HOOK" >/dev/null 2>&1
-                n=0
-                while [ $n -lt 15 ] && ! systemctl is-active --quiet homecloud-tailscaled; do sleep 1; n=$((n + 1)); done
-                if systemctl is-active --quiet homecloud-tailscaled; then echo running >"$TS/result"; else echo down >"$TS/result"; fi
+                if proven; then
+                    rm -rf "${TS:?}/bin.old"
+                    rm -f "$TS/version.old"
+                    echo running >"$TS/result"
+                elif [ "$VERB" = install ]; then
+                    systemctl stop homecloud-tailscaled 2>/dev/null
+                    systemctl reset-failed homecloud-tailscaled 2>/dev/null
+                    if [ -d "$TS/bin.old" ]; then
+                        rm -rf "${TS:?}/bin"
+                        mv -f "$TS/bin.old" "$TS/bin"
+                        mv -f "$TS/version.old" "$TS/version" 2>/dev/null
+                        sh "$HOOK" >/dev/null 2>&1
+                        back=homecloud-tailscaled
+                    else
+                        rm -f "$HOOK"
+                        rm -rf "${TS:?}/bin"
+                        rm -f "$TS/version" "$TS/flags"
+                        systemctl start tailscaled.service 2>/dev/null
+                        back=tailscaled.service
+                    fi
+                    if active "$back" 15; then echo restored >"$TS/result"; else echo down >"$TS/result"; fi
+                else
+                    echo down >"$TS/result"
+                fi
                 sync
             ' >/dev/null 2>&1
         said_state
         case $(cat "$ts/result" 2>/dev/null) in
             running | uninstalled) ;;
+            restored) echo "homecloud-link: Tailscale's new daemon did not hold; what ran before runs again" >&2; exit 1 ;;
             *) echo "homecloud-link: Tailscale's daemon did not start" >&2; exit 1 ;;
         esac
         ;;

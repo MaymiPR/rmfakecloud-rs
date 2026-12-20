@@ -5,4 +5,6 @@
   and **Remove** on the tablet's **Tools** tab. It replaces a Tailscale that Vellum installed, with one restart of the
   daemon and none of the tablet's app, and then removes Vellum's own Tailscale packages, which the package manager
   no longer offers.
+- The link's Tailscale counts as installed only once its daemon holds; otherwise the Tailscale that ran before runs
+  again, as it was.
 - The tablet's system read says whether Tailscale is up, down or not there.

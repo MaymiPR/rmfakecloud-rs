@@ -467,13 +467,20 @@ signed in. Nothing of it lives in Vellum's folder, so removing Vellum takes none
   which starts `tailscaled` with `--state`, `--socket`, `--port` and the tun mode
   ([tailscaled's flags](https://tailscale.com/kb/1278/tailscaled)) as the unit `homecloud-tailscaled`. An update is
   the same install of a newer pin, and an install again writes the hook again.
+- The new daemon counts as running only once it holds: where Tailscale was up before, it has to be up again
+  ([`tailscale status`](https://tailscale.com/kb/1080/cli#status)) within a minute; then the unit has to stay active
+  for 5 seconds with the same main process and no restart (`MainPID` and `NRestarts`, from
+  [`systemctl show`](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)). Otherwise the unit puts
+  back what ran before: on an update, the link's earlier programs, kept aside until then; over Vellum's, it takes the
+  hook, the programs and the flags away and starts `tailscaled.service` again. It notes `restored`, and the server says
+  the tablet runs Tailscale as it was; Vellum's packages stay.
 - Once the link's own runs, Vellum's own `tailscale` and `tailscale-tun` packages, where Vellum lists them, go
   through Vellum's own removal (`vellum-del`), which keeps what Vellum had for a take back. Their unit is stopped
   already, so nothing restarts again; the tun mode they ran with is the one the link's own keeps. The package
   manager never offers either: they are not in its list, Update all leaves them, and an install or update of them by
   name is refused.
 - A link over Tailscale drops while the daemon restarts; the unit goes on and notes how it went, and the server reads
-  `tailscale-setup state` again over a new connection, every 5 seconds for 2 minutes.
+  `tailscale-setup state` again over a new connection, every 5 seconds for 4 minutes.
 - **Remove** (`remove-tailscale`) deletes the hook, stops `homecloud-tailscaled` and deletes the programs and the flags.
   The state stays, so a later install signs in as before.
 - None of them restarts the interface or the tablet, and none writes outside `/home/root`. An OS update leaves all of

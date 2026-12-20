@@ -2707,14 +2707,15 @@ impl Links {
     /// Fetched templates go into `templates`.
     /// Tailscale's install or removal on the tablet, and what its state line says after it. The daemon's one stop and
     /// start runs in a unit of its own on the tablet, so a link over Tailscale that drops meanwhile is read again over
-    /// new connections until the tablet answers, for two minutes.
+    /// new connections until the tablet answers, for four minutes: the unit waits up to two for the new daemon to hold,
+    /// and puts back what ran before when it does not.
     async fn tailscale_setup(conn: &mut Conn, info: &LinkInfo, key: &PrivateKey, verb: &str) -> Result<serde_json::Value, LinkError> {
         let out = match conn.run_for(&format!("tailscale-setup {verb}"), b"", VELLUM_WRITE).await {
             Ok(out) => out,
             Err(e) => {
                 tracing::info!(target: "audit", "tablet link: tailscale-setup {verb}: the link ended first ({e}); read again");
                 let mut again = None;
-                for _ in 0..24 {
+                for _ in 0..48 {
                     tokio::time::sleep(TAILSCALE_REREAD).await;
                     let read = async {
                         let mut c = Self::reach(info).await?;
@@ -2730,7 +2731,7 @@ impl Links {
                     }
                 }
                 let Some(now) = again else {
-                    return Err(LinkError::Failed(format!("the link ended during Tailscale's {verb}, and the tablet did not answer again within two minutes")));
+                    return Err(LinkError::Failed(format!("the link ended during Tailscale's {verb}, and the tablet did not answer again within four minutes")));
                 };
                 return tailscale_done(verb, now);
             }
@@ -2741,7 +2742,7 @@ impl Links {
             _ => {}
         }
         match out.stdout.lines().rev().find_map(tailscale::Status::parse) {
-            Some(now) if out.code == Some(0) || now.last == "down" => tailscale_done(verb, now),
+            Some(now) if out.code == Some(0) || matches!(now.last.as_str(), "down" | "restored") => tailscale_done(verb, now),
             _ => Err(LinkError::Failed(format!("Tailscale's {verb} did not finish, and Tailscale runs as it did: {}", said_err(&out)))),
         }
     }
@@ -3678,7 +3679,8 @@ async fn keepawake_setup(conn: &mut Conn, verb: &str) -> Result<serde_json::Valu
 fn tailscale_done(verb: &str, now: tailscale::Status) -> Result<serde_json::Value, LinkError> {
     match (verb, now.last.as_str()) {
         ("install", "running") | ("uninstall", "uninstalled") => Ok(serde_json::json!({ "tailscale": now })),
-        ("install", "down") => Err(LinkError::Failed(format!("Tailscale {} is installed, but its daemon did not start: the tablet is off the tailnet until it does", now.version))),
+        ("install", "restored") => Err(LinkError::Failed(format!("Tailscale {} did not keep running on the tablet, so what ran before runs again, as it was", tailscale::VERSION))),
+        ("install", "down") => Err(LinkError::Failed(format!("Tailscale {} did not keep running on the tablet, and what ran before did not start again: the tablet is off the tailnet until it does", tailscale::VERSION))),
         _ => Err(LinkError::Failed(format!("Tailscale's {verb} did not finish: the tablet says {}", if now.last.is_empty() { "nothing" } else { &now.last }))),
     }
 }

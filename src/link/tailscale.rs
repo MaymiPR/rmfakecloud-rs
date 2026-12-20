@@ -90,7 +90,8 @@ pub struct Status {
     pub version: String,
     /// Its daemon runs.
     pub running: bool,
-    /// How the last install, repair or removal ended: running, down, uninstalled, or empty.
+    /// How the last install, repair or removal ended: running, restored (the new daemon did not hold and what ran
+    /// before runs again), down, uninstalled, or empty.
     pub last: String,
 }
 

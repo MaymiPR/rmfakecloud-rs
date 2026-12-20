@@ -5013,6 +5013,8 @@ impl VellumTablet {
         // xovi's start loads the mods; a package that breaks them leaves the interface down
         t.script("home/root/xovi/start", &format!("{guarded}\necho \"xovi-start$(guarded)\" >> \"{r}/log\"\n[ -f \"{r}/breaks\" ] || rm -f \"{r}/down\""));
         t.script("bin/pidof", "echo 123");
+        // no tailscale of the machine the tests run on: one that is not up
+        t.script("bin/tailscale", "exit 1");
         // the journal's starts of the interface: one line each, as many as the file journal holds
         t.script("bin/journalctl", &format!("echo \"journalctl $*\" >> \"{r}/log\"\ncat \"{r}/journal\" 2>/dev/null"));
         // systemd-run: the action's unit runs apart and is waited for; a Vellum run whose add hangs is ended at its limit
@@ -5049,7 +5051,9 @@ impl VellumTablet {
             .replace("/home/root/", &format!("{r}/home/root/"))
             .replace("/run/homecloud-", &format!("{r}/run/homecloud-"))
             .replace("\"/proc/", &format!("\"{r}/proc/"))
-            .replace("settle_for=15", "settle_for=1");
+            .replace("settle_for=15", "settle_for=1")
+            .replace("ts_wait=60", "ts_wait=2")
+            .replace("ts_settle=5", "ts_settle=1");
         std::fs::write(t.at("link.sh"), dispatcher).unwrap();
         t
     }
@@ -5993,7 +5997,7 @@ async fn tailscale_is_a_piece_of_the_link_s_own_installed_and_removed_as_the_tab
     // a daemon that did not start is said, with what is installed
     state.lock().unwrap().tailscale_down = true;
     let e = links.run(DEVICE, Action::InstallTailscale, &none).await.unwrap_err().to_string();
-    assert!(e.contains("is installed, but its daemon did not start"), "{e}");
+    assert!(e.contains("did not keep running on the tablet, and what ran before did not start again"), "{e}");
     state.lock().unwrap().tailscale_down = false;
     // a link over Tailscale drops while the daemon restarts: the tablet's state is read again over a new connection
     state.lock().unwrap().drops_tailscale = true;
@@ -6103,4 +6107,92 @@ fn tailscale_goes_on_only_once_its_programs_run_and_keeps_its_state() {
     assert!(!t.at("home/root/.homecloud/tailscale/bin").exists() && !t.at("home/root/xovi/scripts/post-start/homecloud-tailscale.sh").exists());
     assert_eq!(t.read("home/root/.local/var/lib/tailscale/tailscaled.state"), "signed in\n");
     assert_eq!(t.run("tailscale-setup uninstall").0, Some(3), "nothing left to remove");
+}
+
+/// A stand-in Tailscale archive for the sandbox: programs that say their version, with a daemon that runs as the
+/// given shell lines (after it marks itself active) and a tag that says which archive put it there.
+fn tailscale_stand_in(t: &VellumTablet, name: &str, daemon: &str) -> Vec<u8> {
+    let r = &t.root;
+    let dir = t.at(&format!("make-{name}/tailscale_1.104.5_arm64"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let version = "[ \"$1\" = --version ] && { echo 1.104.5; exit 0; }";
+    std::fs::write(dir.join("tailscaled"), format!("#!/bin/sh\n# {name}\necho \"tailscaled-{name} $*\" >> \"{r}/log\"\n{version}\n: > \"{r}/tsrunning\"\n{daemon}\nexit 0\n")).unwrap();
+    std::fs::write(dir.join("tailscale"), format!("#!/bin/sh\n{version}\nexit 0\n")).unwrap();
+    let out = std::process::Command::new("sh").arg("-c").arg(format!("cd \"{r}/make-{name}\" && tar -czf ../{name}.tgz tailscale_1.104.5_arm64")).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    std::fs::read(t.at(&format!("{name}.tgz"))).unwrap()
+}
+
+/// Sends a stand-in archive with its own sum pinned in the sandbox's dispatcher, then installs it.
+fn tailscale_try(t: &VellumTablet, dispatcher: &str, data: &[u8]) -> (Option<i32>, String, String) {
+    let sum = super::proxy::sha256(data);
+    std::fs::write(t.at("link.sh"), dispatcher.replace(super::tailscale::SHA256_ARM64, &sum)).unwrap();
+    let mut c = t.command(&format!("tailscale-file {sum}"));
+    c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    use std::io::Write;
+    child.stdin.take().unwrap().write_all(data).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    t.run("tailscale-setup install")
+}
+
+#[test]
+fn a_tailscale_daemon_that_does_not_hold_puts_back_what_ran_before() {
+    if no_sh() {
+        return;
+    }
+    let t = VellumTablet::new();
+    t.script("bin/uname", "echo aarch64");
+    std::fs::create_dir_all(t.at("home/root/xovi/scripts/post-start")).unwrap();
+    std::fs::create_dir_all(t.at("home/root/.local/var/lib/tailscale")).unwrap();
+    std::fs::write(t.at("home/root/.local/var/lib/tailscale/tailscaled.state"), "signed in\n").unwrap();
+    let dispatcher = std::fs::read_to_string(t.at("link.sh")).unwrap();
+    let hook = "home/root/xovi/scripts/post-start/homecloud-tailscale.sh";
+    // over Vellum's: a daemon that never comes up; the link's own is taken away and Vellum's unit started again
+    let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "never", &format!("rm -f \"{}/tsrunning\"", t.root)));
+    assert_eq!(code, Some(1), "{said}\n{log}");
+    assert!(said.ends_with("last=restored"), "{said}");
+    let ran: Vec<&str> = log.lines().collect();
+    let back = ran.iter().rposition(|l| *l == "systemctl start tailscaled.service").expect(&log);
+    assert!(back > ran.iter().rposition(|l| *l == "systemctl stop tailscaled.service").unwrap(), "Vellum's unit started after it was stopped: {log}");
+    assert!(!t.at(hook).exists() && !t.at("home/root/.homecloud/tailscale/bin").exists() && !t.at("home/root/.homecloud/tailscale/flags").exists(), "{log}");
+    assert_eq!(t.read("home/root/.local/var/lib/tailscale/tailscaled.state"), "signed in\n");
+    // over Vellum's: a daemon that starts and dies after a moment is not called running
+    let (code, said, _) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "dies", &format!("(sleep 0.3; rm -f \"{}/tsrunning\") &", t.root)));
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.ends_with("last=restored") && !t.at(hook).exists(), "{said}");
+    // one that systemd restarted under Restart=on-failure is not called running either
+    let (code, said, _) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "restarted", &format!("echo 1 > \"{}/restarts\"", t.root)));
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.ends_with("last=restored"), "{said}");
+    std::fs::remove_file(t.at("restarts")).unwrap();
+    // one that holds is kept
+    let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "holds", ""));
+    assert_eq!(code, Some(0), "{said}\n{log}");
+    assert!(said.ends_with("last=running") && t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# holds"), "{said}");
+    assert!(!t.at("home/root/.homecloud/tailscale/bin.old").exists());
+    // an update of the link's own whose daemon never comes up: the programs that ran are moved back and started
+    std::fs::write(t.at("log"), "").unwrap();
+    let (code, said, log) = tailscale_try(&t, &dispatcher, &tailscale_stand_in(&t, "update", &format!("rm -f \"{}/tsrunning\"", t.root)));
+    assert_eq!(code, Some(1), "{said}\n{log}");
+    assert!(said.ends_with("version=1.104.5 active=active last=restored"), "{said}");
+    assert!(t.read("home/root/.homecloud/tailscale/bin/tailscaled").contains("# holds") && t.at(hook).exists(), "the earlier programs run again: {log}");
+    let tail = &log[log.find("tailscaled-update").expect(&log)..];
+    assert!(tail.contains("tailscaled-holds --state=") && !tail.lines().any(|l| l == "systemctl start tailscaled.service"), "{log}");
+    assert!(!t.at("home/root/.homecloud/tailscale/bin.old").exists());
+}
+
+#[test]
+fn tailscale_that_did_not_hold_is_said_as_it_was() {
+    let now = |last: &str| super::tailscale::Status { version: "1.104.5".into(), running: true, last: last.into() };
+    match super::tailscale_done("install", now("restored")) {
+        Err(LinkError::Failed(m)) => assert!(m.contains("what ran before runs again, as it was"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    match super::tailscale_done("install", now("down")) {
+        Err(LinkError::Failed(m)) => assert!(m.contains("off the tailnet"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(super::tailscale_done("install", now("running")).is_ok());
 }
