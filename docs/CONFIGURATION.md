@@ -214,6 +214,7 @@ Left out either way: files the server is writing, downloads and transfers to a t
 Each pass ends with a manifest of every file's size and checksum, and it goes up again a few seconds after the server
 copies a document or a profile. A restore of an encrypted bucket writes only what the last manifest lists, checked
 against it:
+
 - **Libraries:** each library comes back at the root the manifest holds.
 - **Profiles and other encrypted files** written after the manifest come back in their newer form.
 - **Not written:** anything the manifest does not list, apart from sync files that are newer than it, which are left
