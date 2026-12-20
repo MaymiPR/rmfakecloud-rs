@@ -1303,7 +1303,7 @@ pub struct Ask {
 pub fn restarts_interface(action: &str) -> bool {
     !matches!(
         Action::from_name(action),
-        Some(Action::FetchTemplates | Action::FetchFonts | Action::InstallConverter | Action::RemoveConverter | Action::InstallKeepawake | Action::RepairKeepawake | Action::RemoveKeepawake)
+        Some(Action::FetchTemplates | Action::FetchFonts | Action::InstallConverter | Action::RemoveConverter | Action::InstallKeepawake | Action::RepairKeepawake | Action::RemoveKeepawake | Action::InstallTailscale | Action::RemoveTailscale)
     )
 }
 
@@ -1403,6 +1403,8 @@ pub async fn run_action(app: &S, device: &str, action: &str, ask: &Ask) -> Resul
                 Action::InstallKeepawake => format!("done: rmKeepAwake {}", result["keepAwake"]["version"].as_str().unwrap_or("")),
                 Action::RepairKeepawake => "done: rmKeepAwake repaired".to_string(),
                 Action::RemoveKeepawake => "done: rmKeepAwake removed".to_string(),
+                Action::InstallTailscale => format!("done: Tailscale {}", result["tailscale"]["version"].as_str().unwrap_or("")),
+                Action::RemoveTailscale => "done: Tailscale removed".to_string(),
                 Action::RebuildHashtable | Action::XoviDebug | Action::VellumReenable | Action::VellumUninstall | Action::VellumUninstallAll | Action::VellumInstall => format!("done: exit code {}", result["code"]),
             };
             // what Vellum has changed: the package manager reads it again

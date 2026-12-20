@@ -645,7 +645,23 @@ check("rmObsidian patches 1a2b3c4d to 5e6f7a8b" in asked and "Convert 07b208e5 t
       "Update all names each installed extra with an update and its versions, and none that is not installed: %s" % asked)
 check(pieces_ran == ["install-obsidian?later=true", "install-converter"], "one run: each extra but the last written without a restart, the last one restarts once: %s" % pieces_ran)
 page.unroute("**/actions/install-*")
-for k in ("obsidian", "paprika", "converter"):
+# Tailscale: Vellum's runs now; Reinstall puts this server's own in its place, asked first, with no restart of the app
+mine["pieces"]["tailscale"] = {"state": "changed", "installed": "Vellum's", "pinned": "1.104.5"}
+page.reload()
+tab = folder("Tools")
+tools_text("Vellum's Tailscale runs now")
+check(tbuttons("Tailscale") == ["Remove", "Reinstall"], "Tailscale has its Remove and its Reinstall: %s" % tbuttons("Tailscale"))
+ts_ran = []
+page.route("**/actions/install-tailscale*", lambda r: (ts_ran.append(r.request.url.rsplit("/", 1)[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"tailscale": {"version": "1.104.5", "running": True, "last": "running"}}))))
+TOOLS_ROW("Tailscale").get_by_role("button", name="Reinstall").click()
+sheet = page.locator("dialog[open]")
+check("No restart. The tablet's app keeps running." in sheet.inner_text() and "the sign-in the tablet has" in sheet.inner_text() and ts_ran == [],
+      "Tailscale's install asks first, keeps the sign-in and restarts nothing: %s" % sheet.inner_text())
+sheet.get_by_role("button", name="Reinstall").click()
+page.locator(".k-result", has_text="Tailscale installed").wait_for(timeout=10000)
+check(len(ts_ran) == 1 and ts_ran[0].startswith("install-tailscale"), "Reinstall runs install-tailscale once: %s" % ts_ran)
+page.unroute("**/actions/install-tailscale*")
+for k in ("obsidian", "paprika", "converter", "tailscale"):
     del mine["pieces"][k]
 # Mods is optional: a tablet with neither xovi nor Vellum has no Mods tab, and the tab's address goes to its Overview
 check(page.locator(".tablet-tabs a").all_inner_texts() == ["Overview", "Backups", "reMarkable OS", "Tools"],
