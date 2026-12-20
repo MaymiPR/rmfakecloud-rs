@@ -1025,7 +1025,7 @@ fn the_dispatcher_s_version_is_the_server_s() {
 
 /// The dispatcher as shipped: its number and the sha256 of `tablet/link.sh` as git stores it (LF). Any change to the
 /// script raises the number and sets both here, so two branches cannot ship different scripts under one number.
-const DISPATCHER_PIN: (u32, &str) = (82, "3288f19535e61348704c2246f5945afaf26272274e51cff101bfcc90f2828777");
+const DISPATCHER_PIN: (u32, &str) = (83, "20275812990f332a9162a92347972cdb7053cb602e25fe432c150c3ddca75290");
 
 #[test]
 fn the_dispatcher_s_number_is_pinned_to_its_bytes() {
@@ -5772,7 +5772,7 @@ async fn a_read_that_hangs_is_let_go_within_its_limit() {
     assert_eq!(super::read_within(DEVICE, "os-state", Duration::from_millis(200), async { Ok(7) }).await, Ok(7));
 }
 
-/// The link's agent (dispatcher 82): `facts` is handed to it, only while its sha256 is the one written at its install;
+/// The link's agent (dispatcher 83): `facts` is handed to it, only while its sha256 is the one written at its install;
 /// its output and exit code are the dispatcher's. Without it, or changed, the dispatcher answers itself.
 #[test]
 fn facts_goes_to_the_agent_only_while_it_is_whole_and_to_the_shell_otherwise() {

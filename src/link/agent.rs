@@ -1,5 +1,5 @@
 //! The link's agent (github.com/MaymiPR/rmLink): one static program on the tablet that does the actions the
-//! dispatcher hands it, from dispatcher 82. The dispatcher keeps what repairs the link (status, the agent's own
+//! dispatcher hands it, from dispatcher 83. The dispatcher keeps what repairs the link (status, the agent's own
 //! install, Restore, the trial and the clean-up of a cut-off run), so a tablet without the agent, or with a changed
 //! one, still links again. Until the release the dispatcher answers `facts` itself while the agent is not whole.
 //!
@@ -21,7 +21,7 @@ pub const BUILDS: &[(&str, &str)] = &[
     ("armv7", "5e244d0f3a53b4ea27c46e6b0cab35731919dbc0ba31e4681d44f538b5db1c25"),
 ];
 /// The dispatcher that hands actions to the agent and takes it (`agent-state`, `agent-put`).
-pub const AGENT_DISPATCHER: u32 = 82;
+pub const AGENT_DISPATCHER: u32 = 83;
 /// The largest program this server sends; the dispatcher takes no more.
 const LARGEST: usize = 16 << 20;
 

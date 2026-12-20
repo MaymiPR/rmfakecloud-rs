@@ -93,10 +93,10 @@ etc_units=/etc/systemd/system
 # the run of the dispatcher that holds them masked, by its process id
 owner=/run/homecloud-link.guard
 # the dispatcher's own version: the server asks a tablet with an older one to be linked again
-dispatcher=82
+dispatcher=83
 # an install tried on software it was not tested on: the files it replaces, kept until it is known to work
 trial=/home/root/.homecloud/trial
-# the link's agent (rmLink, from dispatcher 82): one static program that does the actions this script hands it, run
+# the link's agent (rmLink, from dispatcher 83): one static program that does the actions this script hands it, run
 # only while its sha256 is the one written beside it at its install; the one before its last install is kept for
 # agent-back. This script keeps what repairs the link: status, the agent's own install, Restore, the trial, and the
 # clean-up of a run that was cut off.
@@ -912,7 +912,7 @@ case $action in
         self=/home/root/.homecloud/link.sh
         receive "$self" 262144 "$arg"
         head -n 1 "$self.homecloud" | grep -q '^#!/bin/sh' || { rm -f "$self.homecloud"; echo "homecloud-link: that is not a dispatcher" >&2; exit 4; }
-        # the one it replaces is kept beside it (from dispatcher 82), for putting back by hand
+        # the one it replaces is kept beside it (from dispatcher 83), for putting back by hand
         cp -p "$self" "$self.prev" 2>/dev/null
         chmod 700 "$self.homecloud" && mv -f "$self.homecloud" "$self" || exit 4
         echo "homecloud-link dispatcher-put done"
@@ -2765,7 +2765,7 @@ HOOK
         echo "homecloud-link guard $left"
         ;;
     facts)
-        # handed to the link's agent while it is whole (dispatcher 82); answered here otherwise, so the health check
+        # handed to the link's agent while it is whole (dispatcher 83); answered here otherwise, so the health check
         # never waits for it
         agent_ok && hand_off "$@"
         # what the server's readiness and health check read, in one line, beside anything and with no lock: the
@@ -2971,7 +2971,7 @@ HOOK
         fi
         # the cloud patches' token is this server's: it goes with the key
         rm -f /home/root/.config/homecloud/config.qml
-        # with it the agent and the script kept before the last one (from dispatcher 82)
+        # with it the agent and the script kept before the last one (from dispatcher 83)
         grep -q 'command="/home/root/.homecloud/link.sh ' "$keys" 2>/dev/null ||
             { rm -f /home/root/.homecloud/link.sh /home/root/.homecloud/link.sh.prev; rm -rf "${agent%/*}"; }
         echo "homecloud-link unlinked"

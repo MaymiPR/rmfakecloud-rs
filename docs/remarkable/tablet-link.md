@@ -138,7 +138,7 @@ pinned host key and sends its newer dispatcher over that key (from dispatcher 45
 take one, so the link dialog opens to link it with the password. A key the tablet no longer takes, or a host key
 that changed, links from the start.
 
-From dispatcher 82 the tablet also has **the link's agent**, [rmLink](https://github.com/MaymiPR/rmLink): one small
+From dispatcher 83 the tablet also has **the link's agent**, [rmLink](https://github.com/MaymiPR/rmLink): one small
 static program that does the actions the dispatcher hands it, for now `facts`. The server downloads the release it
 pins from GitHub, checks its sha256, and sends it at the first link and at Link again; the dispatcher checks the sum
 again, has the program name it itself, and keeps the one it replaces. Before each action it hands over, the dispatcher
