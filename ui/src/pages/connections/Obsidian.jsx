@@ -1,4 +1,5 @@
-// Obsidian (docs/design/spec.html; the prototype's #obsidian): one page. How the sync is doing, what needs you, what
+// Obsidian (docs/design/spec.html; the prototype's #obsidian): one page. How the sync is doing and the rmObsidian
+// patches on each linked tablet, what needs you, what
 // syncs, when things disagree, what is kept for you, and the rest under Advanced. Every change but Import files is
 // written to the plugin's settings file in the vault, so the plugin and this page agree. The old addresses of its
 // sub-pages open it too.
@@ -14,9 +15,8 @@ import { useLiveReload } from "../../ui/live";
 import useWhileVisible from "../../ui/useWhileVisible";
 import { RMOBSIDIAN, copy, downloadAll, useTablet } from "../../ui/clientFiles";
 import { Button, Empty, Field, Fold, Group, LinkButton, Loading, Notice, PageHead, Row, Select, SetupSteps, Status, Switch } from "../../ui/kit";
-import { tabletPath } from "../../routes";
 import { obsidianState } from "./integrationStates";
-import { Back, Copy, Section, TabletPiece } from "./parts";
+import { Back, Copy, NoTablet, Section, TabletPiece } from "./parts";
 
 const CONFLICT_MODES = {
   ask: "Always ask me",
@@ -315,7 +315,6 @@ export default function Obsidian() {
   const notSynced = st?.notSynced || [];
   const permanent = s && s.deletions.removal === "permanent" && s.deletions.agreed;
   const linked = links || [];
-  const tools = linked.find((l) => l.current);
   const log = [...(st?.log || [])].reverse();
 
   const lists = {
@@ -351,6 +350,9 @@ export default function Obsidian() {
             run: async () => { await act({ type: "sync" }); return { done: "Syncing now" }; },
           }} />
         </Row>
+        {/* the rmObsidian patches: one row per linked tablet, its own block so it moves as one */}
+        {links && linked.length === 0 && <NoTablet title="rmObsidian patches" />}
+        {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="obsidian" client="rmobsidian" title="rmObsidian patches" onDone={() => { load(); loadLinks(); }} />)}
         {s && <Row title="Pause everything" sub="Nothing syncs until you turn this off." keep><Switch label="Pause everything" checked={s.paused} onChange={(v) => change({ paused: v })} /></Row>}
       </Group>
 
@@ -414,16 +416,6 @@ export default function Obsidian() {
           {o.switch && (
             <Fold title="Menu entries on the tablet" sub="Send to vault and Convert, in a document's More menu" meta={o.switch.lastAsked ? <Status mood="ok">Works</Status> : null}>
               <Group>
-                {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="obsidian" client="rmobsidian" what="The menu entries" onDone={() => { load(); loadLinks(); }} />)}
-                {tools ? (
-                  <Row title="Installed as an extra" sub="Install, update and repair them from the tablet's Tools.">
-                    <LinkButton small to={tabletPath(tools.device, "tools")}>Open Tools</LinkButton>
-                  </Row>
-                ) : (
-                  <Row title="No linked tablet" sub="Link a tablet in Devices to install them from here, or put them on by hand.">
-                    <LinkButton small to="/settings/devices">Devices</LinkButton>
-                  </Row>
-                )}
                 {o.switch.lastAsked && <Row title="Last asked" sub={`${when(o.switch.lastAsked.at)}: ${o.switch.lastAsked.what}.`} />}
                 {o.switch.token && (
                   <Row title="Make a new config.qml" sub="The old one stops working at once.">
