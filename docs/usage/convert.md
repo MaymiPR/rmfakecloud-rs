@@ -11,7 +11,7 @@ extension.
 
 Hold a document in the file list, tap **More**, then **Convert to notebook** (on a PDF) or **Convert to PDF** (on a
 notebook). With several documents selected the entry shows when all are of one kind, and converts them one after the
-other in one go; reading a selection of several needs the server's Home cloud patch.
+other in one go; reading a selection of several needs the server's rmfakecloud-rs patch.
 
 - **Convert to notebook** makes a notebook with one page for each PDF page, holding that page's text as typed
   text. A page without text, as a scan has, is blank. The handwriting of each PDF page is on its notebook page, in a
