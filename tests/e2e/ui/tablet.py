@@ -1881,8 +1881,8 @@ page.wait_for_timeout(300)
 check(page.locator(".mods-row:has-text('old-mod')").count() == 0, "what is not kept up stays hidden on its own switch")
 page.get_by_label("Hide unmaintained").uncheck()
 page.wait_for_selector(".mods-row:has-text('old-mod')", timeout=15000)
-check("Does not fit" in page.locator(".mods-row", has_text="old-mod").inner_text() and "Unmaintained" in page.locator(".mods-row", has_text="old-mod").inner_text(),
-      "switched off, what does not fit and is not kept up shows, marked")
+check("Not compatible" in page.locator(".mods-row", has_text="old-mod").inner_text() and "Unmaintained" in page.locator(".mods-row", has_text="old-mod").inner_text(),
+      "switched off, what is not compatible or unmaintained shows, marked")
 page.get_by_label("Compatible only").check()
 page.get_by_label("Hide unmaintained").check()
 # reManager's manner: the views are underlined tabs, Installed with its count; under them the categories, each a
