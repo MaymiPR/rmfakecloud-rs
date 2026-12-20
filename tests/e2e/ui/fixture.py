@@ -15,6 +15,19 @@ def shot(name):
         page.wait_for_timeout(300)
         page.screenshot(path="%s/%s.png" % (shots, name))
 
+def icons_off():
+    # the row icons of each visible list (a kit group of rows), brand tiles and plain icons alike: all on one column
+    # at one size, or the rows whose icon is not
+    return page.evaluate("""() => [...document.querySelectorAll('.k-group, .k-foldg-rows')].filter((g) => g.offsetParent).flatMap((g) => {
+      const icons = [...g.querySelectorAll(':scope > .k-row > .ri, :scope > * > .k-row > .ri')].filter((i) => i.offsetParent).map((i) => {
+        const b = i.getBoundingClientRect(), pic = i.querySelector('svg').getBoundingClientRect();
+        return [i.closest('.k-row').querySelector('.t').innerText.trim().slice(0, 24), Math.round(b.left), Math.round(b.width), Math.round(b.height), Math.round(pic.left - b.left), Math.round(pic.width)];
+      });
+      if (icons.length < 2) return [];
+      const [, l, w, h] = icons[0];
+      return icons.filter(([, l2, w2, h2, inset, pw]) => Math.abs(l2 - l) > 1 || w2 !== w || h2 !== h || (pw >= w2 - 2 ? inset !== 0 : inset < 0 || inset + pw > w2)).map((i) => i.join(' '));
+    })""")
+
 def row(name):
     # a row of a table, or of My files and the trash, which are kit rows
     return page.locator("tr, .doc-row", has_text=name).first

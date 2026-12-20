@@ -194,7 +194,10 @@ switch writes it, and stops or starts `update-engine`), whether `update-engine` 
 is loaded into the running interface, which of xovi, qt-resource-rebuilder, AppLoad, the hash table and Vellum are
 there, their versions from Vellum's package list, the software Vellum was last set up on, the first 128 bytes
 of the hash table, and from dispatcher 78 whether `xochitl.conf` names a sleep screen of its own (`SleepScreenPath`,
-`sleepscreen=custom` or `default`). It runs none of the updater's scripts and changes nothing.
+`sleepscreen=custom` or `default`), and from dispatcher 79 Tailscale's state (`tailscale=up` while
+[`tailscale status`](https://tailscale.com/kb/1080/cli#status) says it runs, which it does only signed in, `down`
+where a `tailscale` program is there but not up, `none` without one). It runs none of the updater's scripts and
+changes nothing.
 
 The hash table (`/home/root/xovi/exthome/qt-resource-rebuilder/hashtab`) is a run of entries, each an 8-byte key, a
 4-byte length and its bytes; one key holds the software the table was built for. **Hashtable** says **Matches**
@@ -461,6 +464,72 @@ never a flag the server keeps:
 answers the line the program says once its service took the change. Both run beside whatever holds the tablet. A
 tablet without the mod answers `installed: false` to the `GET`, and its `PUT` is refused; a dispatcher before 77 is
 told to update.
+
+## Tailscale
+
+Tailscale is a Server package of the link's own: Tailscale's official
+[static programs](https://pkgs.tailscale.com/stable/#static) of the release this server pins (1.104.5), run on the
+state Vellum's Tailscale package uses, `/home/root/.local/var/lib/tailscale`, so a tablet that was signed in stays
+signed in. Nothing of it lives in Vellum's folder, so removing Vellum takes none of it. It starts at each boot by
+itself, from a unit file of its own, whether or not xovi starts.
+
+- **Install** (`install-tailscale`, from dispatcher 79) downloads the archive for the tablet's board (aarch64 for the
+  Paper Pro family, armv7 for reMarkable 1 and 2) from pkgs.tailscale.com, checks it against the sha256 Tailscale
+  publishes beside it, which this server pins, and sends it (`tailscale-file`). The dispatcher pins the same two
+  sums and takes only its own board's. It keeps `tailscaled` and `tailscale` only once each answers `--version` on the
+  tablet; otherwise nothing changes and the Tailscale that runs keeps running.
+- Then `tailscale-setup install` notes the port and tun mode the running daemon has (from its command line, else
+  Vellum's `/home/root/.vellum/etc/default/tailscaled`, else port 41641 and userspace networking) in
+  `/home/root/.homecloud/tailscale/flags`, and writes the hook `/home/root/xovi/scripts/post-start/homecloud-tailscale.sh`,
+  which xovi's start runs at each boot, and the boot unit's file beside the programs. In a unit of its own
+  ([systemd-run](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html)), it stops the daemon that
+  runs, `tailscaled.service`, once, moves the programs into `/home/root/.homecloud/tailscale/bin` and runs the hook,
+  which starts `tailscaled` with `--state`, `--socket`, `--port` and the tun mode
+  ([tailscaled's flags](https://tailscale.com/kb/1278/tailscaled)) as the unit `homecloud-tailscaled`. An update is
+  the same install of a newer pin, and an install again writes the hook again.
+- Once the daemon holds (below), the unit writes its boot unit, `/etc/systemd/system/homecloud-tailscaled.service`:
+  Tailscale's own unit with this folder's paths, after and requiring `home.mount` as Vellum's was, enabled with its
+  link in `multi-user.target.wants`, where Vellum's `tailscaled.service` link is taken away. It is the one file of
+  Tailscale outside `/home/root`. To write it, the system partition is made writable and, on a Paper Pro, `/etc`'s
+  overlay is taken off, as Vellum's `mount-rw` does; then both are put back as they were, as its `mount-restore`
+  does, the overlay with the options `/proc/mounts` gave it. Each is checked in `/proc/mounts` afterwards; what was not
+  put back (`left=etc`, `left=root`) is said in `tailscale-setup state`, and the server says it in words with the
+  way back: a restart of the tablet mounts both as at every boot. Nothing restarts: the daemon that holds runs on, and the file starts it from the next boot. Where the file
+  cannot be written, the daemon runs on, the hook starts it at xovi's start, and the result is `unbooted`, which the
+  server says.
+- The new daemon counts as running only once it holds: where Tailscale was up before, it has to be up again
+  ([`tailscale status`](https://tailscale.com/kb/1080/cli#status)) within a minute; then the unit has to stay active
+  for 5 seconds with the same main process and no restart (`MainPID` and `NRestarts`, from
+  [`systemctl show`](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)). Otherwise the unit puts
+  back what ran before: on an update, the link's earlier programs, kept aside until then; over Vellum's, it takes the
+  hook, the programs and the flags away and starts `tailscaled.service` again. Where Vellum's program is gone while
+  its daemon still runs from the deleted file, the install first keeps a copy of that running program (from
+  `/proc/<pid>/exe`) in `/home/root/.homecloud/tailscale/was`, and the way back starts that copy, with the port and
+  tun mode it ran with, as `homecloud-tailscaled` until the next boot. An install judges whether Tailscale was up
+  with the new `tailscale` program against the running daemon. It notes `restored`, and the server says
+  the tablet runs Tailscale as it was; Vellum's packages stay.
+- Once the link's own runs, Vellum's own `tailscale` and `tailscale-tun` packages, where Vellum lists them, go
+  through Vellum's own removal (`vellum-del`), which keeps what Vellum had for a take back. Their unit is stopped
+  already, so nothing restarts again; the tun mode they ran with is the one the link's own keeps. The package
+  manager never offers either: they are not in its list, Update all leaves them, and an install or update of them by
+  name is refused.
+- A link over Tailscale drops while the daemon restarts; the unit goes on and notes how it went, and the server reads
+  `tailscale-setup state` again over a new connection, every 5 seconds for 4 minutes.
+- **Remove** (`remove-tailscale`) deletes the hook, stops `homecloud-tailscaled` and deletes the boot unit, the
+  programs and the flags. The state stays, so a later install signs in as before. It cuts the way in over the
+  tailnet, as Unlink does, so it runs only on a press, never from the queue.
+- None of them restarts the interface or the tablet.
+- An OS update replaces the system partition and with it the boot unit; everything in `/home/root` stays. Until the
+  unit is written again, the hook starts the daemon at xovi's start. The piece then says `+repair`, and **Install** of
+  the version already there writes the hook and the boot unit again (`tailscale-setup repair`), with no download and
+  no restart of a daemon that runs; where that does not leave it running, the whole install follows. The one case
+  left: after an OS update, on a tablet whose xovi does not start, the daemon does not start until that Install runs,
+  which needs the link over the home network or USB.
+
+Its piece in `pieces` is the version it has (`tailscale=1.104.5`, with `+repair` while its hook or its boot unit is
+gone), `vellum`
+while Vellum's `tailscaled.service` runs a program in Vellum's folder, `none` without either, and `nobuild` on a board
+without a pinned archive. Vellum's is shown as changed: an install puts the link's own in its place on the same state.
 
 ## Safe to do now
 
