@@ -50,11 +50,15 @@ check(guide.locator(".k-setup-steps > li").count() == 3 and guide.locator(".cn-s
 check(page.get_by_role("button", name="Connect", exact=True).count() == 0 and "once the server has these lines" in page.inner_text(".page"),
       "and it offers no Connect yet, saying when it will")
 sent = []
-page.on("request", lambda r: sent.append(r.url) if r.method != "GET" else None)
+def note_sent(r):
+    if r.method != "GET":
+        sent.append(r.url)
+page.on("request", note_sent)
 guide.locator("input[name=setup-id]").fill("my-client-id")
 lines = guide.locator("pre").inner_text()
 check(lines == "RM_GOOGLE_CLIENT_ID=my-client-id\nRM_GOOGLE_CLIENT_SECRET=CHANGE_ME", "the keys typed fill in the .env lines to copy")
 check(not sent, "and they are not sent to the server")
+page.remove_listener("request", note_sent)
 shot("integration-setup")
 add("Slack")
 check(page.locator("input[name=accesstoken]").count() == 1 and page.locator("input[name=channel]").count() == 1, "Slack asks for a bot token and a channel")
@@ -201,10 +205,14 @@ check(page.locator("input[name=password]").input_value() == "" and "Saved" in (p
 page.wait_for_selector(".k-notice.bad", timeout=30000)
 check("refuses the connection" in page.inner_text(".k-notice.bad"), "its page says at the top why it can not connect")
 checks = []
-page.on("request", lambda q: checks.append(q.url) if q.url.endswith("/smb/check") else None)
+def note_nas_check(q):
+    if q.url.endswith("/smb/check"):
+        checks.append(q.url)
+page.on("request", note_nas_check)
 page.locator(".k-notice.bad").get_by_role("button", name="Test again").click()
 page.wait_for_timeout(1500)
 check(len(checks) == 1 and page.locator(".k-notice.bad").count() == 1, "Test again checks the NAS once more and still says why: %s" % checks)
+page.remove_listener("request", note_nas_check)
 shot("connection-nas")
 # saved for another share with the password left empty: refused, so the saved one never goes to another place
 import json as _json

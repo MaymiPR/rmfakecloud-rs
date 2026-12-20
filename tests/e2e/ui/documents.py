@@ -202,13 +202,17 @@ page.get_by_label("Search all documents").fill("")
 
 # the reader
 workers = []
-page.on("request", lambda r: workers.append(r.url) if "pdf.worker" in r.url else None)
+def note_worker(r):
+    if "pdf.worker" in r.url:
+        workers.append(r.url)
+page.on("request", note_worker)
 row("renamed in the browser").get_by_role("link").click()
 page.wait_for_selector(".desk canvas", timeout=20000)
 check(True, "a document opens in the reader")
 w = page.request.get(workers[0]) if workers else None
 check(w is not None and w.status == 200 and "javascript" in w.headers.get("content-type", ""),
       "the reader loads pdf.js's worker from a bundled file: %s" % workers[:1])
+page.remove_listener("request", note_worker)
 shot("reader")
 check(page.locator(".reader-head .k-back").count() == 1 and page.locator(".reader-head h1").inner_text() == "renamed in the browser"
       and page.evaluate("""() => { const mid = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.top + r.height / 2; };
@@ -323,7 +327,9 @@ page.keyboard.press("Space")
 shot("selection")
 row("Into-open").locator("input[type=checkbox]").check()
 got = []
-page.on("download", lambda d: got.append(d.suggested_filename))
+def note_download(d):
+    got.append(d.suggested_filename)
+page.on("download", note_download)
 bar.get_by_role("button", name="Download").click()
 page.locator("dialog").get_by_role("button", name="PDF").click()
 for _ in range(40):
@@ -339,6 +345,7 @@ for _ in range(40):
         break
     page.wait_for_timeout(250)
 check(got[-1:] == ["Into-open.rmdoc"], "Download for one row asks for the format and saves it: %s" % got)
+page.remove_listener("download", note_download)
 # press and hold lifts a row: a card with its icon and name follows the pointer, and the row fades
 box = row("Into-open").locator(".name-cell span").bounding_box()
 page.mouse.move(box["x"] + 5, box["y"] + box["height"] / 2)
@@ -430,12 +437,16 @@ page.evaluate("""async () => { const fd = new FormData(); fd.append('parent', 'r
 spare = [e["id"] for e in page.request.get(base + "/ui/api/documents").json()["Entries"] if e["name"] == "Archived spare"][0]
 page.evaluate("id => fetch('/ui/api/documents/' + id + '/archive', {method: 'POST', headers: {'Content-Type': 'application/json'}})", spare)
 asked_api = []
-page.on("request", lambda r: asked_api.append((r.method, r.url.split("/ui/api/")[-1])) if "/ui/api/archive/" in r.url else None)
+def note_archive_call(r):
+    if "/ui/api/archive/" in r.url:
+        asked_api.append((r.method, r.url.split("/ui/api/")[-1]))
+page.on("request", note_archive_call)
 page.reload()
 page.locator(".k-row", has_text="Archived spare").locator("input[type=checkbox]").check()
 page.locator(".docs-bar").get_by_role("button", name="Trash").click()
 page.wait_for_function("() => ![...document.querySelectorAll('.k-row')].some(r => r.innerText.includes('Archived spare'))", timeout=15000)
 check(asked_api == [("POST", "archive/%s/trash" % spare)], "Trash asks the server once to move it: %s" % asked_api)
+page.remove_listener("request", note_archive_call)
 trash_names = [e["name"] for e in page.request.get(base + "/ui/api/documents").json()["Trash"]]
 check("Archived spare" in trash_names, "an archived document moved to Trash waits in the trash: %s" % trash_names)
 archived = page.locator(".k-row", has_text="renamed in the browser")
@@ -542,8 +553,11 @@ for doc_id, name, file_kind in (("5e5e5e5e-0000-4000-8000-00000000e2f2", "Drawn 
         z.writestr(doc_id + ".content", '{"fileType": "%s", "formatVersion": 2, "cPages": {"pages": [{"id": "p1", "idx": {"value": "ba"}}]}}' % file_kind)
         z.writestr(doc_id + "/p1.rm", ink)
     page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": name + ".rmdoc", "mimeType": "application/zip", "buffer": buf.getvalue()}})
-asked = []
-page.on("request", lambda r: asked.append(r.url) if "/thumbnail" in r.url else None)
+thumbs_asked = []
+def note_thumbnail(r):
+    if "/thumbnail" in r.url:
+        thumbs_asked.append(r.url)
+page.on("request", note_thumbnail)
 page.goto(base + "/documents")
 page.wait_for_selector(".doc-row:has-text('With a first page') .k-pic.on", timeout=15000)
 tile = lambda name: page.locator(".doc-row", has_text=name).first.locator(".ri.thumb").bounding_box()
@@ -558,8 +572,9 @@ drawn = page.request.get(base + "/ui/api/documents/5e5e5e5e-0000-4000-8000-00000
 check(drawn.ok and drawn.headers["content-type"] == "image/svg+xml" and "<path" in drawn.text(),
       "a notebook without a stored picture shows its first page drawn by the server")
 page.wait_for_timeout(1000)
-check(page.locator(".doc-row", has_text="A PDF with no picture").first.locator(".k-pic").count() == 0 and not any("00000000e2f3" in u for u in asked),
-      "a PDF without a stored picture or a file of its own is not asked for a picture and keeps its tile: %s" % asked)
+check(page.locator(".doc-row", has_text="A PDF with no picture").first.locator(".k-pic").count() == 0 and not any("00000000e2f3" in u for u in thumbs_asked),
+      "a PDF without a stored picture or a file of its own is not asked for a picture and keeps its tile: %s" % thumbs_asked)
+page.remove_listener("request", note_thumbnail)
 page.route("**/thumbnail*", lambda r: r.fulfill(status=404, body=""))
 page.reload()
 page.wait_for_selector(".doc-row:has-text('With a first page')", timeout=15000)
@@ -587,7 +602,10 @@ def tiny_pdf(text):
 up = page.request.post(base + "/ui/api/documents/upload", headers=OWN_PAGE, multipart={"parent": "root", "file": {"name": "Page one drawn.pdf", "mimeType": "application/pdf", "buffer": tiny_pdf(b"One")}})
 drawn_pdf = up.json()[0]["ID"]
 files = []
-page.on("request", lambda r: files.append(r.url) if r.url.endswith("/file") else None)
+def note_pdf_file(r):
+    if r.url.endswith("/file"):
+        files.append(r.url)
+page.on("request", note_pdf_file)
 page.goto(base + "/documents")
 page.wait_for_selector(".doc-row:has-text('Page one drawn') .k-pic.on", timeout=20000)
 dark = page.evaluate("""() => { const i = [...document.querySelectorAll('.doc-row')].find(r => r.textContent.includes('Page one drawn')).querySelector('.k-pic');
@@ -600,4 +618,5 @@ files.clear()
 page.reload()
 page.wait_for_selector(".doc-row:has-text('Page one drawn') .k-pic.on", timeout=20000)
 check(not [u for u in files if drawn_pdf in u], "a drawn PDF page is kept: the next visit fetches nothing: %s" % files)
+page.remove_listener("request", note_pdf_file)
 page.request.patch(base + "/ui/api/documents/" + drawn_pdf + "/parent", headers=OWN_PAGE, data={"parent": "trash"})
