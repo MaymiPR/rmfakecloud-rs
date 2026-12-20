@@ -253,7 +253,8 @@ fn info_json(device: &str, i: &LinkInfo) -> Value {
         // made before pairing: it waits for Pair
         "unpaired": unpaired(device),
         // its dispatcher has every action; an older one does Check link and Fetch templates only
-        "current": i.dispatcher >= CURRENT_DISPATCHER,
+        // and, from dispatcher 80, the link's agent of this server's pin: Link again puts it there
+        "current": i.dispatcher >= CURRENT_DISPATCHER && i.installed.get("agent").is_none_or(|a| super::agent::current(a)),
         // xovi-tripletap's version on the tablet, or empty
         "tripletap": i.tripletap,
         // rmObsidian's menu entry and rmPaprika's app on the tablet: a version, "another version", or empty

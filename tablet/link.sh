@@ -93,9 +93,17 @@ etc_units=/etc/systemd/system
 # the run of the dispatcher that holds them masked, by its process id
 owner=/run/homecloud-link.guard
 # the dispatcher's own version: the server asks a tablet with an older one to be linked again
-dispatcher=79
+dispatcher=80
 # an install tried on software it was not tested on: the files it replaces, kept until it is known to work
 trial=/home/root/.homecloud/trial
+# the link's agent (rmLink, from dispatcher 80): one static program that does the actions this script hands it, run
+# only while its sha256 is the one written beside it at its install; the one before its last install is kept for
+# agent-back. This script keeps what repairs the link: status, the agent's own install, Restore, the trial, and the
+# clean-up of a run that was cut off.
+agent=/home/root/.homecloud/agent/rmlink
+# the run that stopped the interface and has not started it again (pid, boot id, start time): a run killed with no
+# trap leaves it, and the next action that takes the lock starts the interface
+stopmark=/run/homecloud-link.stopped
 
 # the room left on the file system of a path, in KiB: the POSIX form, which BusyBox does not wrap, read from the
 # right of the last line, so a device name on a line of its own still gives the number; empty when df cannot say
@@ -259,6 +267,8 @@ alive() {
 # first), then the masks are lifted and the lock let go. A signal, a dropped link (PIPE) included, ends the run
 # through it; it writes nothing to the output, which may be gone.
 finish() {
+    # an agent at work is ended first, and what it held let go
+    end_agent
     if [ -n "${stopped:-}" ]; then
         # a swap this run left open (it was cut off) is finished first, so the interface never starts on a
         # document half swapped
@@ -270,6 +280,7 @@ finish() {
             if xovi; then "$mods" >/dev/null 2>&1; else systemctl start xochitl.service >/dev/null 2>&1; fi
         fi
     fi
+    [ "$(cat "$stopmark" 2>/dev/null)" = "$(me)" ] && rm -f "$stopmark"
     # a Vellum unit ended at its own limit stops Vellum's run first: nothing writes once the lock is let go
     [ -n "$worker" ] && systemctl stop "$vunit-run.service" >/dev/null 2>&1 && rm -f "$vstep.running"
     unguard
@@ -281,8 +292,70 @@ finish() {
 trap finish EXIT
 trap 'exit 1' HUP INT TERM PIPE
 # the interface stopped by this run, and started again
-stop_ui() { stopped=1; systemctl stop xochitl.service 2>/dev/null; }
-started_ui() { stopped=; }
+stop_ui() {
+    stopped=1
+    me >"$stopmark" 2>/dev/null
+    systemctl stop xochitl.service 2>/dev/null
+}
+started_ui() {
+    stopped=
+    rm -f "$stopmark"
+}
+# the agent, whole: its sha256 is the one written beside it at its install
+agent_ok() {
+    [ -x "$agent" ] && [ -f "$agent.sha256" ] && [ "$(sha256sum "$agent" 2>/dev/null | cut -d' ' -f1)" = "$(cat "$agent.sha256")" ]
+}
+# the agent as the server reads it: ok and its sha256, missing, or broken
+agent_state() {
+    if agent_ok; then echo "ok $(cat "$agent.sha256")"; elif [ -e "$agent" ]; then echo broken; else echo missing; fi
+}
+# an action the agent does: handed to it whole, as this run's child, only while it is whole (exit 6 otherwise). This
+# run waits for it; a signal or a dropped link ends this run, and its finish ends the agent first. The agent ends by
+# itself when this run is killed with no trap (its parent's death sends it TERM).
+hand_off() {
+    agent_ok || { echo "homecloud-link: the link's agent is missing or broken; Link again" >&2; exit 6; }
+    # the input stays the agent's: a command started in the background reads nothing otherwise
+    "$agent" "$@" <&0 &
+    child=$!
+    child_id="$child $boot $(sed 's/.*) //' /proc/"$child"/stat 2>/dev/null | cut -d' ' -f20)"
+    wait "$child"
+    code=$?
+    child=
+    after_agent
+    exit "$code"
+}
+# the agent of a run that ends while it works: TERM, up to 10 seconds to stop, then KILL, and waited for, before
+# anything it held is let go
+end_agent() {
+    [ -n "${child:-}" ] || return 0
+    kill -TERM "$child" 2>/dev/null
+    i=0
+    while [ $i -lt 10 ] && [ -e /proc/"$child" ] && [ "$(sed 's/.*) //' /proc/"$child"/stat 2>/dev/null | cut -d' ' -f1)" != Z ]; do
+        sleep 1
+        i=$((i + 1))
+    done
+    kill -KILL "$child" 2>/dev/null
+    wait "$child" 2>/dev/null
+    child=
+    after_agent
+}
+# what the agent held and did not let go, now that it is gone: the masks, an interface it stopped (started, its start
+# counter reset first), the lock; each only while it names the agent
+after_agent() {
+    if [ "$(cat "$owner" 2>/dev/null)" = "$child_id" ]; then
+        # $onfailure is a fixed list of unit names set in this script, split on purpose into one word each
+        # shellcheck disable=SC2086
+        systemctl unmask --runtime $onfailure >/dev/null 2>&1
+        rm -f "$owner"
+    fi
+    if [ "$(cat "$stopmark" 2>/dev/null)" = "$child_id" ]; then
+        rm -f "$stopmark"
+        reset
+        if xovi; then "$mods" >/dev/null 2>&1; else systemctl start xochitl.service >/dev/null 2>&1; fi
+    fi
+    [ "$(cat "$lock" 2>/dev/null)" = "$child_id" ] && rm -f "$lock"
+    child_id=
+}
 # one action that writes or stops the interface at a time on the tablet, whichever server sent it: a second one
 # exits 5; a lock whose run is gone (killed, or before a reboot) is taken over by renaming a fresh lock onto it, in
 # one step, and read back: of two runs that take it over at once, the one whose lock is not there gives way
@@ -613,11 +686,11 @@ case $action in
         os-done | files-list | files-get | files-mkdir | files-rename | files-delete | backup-size | backup | \
         replaced-list | swap-finish | conf-read | system | pieces | configs | vellum-state | vellum-log | clients | guard | \
         steady | restart | unlink | stock | hashtab-rebuild | xovi-debug | vellum-reenable | unpair | facts | \
-        link-keys) least=0 most=0 ;;
+        link-keys | agent-state | agent-back) least=0 most=0 ;;
     keepawake | keepawake-file | keepawake-setup | tailscale-file | tailscale-setup) least=1 most=1 ;;
     code | installer | proxy | tripletap | client-remove | updates | tailnet-ssh | os-check | replaced-restore | \
         conf-restore | vellum-del | trial | dispatcher-put | vellum-uninstall | vellum-install | sleep-screen | \
-        link-keys-drop) least=1 most=1 ;;
+        link-keys-drop | agent-put) least=1 most=1 ;;
     patch | client-file | os-install | os-switch | files-put | vellum-add | vellum-upgrade | rs-proxy) least=1 most=2 ;;
     tripletap-file | restore | conf-set | os-reboot) least=2 most=2 ;;
     *) echo "homecloud-link: not an action of the link" >&2; exit 2 ;;
@@ -676,7 +749,7 @@ fi
 nope() { echo "homecloud-link: $action takes other words" >&2; exit 2; }
 sum_word() { [ ${#1} -eq 64 ] && case $1 in *[!0-9a-f]*) false ;; esac; }
 case $action in
-    dispatcher-put) sum_word "$arg" || nope ;;
+    dispatcher-put | agent-put) sum_word "$arg" || nope ;;
     patch) case $arg in homecloud-3.29.qmd | pairing-3.29.qmd) ;; *) nope ;; esac ;;
     code) case $arg in [a-z][a-z][a-z][a-z][a-z][a-z][a-z][a-z]) ;; *) nope ;; esac ;;
     installer)
@@ -794,7 +867,7 @@ case "$action $arg" in
     "status "* | "proof "* | "templates "* | "program "* | "token "* | "installed "* | "tripletap-version "* | "os-state "* | \
         "files-list "* | "files-get "* | "backup-size "* | "conf-read "* | "system "* | "pieces "* | "configs "* | \
         "vellum-state "* | "vellum-log "* | "clients "* | "guard "* | "steady "* | "tailnet-ssh state" | "replaced-list "* | \
-        "facts " | "link-keys "* | "keepawake "* | "tailscale-setup state") ;;
+        "facts " | "link-keys "* | "keepawake "* | "tailscale-setup state" | "agent-state "*) ;;
     *)
         if [ -n "$worker" ]; then take_over "${HOMECLOUD_PARENT:-}"; else take_lock; fi
         # a trial the tablet's restart cut off (a patch can power the tablet off) is put back by the first action
@@ -805,7 +878,21 @@ case "$action $arg" in
         fi
         # and a put back cut off (a battery gone flat, a run killed) is finished before anything else
         finish_swap
+        # then an interface a run killed with no trap left stopped (its marker names a run that is gone) is started,
+        # its start counter reset first
+        if [ -f "$stopmark" ] && ! alive "$stopmark"; then
+            rm -f "$stopmark"
+            if ! systemctl is-active --quiet xochitl.service 2>/dev/null; then
+                reset
+                if xovi; then "$mods" >/dev/null 2>&1; else systemctl start xochitl.service >/dev/null 2>&1; fi
+            fi
+        fi
         ;;
+esac
+
+# the actions the agent does, handed to it (from dispatcher 80)
+case $action in
+    facts) hand_off "$@" ;;
 esac
 
 case $action in
@@ -830,8 +917,54 @@ case $action in
         self=/home/root/.homecloud/link.sh
         receive "$self" 262144 "$arg"
         head -n 1 "$self.homecloud" | grep -q '^#!/bin/sh' || { rm -f "$self.homecloud"; echo "homecloud-link: that is not a dispatcher" >&2; exit 4; }
+        # the one it replaces is kept beside it (from dispatcher 80), for putting back by hand
+        cp -p "$self" "$self.prev" 2>/dev/null
         chmod 700 "$self.homecloud" && mv -f "$self.homecloud" "$self" || exit 4
         echo "homecloud-link dispatcher-put done"
+        ;;
+    agent-state)
+        echo "homecloud-link agent $(agent_state)"
+        ;;
+    agent-put)
+        # a new agent from the server: at most 16 MiB with the sha256 given, run once to say its own version and that
+        # same sum (a test build says more, and is refused), then put in place by renames; the one it replaces is kept
+        # for agent-back while it is whole
+        { mkdir -p "${agent%/*}" && chmod 700 "${agent%/*}"; } || exit 4
+        free=$(free_kb /home/root/)
+        [ "${free:-0}" -ge 49152 ] || { echo "homecloud-link: /home/root has too little room for the agent" >&2; exit 4; }
+        receive "$agent.new" 16777216 "$arg"
+        chmod 700 "$agent.new.homecloud"
+        said=$("$agent.new.homecloud" self-test 2>/dev/null)
+        # the line is split on purpose into its words, with globbing off (set -f above)
+        # shellcheck disable=SC2086
+        set -- $said
+        if [ $# != 4 ] || [ "$1 $2" != "rmlink ok" ] || [ "$4" != "$arg" ]; then
+            rm -f "$agent.new.homecloud"
+            echo "homecloud-link: that is not the link's agent" >&2
+            exit 4
+        fi
+        if agent_ok; then
+            { mv -f "$agent" "$agent.prev" && mv -f "$agent.sha256" "$agent.prev.sha256"; } || exit 4
+        fi
+        { echo "$arg" >"$agent.sha256.homecloud" && mv -f "$agent.new.homecloud" "$agent" && mv -f "$agent.sha256.homecloud" "$agent.sha256"; } || exit 4
+        echo "homecloud-link agent-put done $3"
+        ;;
+    agent-back)
+        # the agent before the last install back in its place, while it is whole; the one it replaces, while whole,
+        # becomes the one before
+        rm -f "$agent.swap" "$agent.swap.sha256"
+        if [ ! -f "$agent.prev" ] || [ "$(sha256sum "$agent.prev" | cut -d' ' -f1)" != "$(cat "$agent.prev.sha256" 2>/dev/null)" ]; then
+            echo "homecloud-link: there is no earlier agent to go back to" >&2
+            exit 4
+        fi
+        if agent_ok; then
+            { mv -f "$agent" "$agent.swap" && mv -f "$agent.sha256" "$agent.swap.sha256"; } || exit 4
+        fi
+        { mv -f "$agent.prev" "$agent" && mv -f "$agent.prev.sha256" "$agent.sha256"; } || exit 4
+        if [ -f "$agent.swap" ]; then
+            { mv -f "$agent.swap" "$agent.prev" && mv -f "$agent.swap.sha256" "$agent.prev.sha256"; } || exit 4
+        fi
+        echo "homecloud-link agent-back done"
         ;;
     status)
         # the link works: the software version, for the server to check its actions against, this file's, and the
@@ -2273,7 +2406,8 @@ HOOK
             "proxyrs=$(if rs_proxy; then rs_said "$proxy_rs" rmfakecloud-proxy; else echo none; fi)" \
             "tripletaprs=$(if rs_tripletap; then rs_said "$tripletap_rs" xovi-tripletap; else echo none; fi)" \
             "keepawake=$(if [ -x "$keepawake_bin" ]; then rs_said "$keepawake_bin" rmkeepawake; elif [ "$(uname -m)" != aarch64 ]; then echo nobuild; else echo none; fi)" \
-            "tailscale=$(ts_said)"
+            "tailscale=$(ts_said)" \
+            "agent=$(if agent_ok; then cat "$agent.sha256"; elif [ -e "$agent" ]; then echo broken; else echo none; fi)"
         ;;
     configs)
         # each client's config.qml as the tablet has it, for the server to check against what it accepts: the address
@@ -2635,18 +2769,6 @@ HOOK
         fi
         echo "homecloud-link guard $left"
         ;;
-    facts)
-        # what the server's readiness and health check read, in one line, beside anything and with no lock: the
-        # tablet's own battery and whether it charges, its clock, the room under /home/root in KB, and the
-        # interface's starts in this boot's last 10 minutes (a restart starts the count again, as systemd's does)
-        boot_only=-b
-        n=$(recent)
-        c=0
-        [ "$n" -lt 2 ] || c=$(clear_in)
-        [ "$n" -lt 2 ] || [ "$c" -ge 1 ] || c=1
-        b=$(power | tr ' ' /)
-        echo "homecloud-link facts battery=${b:-none} clock=$(date +%s) home-free=$(free_kb /home/root/) starts=$n clear-in=$c"
-        ;;
     steady)
         # whether the interface runs without failing by itself, so the link may start it
         steady
@@ -2839,7 +2961,9 @@ HOOK
         fi
         # the cloud patches' token is this server's: it goes with the key
         rm -f /home/root/.config/homecloud/config.qml
-        grep -q 'command="/home/root/.homecloud/link.sh ' "$keys" 2>/dev/null || rm -f /home/root/.homecloud/link.sh
+        # with it the agent and the script kept before the last one (from dispatcher 80)
+        grep -q 'command="/home/root/.homecloud/link.sh ' "$keys" 2>/dev/null ||
+            { rm -f /home/root/.homecloud/link.sh /home/root/.homecloud/link.sh.prev; rm -rf "${agent%/*}"; }
         echo "homecloud-link unlinked"
         ;;
     link-keys)

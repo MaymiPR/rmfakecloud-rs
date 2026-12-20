@@ -9,6 +9,7 @@
 //! (the bootloader, the partitions, the A/B slots, the update mechanism, the firmware).
 
 pub mod api;
+pub mod agent;
 pub mod proxy;
 pub mod clients;
 pub mod backup;
@@ -48,7 +49,7 @@ pub const DISPATCHER_PATH: &str = "/home/root/.homecloud/link.sh";
 pub const KEYS_PATH: &str = "/home/root/.ssh/authorized_keys";
 /// The dispatcher's version (`dispatcher=` in `tablet/link.sh`), which linking writes; the tests hold the two equal.
 #[cfg(test)]
-pub const DISPATCHER_VERSION: u32 = 79;
+pub const DISPATCHER_VERSION: u32 = 80;
 /// The dispatcher every action works with: 7 writes a file only when its sha256 is the one the server sent (before
 /// it, BusyBox's head without -c left every written file empty), 8 reads the interface for its fonts, 10 lists the
 /// templates again and resets the interface's start limit before each start it causes, 11 installs triple-tap, 12
@@ -115,7 +116,7 @@ pub const DISPATCHER_VERSION: u32 = 79;
 /// longer has 71's `keep-awake` (see [`KEEPAWAKE_DISPATCHER`]), and 78 keeps the Vellum unit's files in a folder of
 /// its own, installs Vellum with its pinned installer (see [`VELLUM_INSTALL_DISPATCHER`]) and says the sleep screen
 /// in `system`, and 79 installs and removes Tailscale as a piece of its own (see [`TAILSCALE_DISPATCHER`]).
-pub const CURRENT_DISPATCHER: u32 = 79;
+pub const CURRENT_DISPATCHER: u32 = 80;
 
 /// From dispatcher 79 the link installs Tailscale's pinned static programs in a folder of its own and runs them as a
 /// unit of its own on Tailscale's state (`tailscale-file`, `tailscale-setup`), and says its version in `pieces`.
@@ -2364,8 +2365,8 @@ impl Links {
         {
             let mut conn = Self::reach(&info).await?;
             conn.key(&key).await?;
-            let dispatcher = match status(&mut conn).await {
-                Ok((_, d, _)) => d,
+            let (dispatcher, board) = match status(&mut conn).await {
+                Ok((_, d, b)) => (d, b),
                 Err(e) => {
                     conn.close().await;
                     return Err(e);
@@ -2378,15 +2379,23 @@ impl Links {
                 }
                 let sum = proxy::sha256(DISPATCHER.as_bytes());
                 let out = conn.run(&format!("dispatcher-put {sum}"), DISPATCHER.as_bytes()).await;
-                conn.close().await;
-                let out = out?;
+                let out = match out {
+                    Ok(o) => o,
+                    Err(e) => {
+                        conn.close().await;
+                        return Err(e);
+                    }
+                };
                 if out.code != Some(0) {
+                    conn.close().await;
                     return Err(LinkError::Failed(format!("the tablet did not take the new dispatcher: {}", out.stderr.trim())));
                 }
                 tracing::info!(target: "audit", "tablet link: device {device}: dispatcher {dispatcher} replaced over the link's key");
-            } else {
-                conn.close().await;
             }
+            // then the link's agent of this server's pin, which the new dispatcher takes
+            let put = put_agent(&mut conn, device, &board).await;
+            conn.close().await;
+            put?;
         }
         self.check_held(device).await
     }
@@ -2462,6 +2471,13 @@ impl Links {
                 return Err(e);
             }
         };
+        // the link's agent, at the first link: a dispatcher written with it has none yet. A tablet left without it
+        // links all the same; its page then says to link again.
+        if !info.linked && dispatcher >= agent::AGENT_DISPATCHER {
+            if let Err(e) = put_agent(&mut conn, device, &board).await {
+                tracing::warn!("tablet link: device {device}: the link's agent was not put on the tablet: {e}");
+            }
+        }
         // triple-tap's version, from a dispatcher that can say
         let tripletap = if dispatcher >= Action::InstallTripletap.needs() { tripletap_version(&mut conn).await } else { None };
         // masks a killed run left behind are cleared by any call of dispatcher 14; noted when it happened
@@ -3481,6 +3497,23 @@ async fn status(conn: &mut Conn) -> Result<(String, u32, String), LinkError> {
     }
     let board = words.collect::<Vec<_>>().join(" ").chars().filter(|c| !c.is_control()).take(64).collect();
     Ok((version, dispatcher, board))
+}
+
+/// The link's agent of this server's pin on the tablet (dispatcher 80 on): sent with `agent-put` unless the tablet
+/// says it has that one, whole. A board the agent has no build for is left without it.
+async fn put_agent(conn: &mut Conn, device: &str, board: &str) -> Result<(), LinkError> {
+    let Some((arch, sum)) = agent::for_board(board) else { return Ok(()) };
+    let said = conn.run("agent-state", b"").await?;
+    if said.stdout.trim() == format!("homecloud-link agent ok {sum}") {
+        return Ok(());
+    }
+    let program = agent::fetch(arch, sum).await.map_err(LinkError::Failed)?;
+    let out = conn.run(&format!("agent-put {sum}"), &program).await?;
+    if out.code != Some(0) || !out.stdout.starts_with("homecloud-link agent-put done") {
+        return Err(LinkError::Failed(format!("the tablet did not take the link's agent: {}", out.stderr.trim().trim_start_matches("homecloud-link: "))));
+    }
+    tracing::info!(target: "audit", "tablet link: device {device}: the link's agent (rmLink {}) put on the tablet", agent::VERSION);
+    Ok(())
 }
 
 /// This server's patches, through the dispatcher.
