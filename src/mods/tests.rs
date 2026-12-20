@@ -858,6 +858,10 @@ async fn the_index_download_stops_at_its_cap() {
 fn pieces(current: &[&str]) -> BTreeMap<&'static str, crate::link::pieces::Piece> {
     let none: BTreeMap<String, String> = ["homecloud", "pairing", "installer", "tripletap", "rmobsidian", "rmpaprika", "sidebar", "converter"].iter().map(|k| (k.to_string(), "none".to_string())).collect();
     let mut states = crate::link::pieces::states(&none, crate::link::CURRENT_DISPATCHER);
+    // the converter as on an image that has it to offer
+    let mut converter = states["tripletap"].clone();
+    converter.state = "none";
+    states.entry("converter").or_insert(converter);
     for name in current {
         if let Some(p) = states.get_mut(*name) {
             p.state = "current";
@@ -870,18 +874,24 @@ fn pieces(current: &[&str]) -> BTreeMap<&'static str, crate::link::pieces::Piece
 fn an_item_brings_the_vellum_packages_it_needs() {
     let p = packages();
     let w = world_of(&p, "3.29.1.0", &base(), &[]);
-    let sel = items::select(&w, &pieces(&[]), &["homecloud-paprika".to_string()], false);
+    let sel = items::select(&w, &pieces(&[]), &["homecloud-converter".to_string()], false);
     assert!(sel.plan.problems.is_empty(), "{:?}", sel.plan.problems);
-    assert_eq!(sel.vellum, ["xovi", "qt-resource-rebuilder", "appload"]);
-    assert_eq!(sel.items.iter().map(|i| i.name).collect::<Vec<_>>(), ["homecloud-paprika"]);
+    assert_eq!(sel.vellum, ["xovi", "qt-resource-rebuilder"]);
+    assert_eq!(sel.items.iter().map(|i| i.name).collect::<Vec<_>>(), ["homecloud-converter"]);
     let names: Vec<&str> = sel.plan.steps.iter().map(|s| s.name.as_str()).collect();
-    for n in ["xovi", "qt-resource-rebuilder", "appload"] {
+    for n in ["xovi", "qt-resource-rebuilder"] {
         assert_eq!(names.iter().filter(|x| **x == n).count(), 1, "{n} once in {names:?}");
     }
-    assert!(sel.plan.steps.iter().any(|s| s.name == "appload" && s.why == "rmPaprika app needs it"), "{:?}", sel.plan.steps);
-    // the first mod on a tablet never asked offers triple-tap; answered, it is not offered again
-    assert!(sel.offer_tripletap);
-    assert!(!items::select(&w, &pieces(&[]), &["homecloud-paprika".to_string()], true).offer_tripletap);
+    assert!(sel.plan.steps.iter().any(|s| s.name == "qt-resource-rebuilder" && s.why == "Convert needs it"), "{:?}", sel.plan.steps);
+    // a mod that loads into the interface recommends triple-tap, ticked the first time; answered, it is still
+    // recommended, left for the owner to tick; on a tablet with triple-tap it is not
+    assert!(sel.offer_tripletap && sel.tripletap_ticked);
+    let again = items::select(&w, &pieces(&[]), &["homecloud-converter".to_string()], true);
+    assert!(again.offer_tripletap && !again.tripletap_ticked);
+    assert!(!items::select(&w, &pieces(&["tripletap"]), &["homecloud-converter".to_string()], false).offer_tripletap);
+    // a Vellum package that loads into the interface recommends it too
+    let sel = items::select(&w, &pieces(&[]), &["appload".to_string()], true);
+    assert!(sel.offer_tripletap, "{sel:?}");
 }
 
 #[test]
@@ -889,50 +899,51 @@ fn several_names_make_one_plan() {
     let p = packages();
     let have = [base(), vec![("xovi", "0.3.3-r3")]].concat();
     let w = world_of(&p, "3.29.1.0", &have, &["xovi"]);
-    let names = ["homecloud-tripletap", "homecloud-obsidian", "qt-resource-rebuilder", "homecloud-obsidian"].map(String::from);
+    let names = ["homecloud-tripletap", "homecloud-converter", "qt-resource-rebuilder", "homecloud-converter"].map(String::from);
     let sel = items::select(&w, &pieces(&[]), &names, false);
     assert!(sel.plan.problems.is_empty(), "{:?}", sel.plan.problems);
     // what is installed is not planned again; a name asked twice is one
     assert_eq!(sel.vellum, ["qt-resource-rebuilder"]);
     // triple-tap goes after the mods it brings back, and with it chosen there is no offer
-    assert_eq!(sel.items.iter().map(|i| i.name).collect::<Vec<_>>(), ["homecloud-obsidian", "homecloud-tripletap"]);
+    assert_eq!(sel.items.iter().map(|i| i.name).collect::<Vec<_>>(), ["homecloud-converter", "homecloud-tripletap"]);
     assert!(!sel.offer_tripletap);
-    // an installed item is said, a mod already there means no offer, and a name that is no package is refused
-    let sel = items::select(&w, &pieces(&["obsidian"]), &["homecloud-obsidian".to_string(), "homecloud-pages".to_string(), "../x".to_string(), "homecloud-x".to_string()], false);
+    // an installed item is said, and a name that is no package is refused
+    let sel = items::select(&w, &pieces(&["converter"]), &["homecloud-converter".to_string(), "../x".to_string(), "homecloud-x".to_string()], false);
     assert!(sel.plan.problems.iter().any(|p| p == "homecloud-x is not one of this server's pieces"), "{:?}", sel.plan.problems);
-    assert!(sel.plan.problems.iter().any(|p| p == "Send to vault is installed"), "{:?}", sel.plan.problems);
+    assert!(sel.plan.problems.iter().any(|p| p == "Convert is installed"), "{:?}", sel.plan.problems);
     assert!(sel.plan.problems.iter().any(|p| p.contains("not a package name")), "{:?}", sel.plan.problems);
-    assert!(!sel.offer_tripletap);
 }
 
 #[test]
-fn keep_awake_is_offered_alone_with_its_battery_line_and_no_restart() {
+fn only_convert_and_triple_tap_install_from_mods() {
     let p = packages();
     let w = world_of(&p, "3.29.1.0", &base(), &[]);
-    let names = ["homecloud-keepawake".to_string()];
-    // with no release of it pinned on this server, it is not offered
-    let mut st = pieces(&[]);
-    let mut k = st.values().next().unwrap().clone();
-    k.state = "unavailable";
-    st.insert("keepawake", k);
-    let sel = items::select(&w, &st, &names, false);
-    assert!(sel.plan.problems.iter().any(|p| p == "Keep awake is not offered by this server for this tablet"), "{:?}", sel.plan.problems);
-    // offered, it needs nothing of Vellum's, offers no triple-tap, restarts nothing and says what it costs
-    st.get_mut("keepawake").unwrap().state = "none";
-    let sel = items::select(&w, &st, &names, false);
-    assert!(sel.plan.problems.is_empty() && sel.vellum.is_empty() && sel.plan.steps.is_empty(), "{sel:?}");
-    assert!(!sel.offer_tripletap && !sel.plan.restart);
-    let it = sel.items[0];
-    assert!(!it.restarts && it.note == Some("The tablet stays unlocked and uses battery while this is on."));
-    let row = items::rows(&st).into_iter().find(|r| r["name"] == "homecloud-keepawake").unwrap();
-    assert_eq!((row["title"].as_str(), row["state"].as_str(), row["repair"].as_bool()), (Some("Keep awake"), Some("none"), Some(false)));
-    // a software update took its files: the row says so
-    let mut k = st["keepawake"].clone();
-    k.state = "current";
-    k.repair = true;
-    st.insert("keepawake", k);
-    let row = items::rows(&st).into_iter().find(|r| r["name"] == "homecloud-keepawake").unwrap();
-    assert_eq!((row["state"].as_str(), row["repair"].as_bool()), (Some("installed"), Some(true)));
+    // the Server packages Mods lists: Convert and Triple-tap, never what a connection or the Tools tab installs
+    let listed: Vec<&str> = items::listed().map(|i| i.name).collect();
+    assert_eq!(listed, ["homecloud-tripletap", "homecloud-converter"]);
+    let rows: Vec<String> = items::rows(&pieces(&[])).iter().map(|r| r["name"].as_str().unwrap().to_string()).collect();
+    assert_eq!(rows, listed);
+    for name in ["homecloud-obsidian", "homecloud-paprika", "homecloud-keepawake", "homecloud-pages"] {
+        let sel = items::select(&w, &pieces(&[]), &[name.to_string()], false);
+        assert!(sel.items.is_empty() && sel.plan.problems.iter().any(|p| p.contains("not from Mods")), "{name}: {:?}", sel.plan.problems);
+    }
+    // the others stay known for the update plan
+    assert!(["homecloud-obsidian", "homecloud-paprika", "homecloud-keepawake", "homecloud-pages"].iter().all(|n| items::item(n).is_some()));
+}
+
+#[test]
+fn an_installed_server_package_goes_on_again_only_to_repair_it() {
+    let p = packages();
+    let w = world_of(&p, "3.29.1.0", &base(), &[]);
+    let tap = ["homecloud-tripletap".to_string()];
+    let mut have = pieces(&["tripletap"]);
+    let sel = items::select(&w, &have, &tap, false);
+    assert!(sel.items.is_empty() && sel.plan.problems.iter().any(|p| p.ends_with("is installed")), "{:?}", sel.plan.problems);
+    // a software update took what it put outside the tablet's home: installed again, it repairs it
+    have.get_mut("tripletap").unwrap().repair = true;
+    let sel = items::select(&w, &have, &tap, false);
+    assert!(sel.plan.problems.is_empty(), "{:?}", sel.plan.problems);
+    assert_eq!(sel.items.iter().map(|i| i.name).collect::<Vec<_>>(), ["homecloud-tripletap"]);
 }
 
 #[test]
@@ -946,7 +957,7 @@ fn an_items_restart_is_the_links() {
 fn the_items_list_says_their_state() {
     let rows = items::rows(&pieces(&["tripletap"]));
     let state = |n: &str| rows.iter().find(|r| r["name"] == n).unwrap()["state"].as_str().unwrap().to_string();
-    assert_eq!((state("homecloud-tripletap").as_str(), state("homecloud-obsidian").as_str()), ("installed", "none"));
+    assert_eq!((state("homecloud-tripletap").as_str(), state("homecloud-converter").as_str()), ("installed", "none"));
     assert!(rows.iter().all(|r| r["source"] == items::SOURCE));
     // before the link's first read nothing is known
     assert!(items::rows(&BTreeMap::new()).iter().all(|r| r["state"] == "unknown"));
