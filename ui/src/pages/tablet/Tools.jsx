@@ -364,7 +364,9 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
                   {(press) => <Button small variant="quiet" disabled={busy} onClick={() => {
                     setRemoveMods(false);
                     setVellumHas(null);
-                    apiService.modsTablet(id).then((t) => setVellumHas((t.rows || []).filter((m) => m.installed && m.source !== "homecloud").map((m) => m.title || m.name))).catch(() => {});
+                    // read only where mods are added on this server: elsewhere it has no list of the tablet's packages
+                    apiService.mods().then((m) => m.added && apiService.modsTablet(id))
+                      .then((t) => t && setVellumHas((t.rows || []).filter((m) => m.installed && m.source !== "homecloud").map((m) => m.title || m.name))).catch(() => {});
                     press();
                   }}>Uninstall</Button>}
                 </Action>

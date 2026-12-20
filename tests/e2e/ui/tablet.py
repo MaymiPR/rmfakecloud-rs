@@ -900,6 +900,8 @@ removed = []
 page.route("**/actions/vellum-uninstall*", lambda r: (removed.append(r.request.url.split("/actions/")[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 0, "output": "removed"}))))
 # what removing Vellum takes with it, named from the packages it installed: their programs live in its folder
 vellum_tab = re.compile(r"/ui/api/mods/tablets/[^/?]+(\?.*)?$")
+mods_added = re.compile(r"/ui/api/mods$")
+page.route(mods_added, lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"added": True, "tablets": []})))
 page.route(vellum_tab, lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"rows": [
     {"name": "tailscale", "installed": "1.104.5-r1"}, {"name": "xovi", "installed": "0.3.3-r3"}, {"name": "appload", "installed": ""},
     {"name": "homecloud-converter", "title": "Convert", "installed": "1.0", "source": "homecloud"}]})))
@@ -922,6 +924,7 @@ check(removed == ["vellum-uninstall-all?confirmed=vellum-uninstall-all"], "confi
 page.locator("dialog[open]").get_by_role("button", name="Close").click()
 page.unroute("**/actions/vellum-uninstall*")
 page.unroute(vellum_tab)
+page.unroute(mods_added)
 # the health check heads the Tools tab too; a fix there brings its own row into view and runs nothing
 healthy = []
 page.route("**/ui/api/tablets/*/health", lambda r: (healthy.append(r.request.method), r.fulfill(status=200, content_type="application/json", body=json.dumps({"checkedAt": "2026-12-18T10:00:00Z", "problems": [
