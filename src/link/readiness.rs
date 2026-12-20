@@ -84,7 +84,7 @@ impl Links {
     pub fn running(&self, device: &str) -> Option<String> {
         let job = self.jobs.lock().unwrap().get(device).filter(|j| j.ended.is_empty()).map(|j| match j.kind {
             "backup" => "a backup",
-            "restore" => "a put back",
+            "restore" => "a restore",
             "os-install" => "a software install",
             _ => "a job",
         });

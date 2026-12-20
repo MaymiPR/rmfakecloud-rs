@@ -47,7 +47,7 @@ changes on the tablet. On a tablet that is asleep or away, the Mods tab asks an 
 last read and says so; an install, and a removal that another installed package needs, are asked only once the tablet
 answers.
 
-These never wait, and run only on a press of their own: Unlink, Forget this tablet, Unpair, Put back, installing a
+These never wait, and run only on a press of their own: Unlink, Forget this tablet, Unpair, Restore, installing a
 software version, switching the software slot, and restarting the tablet.
 
 ## Update everything
