@@ -411,25 +411,40 @@ read = page.locator(".pk-status .k-row").first.inner_text()
 check("2 in the pantry" in read and "1 to buy on Groceries" in read, "the Paprika page says what it read in one line: " + read.replace("\n", ", "))
 shot("paprika")
 check(icons_off() == [], "the Paprika page's row icons, its brand tile with them, are on one column at one size: %s" % icons_off())
-check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["How often", "Account"], "under the status, two sections: how often and the account")
+check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Settings"] and page.locator(".pk-status .k-row").first.get_by_role("button", name="Sync now").count() == 1
+      and "Connected" in page.locator(".pk-status .k-row").first.inner_text(),
+      "built as the Obsidian page: the status with Connected and Sync now, then Settings")
+check(page.locator(".k-pagehead p").count() == 0, "the page has no lead sentence")
 app_row = page.locator(".pk-status .k-row", has_text="rmPaprika app")
 check("No linked tablet" in app_row.inner_text() and app_row.get_by_role("link", name="Devices").count() == 1, "with no linked tablet, the rmPaprika app row says so and links Devices")
 check(page.get_by_role("switch").count() == 0 and page.locator("input[name=paprikafolder]").count() == 0 and not re.search(r"\bpen\b|handwrit", page.locator(".page").inner_text()), "the page offers neither a document in the library nor anything about handwriting")
-fold = page.locator("details.k-fold", has_text="Without a linked tablet")
-check(fold.get_attribute("open") is not None, "with no linked tablet and no key yet, the way by hand is open")
-check([h.strip() for h in fold.locator(".k-setup-steps > li > h3").all_inner_texts()] == ["Download the app", "Download config.qml", "Copy both to the tablet", "Open it"], "the app is put on by hand in four steps")
-app = fold.get_by_role("link", name="Download rmPaprika")
-check("/MaymiPR/rmPaprika/releases/download/" in app.get_attribute("href") and app.get_attribute("href").endswith("-remarkable.zip"), "the app is offered from the release this server is made for")
+# a failed sync: one plain sentence, the server's own words folded under Details
+def failing(route):
+    r = route.fetch()
+    body = r.json()
+    body.setdefault("status", {})["error"] = "HTTP 502 from the Paprika api"
+    route.fulfill(response=r, body=json.dumps(body))
+page.route(re.compile(r"/ui/api/paprika$"), failing)
+page.reload()
+sync_failed = page.locator(".k-notice", has_text="The last sync failed")
+sync_failed.wait_for(timeout=15000)
+check("Sync now tries again" in sync_failed.inner_text() and sync_failed.locator("details pre").is_hidden() and "HTTP 502" in sync_failed.locator("details pre").text_content(),
+      "a failed sync says what to do in one sentence and folds the server's words under Details")
+page.unroute(re.compile(r"/ui/api/paprika$"))
+page.reload()
+page.wait_for_selector(".pk-status .k-dot.ok", timeout=30000)
+page.locator("#pk-account .k-foldg-head").click()
+by_hand = page.locator(".k-row", has_text="Without a linked tablet")
+by_hand.wait_for(timeout=15000)
+steps = by_hand.get_by_role("link", name="Steps").get_attribute("href")
+check(steps.endswith("/docs/usage/paprika.md#without-a-linked-tablet") and page.locator("pre[aria-label=Commands]").count() == 0 and "scp " not in page.inner_text("body"),
+      "the way by hand is in the documentation, one link from the page, and no lines to paste are on it")
 with page.expect_download() as saved:
-    fold.get_by_role("button", name="Download config.qml").click()
+    by_hand.get_by_role("button", name="Download config.qml").click()
 qml = open(saved.value.path(), encoding="utf-8").read()
 page.wait_for_selector("pre[aria-label=Key]", timeout=15000)
 token = page.locator("pre[aria-label=Key]").inner_text().strip()
 check(len(token) == 40 and ('property string token: "%s"' % token) in qml and ('property string url: "%s/paprika"' % base) in qml, "config.qml for the app is downloaded, with this server's address and a key shown once")
-commands = page.inner_text("pre[aria-label=Commands]")
-check(commands.startswith("tar -xf "), "the Paprika commands start with the command itself")
-check("Paprika in the sidebar" in fold.inner_text(), "both ways to open the app are named: AppLoad and the sidebar entry")
-check("scp config.qml root@10.11.99.1:/home/root/.config/rmpaprika/config.qml" in commands and "scp -r rmpaprika root@10.11.99.1:/home/root/xovi/exthome/appload/" in commands, "the page gives the commands that put the app and its config.qml on the reMarkable")
 check(page.get_by_role("button", name="New key").count() == 0 and "Make a new key" not in page.inner_text("body"),
       "once a key is made, the page offers no row to make a new one: disconnecting and connecting again does")
 state = page.request.get(base + "/paprika/api/state", headers={"Authorization": "Bearer " + token})
@@ -437,21 +452,30 @@ check(state.ok and [s["key"] for s in state.json()["sections"]] == ["pantry", "L
 check(page.request.get(base + "/paprika/api/state", headers={"Authorization": "Bearer " + "x" * 40}).status == 401, "another token does not")
 added = page.request.post(base + "/paprika/api/add", headers={"Authorization": "Bearer " + token}, data={"list": "pantry", "name": "Olives"})
 check(added.ok and "Olives" in [i["text"] for g in added.json()["state"]["sections"][0]["groups"] for i in g["items"]], "an item typed in the app goes into the pantry")
-# how often: the one select each
+# how often: the one select each, in its fold
+page.locator("#pk-often .k-foldg-head").click()
 page.locator("button[name='While the app is closed']").click()
 page.locator("[role=listbox] [role=option]", has_text="Never").click()
 page.wait_for_selector("text=Saved", timeout=15000)
 page.reload()
+page.locator("#pk-often .k-foldg-head").click()
 page.wait_for_selector("button[name='While the app is closed']", timeout=30000)
 check("Never" in page.inner_text("button[name='While the app is closed']"), "the pace is kept")
-# disconnecting asks first, and says the app on the tablet stops until it gets a new key
+# disconnecting is under Advanced, last; it asks first, and says the app on the tablet stops until it gets a new key
+page.locator("#pk-advanced .k-foldg-head").click()
+check(page.locator(".k-row", has_text="Heartbeat address").count() == 1, "the heartbeat is under Advanced, named as on the Obsidian page")
 page.get_by_role("button", name="Disconnect", exact=True).click()
 check("Install or Repair gives it a new key" in page.inner_text("dialog"), "disconnecting asks first and says the app stops until Install or Repair gives it a new key")
 page.locator("dialog").get_by_role("button", name="Cancel").click()
 page.set_viewport_size({"width": 375, "height": 800})
 wide = page.evaluate("() => document.documentElement.scrollWidth")
 check(wide <= 375, "the Paprika page fits a 375 px phone: %d" % wide)
-squeezed = page.evaluate("() => [...document.querySelectorAll('.k-row .main')].filter((m) => m.getBoundingClientRect().width < 150).length")
+# every fold open in turn: a row in a closed fold has no width
+squeezed = 0
+for fid in ("pk-often", "pk-account", "pk-advanced"):
+    if page.locator("#%s .k-foldg-head" % fid).get_attribute("aria-expanded") != "true":
+        page.locator("#%s .k-foldg-head" % fid).click()
+    squeezed += page.evaluate("() => [...document.querySelectorAll('.k-row .main')].filter((m) => m.offsetParent && m.getBoundingClientRect().width < 150).length")
 check(squeezed == 0, "on a phone no Paprika row squeezes its text: %d" % squeezed)
 padded = page.evaluate("() => [...document.querySelectorAll('.k-row .main')].filter((m) => m.getBoundingClientRect().height > [...m.children].reduce((a, c) => a + c.getBoundingClientRect().height, 0) + 16).length")
 check(padded == 0, "on a phone no row has blank space under its text: %d" % padded)
@@ -465,7 +489,11 @@ check("cook@example.com" in pk.inner_text() and pk.locator(".k-dot.ok").count() 
       "Connections lists Paprika with its account and how it is doing, a dot and a word: " + pk.inner_text())
 pk.click()
 page.wait_for_url("**/connections/paprika", timeout=15000)
+page.locator("#pk-advanced .k-foldg-head").click()
 page.get_by_role("button", name="Disconnect").click()
+# a change still on its way to Paprika is lost: the dialog then asks for a tick
+if page.locator("dialog .k-require input").count():
+    page.locator("dialog .k-require input").check()
 page.locator("dialog").get_by_role("button", name="Disconnect").click()
 page.wait_for_url("**/connections", timeout=15000)
 page.wait_for_selector("text=No connections yet", timeout=15000)
