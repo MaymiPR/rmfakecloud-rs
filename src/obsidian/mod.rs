@@ -285,6 +285,19 @@ impl Manager {
         });
     }
 
+    /// Each running account's last good pass, for the server's health: its account, how long ago (seconds, none
+    /// before the first) and the error it shows now.
+    pub fn last_passes(&self) -> Vec<Value> {
+        let mut out: Vec<Value> = self
+            .runners
+            .lock()
+            .values()
+            .map(|r| json!({"account": r.uid, "secondsAgo": r.last_ok.lock().map(|t| t.elapsed().as_secs()), "error": r.error.lock().clone()}))
+            .collect();
+        out.sort_by(|a, b| a["account"].as_str().cmp(&b["account"].as_str()));
+        out
+    }
+
     fn launch(self: &Arc<Self>, uid: &str) {
         let r = Arc::new(Runner::new(uid));
         if let Some(old) = self.runners.lock().insert(uid.to_string(), r.clone()) {
@@ -327,7 +340,7 @@ impl Manager {
                             *guard = Some(e);
                         }
                         Err(e) => {
-                            *r.error.lock() = Some(format!("the vault cannot be reached: {e}"));
+                            *r.error.lock() = Some(format!("the vault cannot be reached: {}", crate::kept::error_words(&e)));
                             drop(guard);
                             tokio::select! { _ = r.wake.notified() => {}, _ = tokio::time::sleep(Duration::from_secs(60)) => {} }
                             continue;
@@ -364,7 +377,8 @@ impl Manager {
                         }
                     }
                     Err(err) => {
-                        *r.error.lock() = Some(format!("{err:#}"));
+                        // kept as it may be shown: a JSON error by its kind and place, never the value it met
+                        *r.error.lock() = Some(crate::kept::error_words(&err));
                         e.failed(&err).await;
                     }
                 }

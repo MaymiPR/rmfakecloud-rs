@@ -2967,33 +2967,50 @@ async fn vellum_actions_run_through_the_link_with_their_names_checked_first() {
 }
 
 #[tokio::test]
-async fn the_converter_is_installed_from_the_image_and_removed() {
+async fn the_converter_is_installed_from_the_pinned_build_in_the_image_and_removed() {
     let data = tempfile::tempdir().unwrap();
     let links = Links::new(data.path());
     let (address, state) = tablet_with(host_key(3), "SSH-2.0-dropbear_2025.89", false, DISPATCHER_VERSION).await;
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
-    // an image without the program refuses before anything is written
-    super::converter::set_program(Some(data.path().join("no-such-program")));
-    assert!(matches!(links.run(DEVICE, Action::InstallConverter, &Input::default()).await.unwrap_err(), LinkError::Refused(e) if e.contains("no rm-convert")));
+    // the image's folder, and a pin of the files the test writes there
+    let built = data.path().join("rmconverter");
+    std::fs::create_dir(&built).unwrap();
+    let files: [(&str, &[u8]); 4] = [("rm-convert-aarch64", b"made up aarch64 program"), ("rm-convert-armv7", b"made up armv7 program"), ("rm-convert.sh", b"made up hook"), ("rm-convert-3.29.qmd", b"made up patch")];
+    let mut pin = "# commit 0123456789abcdef0123456789abcdef01234567\n".to_string();
+    for (name, d) in files {
+        pin += &format!("{}  {name}\n", super::proxy::sha256(d));
+    }
+    super::converter::set_for_test(Some((Box::leak(pin.into_boxed_str()), built.clone())));
+    let states = |s: &str| super::pieces::states(&[("converter".to_string(), s.to_string())].into_iter().collect(), DISPATCHER_VERSION).get("converter").map(|p| (p.state, p.installed.clone()));
+    let old = super::proxy::sha256(b"the program an older server's image held");
+    // an image without the build refuses before anything is written, and offers no row to a tablet without it
+    assert!(matches!(links.run(DEVICE, Action::InstallConverter, &Input::default()).await.unwrap_err(), LinkError::Refused(e) if e.contains("no rmConverter build")));
+    assert_eq!(states("none"), None);
+    // a file that is not the one pinned is refused, and nothing is written
+    for (name, d) in files {
+        std::fs::write(built.join(name), d).unwrap();
+    }
+    std::fs::write(built.join("rm-convert.sh"), b"a hook someone changed").unwrap();
+    assert!(matches!(links.run(DEVICE, Action::InstallConverter, &Input::default()).await.unwrap_err(), LinkError::Refused(e) if e.contains("rm-convert.sh") && e.contains("checksum")));
     assert!(state.lock().clients.is_empty());
-    let program = data.path().join("rm-convert");
-    std::fs::write(&program, b"made up program").unwrap();
-    super::converter::set_program(Some(program));
+    std::fs::write(built.join("rm-convert.sh"), b"made up hook").unwrap();
+    // the program of the tablet's board, the hook and the patch
+    assert_eq!(super::converter::files("reMarkable 2.0").unwrap()[0], "rm-convert-armv7");
+    assert!(super::converter::files("a board no one makes").is_none());
     let done = links.run(DEVICE, Action::InstallConverter, &Input::default()).await.unwrap();
-    let ours = super::proxy::sha256(b"made up program");
-    assert_eq!((done["converter"].as_str(), done["mods"].as_bool()), (Some(&ours[..8]), Some(true)));
+    assert_eq!((done["converter"].as_str(), done["mods"].as_bool()), (Some("01234567"), Some(true)));
     {
         let st = state.lock();
-        let names: Vec<_> = st.clients.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, ["rm-convert/rm-convert", "rm-convert/rm-convert.sh", "rm-convert/rm-convert-3.29.qmd"]);
-        assert_eq!((st.clients[0].1.as_slice(), st.clients[1].1.as_slice()), (&b"made up program"[..], super::converter::HOOK.as_bytes()));
+        let sent: Vec<_> = st.clients.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        assert_eq!(sent, [("rm-convert/rm-convert", &b"made up aarch64 program"[..]), ("rm-convert/rm-convert.sh", b"made up hook"), ("rm-convert/rm-convert-3.29.qmd", b"made up patch")]);
         assert_eq!(st.restarted, 1);
     }
     assert!(Action::InstallConverter.plan().check().is_ok() && Action::RemoveConverter.plan().check().is_ok(), "everything it writes or removes is under /home/root");
-    // the row: the program's sum against the image's
-    let states = |s: &str| super::pieces::states(&[("converter".to_string(), s.to_string())].into_iter().collect(), DISPATCHER_VERSION).get("converter").map(|p| p.state);
-    assert_eq!((states("none"), states(&ours), states(&"a".repeat(64))), (Some("none"), Some("current"), Some("update")));
+    // the row: either board's pinned program is current; any other, such as an older image's, is an update
+    let (a, b) = (super::proxy::sha256(files[0].1), super::proxy::sha256(files[1].1));
+    assert_eq!((states("none").map(|s| s.0), states(&a).map(|s| s.0), states(&b).map(|s| s.0)), (Some("none"), Some("current"), Some("current")));
+    assert_eq!(states(&old), Some(("update", old[..8].to_string())));
     // removed: the files and the unit by the dispatcher, then a restart
     let done = links.run(DEVICE, Action::RemoveConverter, &Input::default()).await.unwrap();
     assert_eq!(done["removed"].as_bool(), Some(true));
@@ -3001,10 +3018,7 @@ async fn the_converter_is_installed_from_the_image_and_removed() {
         let st = state.lock();
         assert_eq!((st.removed.last().map(String::as_str), st.restarted), (Some("rm-convert"), 2));
     }
-    // a server without the program shows no row for a tablet without it
-    super::converter::set_program(Some(data.path().join("no-such-program")));
-    assert_eq!(states("none"), None);
-    super::converter::set_program(None);
+    super::converter::set_for_test(None);
 }
 
 /// A tar entry as the tests make them: a header named `name`, of `kind`, with `data`, padded.
