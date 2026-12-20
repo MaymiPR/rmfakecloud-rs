@@ -146,7 +146,7 @@ before = docs_only()
 check(page.locator(".docs-list .doc-row.k-row").count() == len(names()) and page.locator(".docs-list table").count() == 0 and before == sorted(before, key=str.lower) and folders_first(),
       "My files lists kit rows, no table, folders first and then by name: %s" % before)
 sort_by = lambda label: (page.get_by_role("button", name=re.compile("^Sort by")).click(), page.get_by_role("option", name=label, exact=True).click(),
-                         page.wait_for_function("(l) => document.querySelector('.docs-bar-tools .select').innerText.trim() === l", arg=label, timeout=5000))
+                         page.wait_for_function("(l) => document.querySelector('.docs-bar-end .select').innerText.trim() === l", arg=label, timeout=5000))
 sort_by("Size")
 check(folders_first() and sorted(docs_only()) == sorted(before), "Sort by Size keeps every row and the folders first: %s" % docs_only())
 sort_by("Files")
@@ -246,9 +246,10 @@ check(True, "a deleted document waits in the trash")
 shot("trash")
 page.set_viewport_size({"width": 375, "height": 800})
 check("Deleted here or on the tablet" not in page.inner_text("main"), "the trash has no explaining line under its tab")
-trash_bar = page.locator(".docs-bar-acts > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim())")
-check(page.evaluate("document.documentElement.scrollWidth") <= 375 and trash_bar == ["Put back", "Delete forever"],
-      "at 375 px the trash fits the width, with Put back and Delete forever and no Empty trash: %s" % trash_bar)
+trash_bar = page.locator(".docs-bar-sizer > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim() || b.getAttribute('aria-label'))")
+check(page.evaluate("document.documentElement.scrollWidth") <= 375 and trash_bar == ["Put back", "Delete forever", "More"]
+      and page.locator(".docs-bar-acts").get_by_role("button", name="Put back").is_visible(),
+      "at 375 px the trash fits the width, with Put back and Delete forever (in More when narrow) and no Empty trash: %s" % trash_bar)
 page.goto(base + "/documents")
 page.get_by_role("button", name="New folder").wait_for(timeout=15000)
 check(page.get_by_role("button", name="New folder").inner_text().strip() == "New folder" and page.evaluate("document.documentElement.scrollWidth") <= 375 and page.locator(".crumbs").count() == 0 and page.get_by_role("heading", name="My files").count() == 1,
@@ -257,6 +258,9 @@ check(page.locator(".doc-row").evaluate_all("rs => rs.every(r => r.getBoundingCl
       and page.locator(".docs-bar").bounding_box()["x"] + page.locator(".docs-bar").bounding_box()["width"] <= 375
       and page.locator(".docs-bar").get_by_role("button", name="More", exact=True).is_visible(),
       "at 375 px every row fits with its tick, and the bar fits with what does not fit in More")
+check(page.evaluate("""() => { const b = document.querySelector('.docs-bar'), s = b.querySelector('.docs-bar-end .select');
+    return !!s && b.getBoundingClientRect().height < 60 && s.getBoundingClientRect().right <= b.getBoundingClientRect().right; }"""),
+      "at 375 px the bar is still one row, with Sort by at its end")
 page.goto(base + "/trash")
 page.wait_for_selector(".doc-row:has-text('renamed in the browser')", timeout=15000)
 page.set_viewport_size({"width": 1280, "height": 720})
@@ -283,14 +287,21 @@ check(True, "a row dragged onto the breadcrumb moves back out")
 before = row("renamed in the browser").bounding_box()["y"]
 row("renamed in the browser").locator("input[type=checkbox]").check()
 bar = page.locator(".docs-bar")
-bar.get_by_text("1 chosen").wait_for(timeout=5000)
+foot = page.locator(".docs-foot")
+foot.get_by_text("1 chosen").wait_for(timeout=5000)
 check(row("renamed in the browser").bounding_box()["y"] == before, "the list stays put when a row is ticked")
-check(bar.bounding_box()["y"] < before and bar.get_by_role("button", name="Clear").count() == 1 and page.locator(".k-selbar").count() == 0,
-      "the chosen rows' actions sit in one bar above the list, with N chosen and Clear")
+check(bar.bounding_box()["y"] < before and foot.get_by_role("button", name="Clear").count() == 1 and page.locator(".k-selbar").count() == 0
+      and foot.bounding_box()["y"] > page.locator(".docs-list").bounding_box()["y"],
+      "the chosen rows' actions sit in one bar above the list; N chosen and Clear are under it")
+# one row: the order sits at the bar's right end, and the bar holds no second line
+one_row = lambda: page.evaluate("""() => { const b = document.querySelector('.docs-bar'), s = b.querySelector('.docs-bar-end .select');
+    const bb = b.getBoundingClientRect(), sb = s && s.getBoundingClientRect();
+    return !!sb && bb.height < 60 && sb.right <= bb.right && sb.right > bb.right - 120 && !b.querySelector('.docs-bar-tools'); }""")
+check(one_row(), "the bar is one row with Sort by at its right end")
 check(page.locator(".doc-row [aria-haspopup=menu]").count() == 0 and "Drop files anywhere" not in page.inner_text("main"),
       "a row has no menu of its own, and My files has no explaining line")
 bar_buttons = lambda: page.locator(".docs-bar-acts > .btn, .docs-bar-acts > .menu-wrap > .btn").evaluate_all(
-    "bs => bs.map(b => b.innerText.trim() + (b.disabled ? ' (off)' : ''))")
+    "bs => bs.map(b => (b.innerText.trim() || b.getAttribute('aria-label')) + (b.disabled ? ' (off)' : ''))")
 everything = bar.get_by_role("checkbox", name="Select all", exact=True)
 check(everything.bounding_box()["x"] < bar.get_by_role("button", name="New folder").bounding_box()["x"]
       and abs(everything.bounding_box()["y"] - bar.get_by_role("button", name="New folder").bounding_box()["y"]) < 20,
@@ -311,6 +322,7 @@ page.wait_for_function("() => document.querySelector('.docs-bar-acts .menu-wrap'
 bar.get_by_role("button", name="More", exact=True).click()
 check(page.get_by_role("menuitem", name="Trash").count() == 1 and bar.locator(".docs-bar-acts").get_by_role("button", name="New folder").is_visible(),
       "at half-screen the bar keeps its first actions in words and puts the rest in More: %s" % bar_buttons())
+check(one_row(), "at half-screen the bar is still one row, with Sort by at its end")
 page.keyboard.press("Escape")
 page.set_viewport_size({"width": 1280, "height": 720})
 page.emulate_media(color_scheme="dark")
@@ -426,7 +438,7 @@ page.locator(".doc-tabs").get_by_role("link", name="Archive").click()
 page.wait_for_selector(".k-row:has-text('renamed in the browser')", timeout=15000)
 shot("archive")
 archived = page.locator(".k-row", has_text="renamed in the browser")
-acts = page.locator(".docs-bar-acts > .btn").evaluate_all("bs => bs.map(b => b.innerText.trim() + (b.disabled ? ' (off)' : ''))")
+acts = page.locator(".docs-bar-acts > .btn").evaluate_all("bs => bs.map(b => (b.innerText.trim() || b.getAttribute('aria-label')) + (b.disabled ? ' (off)' : ''))")
 check(archived.locator(".ri.thumb.paper").count() == 1 and acts == ["Restore (off)", "Trash (off)"]
       and "Documents kept on this server" not in page.inner_text("main"),
       "an archived document is a row with its tile; Restore and Trash wait in the bar, and no line explains: %s" % acts)
