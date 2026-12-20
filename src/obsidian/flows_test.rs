@@ -2269,6 +2269,40 @@ async fn renaming_engine(case_sensitive: bool, uid: &str) -> (tempfile::TempDir,
 }
 
 const OLD_SETTINGS: &str = "reMarkable/rMObsidian settings.json";
+/// What the plugin asks for through the settings file's requests: a sync, and the vault under Import files. A file
+/// written without them, as an older plugin writes it, changes nothing.
+#[tokio::test]
+async fn the_plugin_asks_for_a_sync_and_for_import_files() {
+    let (_dir, mut e) = renaming_engine(true, "dora").await;
+    let listed = |e: &Engine| crate::integrations::vault_files(&e.acc.st.get_user("dora").unwrap());
+    let write = |requests: serde_json::Value, at: i64| (serde_json::json!({"send": {"Notes": true}, "requests": requests}).to_string().into_bytes(), at);
+    let (d, at) = write(serde_json::json!([{"id": "s1", "type": "sync"}, {"id": "i1", "type": "importFiles", "target": "on"}]), OLD);
+    e.vault.write(SETTINGS_FILE, &d, at).await.unwrap();
+    e.run_once().await.unwrap();
+    assert!(listed(&e) && e.state.done.iter().any(|x| x == "s1") && e.state.done.iter().any(|x| x == "i1"), "{:?}", e.log);
+    assert!(e.log.iter().any(|l| l.contains("Sync: asked for from the plugin")) && e.log.iter().any(|l| l.contains("Import files: the vault is listed")), "{:?}", e.log);
+    let status = e.status_value();
+    assert_eq!((status["importFiles"].clone(), status["menu"].clone()), (serde_json::json!(true), serde_json::Value::Null));
+
+    // the file as an older plugin rewrites it, without the requests, and one with a field of that name: nothing changes
+    e.vault.write(SETTINGS_FILE, serde_json::json!({"send": {"Notes": true}, "importFiles": false, "requests": []}).to_string().as_bytes(), OLD + 1).await.unwrap();
+    e.run_once().await.unwrap();
+    assert!(listed(&e), "{:?}", e.log);
+    // anything but on and off is not taken; the same request again is done once
+    let (d, at) = write(serde_json::json!([{"id": "i1", "type": "importFiles", "target": "off"}, {"id": "i2", "type": "importFiles", "target": "false"}, {"id": "i3", "type": "importFiles"}]), OLD + 2);
+    e.vault.write(SETTINGS_FILE, &d, at).await.unwrap();
+    e.run_once().await.unwrap();
+    assert!(listed(&e) && e.state.done.iter().any(|x| x == "i2"), "{:?}", e.log);
+    let (d, at) = write(serde_json::json!([{"id": "i4", "type": "importFiles", "target": "off"}]), OLD + 3);
+    e.vault.write(SETTINGS_FILE, &d, at).await.unwrap();
+    e.run_once().await.unwrap();
+    assert!(!listed(&e) && e.status_value()["importFiles"] == serde_json::json!(false), "{:?}", e.log);
+
+    // the menu's last use, as the sync loop hands it over
+    e.menu = Some((1_700_000_000, "Convert to PDF".into()));
+    assert_eq!(e.status_value()["menu"], serde_json::json!({"at": 1_700_000_000, "what": "Convert to PDF"}));
+}
+
 const OLD_STATUS: &str = "reMarkable/rMObsidian status.json";
 
 #[tokio::test]
