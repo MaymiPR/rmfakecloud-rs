@@ -35,7 +35,7 @@ folds.locator(".k-foldg-head", has_text="Link to this server").click()
 check(expanded() == ["false", "true", "false"], "a second press closes it, and only it: %s" % expanded())
 st = page.evaluate("""() => { const g = document.querySelector('[data-folds] .k-foldg.open');
   const inner = (el) => Math.round(el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
-  return [inner(g.querySelector(':scope > .k-foldg-head')), ...new Set([...g.querySelectorAll(':scope > .k-foldg-rows > .k-row')].map((r) => Math.round((r.querySelector(':scope > .m') || r.querySelector(':scope > .x')).getBoundingClientRect().right)))]; }""")
+  return [inner(g.querySelector(':scope > .k-foldg-head')), ...new Set([...g.querySelectorAll(':scope > .k-foldg-rows > .k-row')].map((r) => Math.round((r.querySelector(':scope > .x') || r.querySelector(':scope > .m')).getBoundingClientRect().right)))]; }""")
 check(len(st) == 2 and st[0] == st[1] and folds.locator("svg[data-brand=rmobsidian]").count() == 1, "a group's rows end flush at the row's right edge, under the head's arrow: %s" % st)
 # a run goes on in a closed group, and its head says so: Working, then Done until the group is opened again
 off_group = folds.locator(".k-foldg", has=page.locator(".k-foldg-head", has_text="When something is off"))
