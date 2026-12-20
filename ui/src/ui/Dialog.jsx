@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-// A modal sheet on the native <dialog>: focus stays inside, Escape closes it.
+// A modal sheet on the native <dialog>: focus stays inside, Escape closes it. A click outside closes it only when it
+// has no field, so nothing typed is lost to a missed click.
 export function Dialog({ title, onClose, onSubmit, children, footer, wide }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -16,7 +17,7 @@ export function Dialog({ title, onClose, onSubmit, children, footer, wide }) {
   };
   return (
     <dialog ref={ref} className={wide ? "sheet wide" : "sheet"} onClose={onClose} onCancel={onClose}
-      onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      onClick={(e) => { if (e.target === ref.current && !ref.current.querySelector("input:not([type=checkbox]):not([type=radio]), textarea, select")) onClose(); }}>
       <form onSubmit={submit}>
         <h2>{title}</h2>
         {children}

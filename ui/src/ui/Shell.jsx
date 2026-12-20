@@ -75,7 +75,9 @@ function ServerLine({ v, up, at, update, dotOnly }) {
   const toUpdates = (children, className) => (
     <Link className={`${className} server-update`} to="/settings/server#updates" aria-label={label} title={`Update available: ${newer}`}>{children}</Link>
   );
-  if (dotOnly) return <div className="server-line"><Tip text={label}>{newer ? toUpdates(dot, "server-dot-link") : dot}</Tip></div>;
+  // on a phone, where a tip does not show, the bar says the server's state only when it is not fine, in a word; an
+  // update shows as a tag on Settings, Server instead
+  if (dotOnly) return up === false ? <div className="server-line server-off">{dot}<span className="server-state">Offline</span></div> : null;
   const words = (
     <>
       {dot}
@@ -154,7 +156,7 @@ export default function Shell({ children }) {
       </aside>
       <div className="frame">
         <header className="top">
-          {/* on a phone, where the rail is not shown: the logo and the server's dot */}
+          {/* on a phone, where the rail is not shown: the logo, and the server's state when it is not answering */}
           <div className="top-start">
             <Link className="brand" to="/tablet" aria-label="rmfakecloud-rs"><Logo /></Link>
             <ServerLine {...server} dotOnly />

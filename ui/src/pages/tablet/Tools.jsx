@@ -19,6 +19,7 @@ import ServerPackages, { Mark, Piece, restarts } from "./ServerPackages";
 import { Button, Check, Folds, Group, Notice, Row } from "../../ui/kit";
 import { Manage } from "./Manage";
 import { interfaceRows, misfit, rustTool, tabletView } from "./shared";
+import { useReadiness } from "../../ui/readiness";
 import "./tools.css";
 
 
@@ -74,6 +75,7 @@ function CheckSoftware({ device, now, onClose }) {
 // The whole tab. `Cloud`, `Interface` and `Tools` below are the three older folders' addresses: each opens this tab.
 function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, onUnpaired, onRelink }) {
   const id = device.id;
+  const ready = useReadiness(id);
   const { sync, configs, pieces, offered, updatable } = tabletView(link, state);
   const current = !!link.current;
   const sys = link.system || {};
@@ -153,6 +155,8 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
   const added = offered.filter((p) => pieces[p.field] && pieces[p.field].state && pieces[p.field].state !== "none").length;
   const extrasNeeds = updatable.length > 0 || offered.some((p) => pieces[p.field]?.repair);
   const extrasLine = !offered.length ? "None offered here" : [`${added} added`, updatable.length && `${updatable.length} to update`].filter(Boolean).join(", ");
+  // while an action holds the tablet, the fold says so rather than "Nothing needs you" beside its refusals
+  const holds = ready?.busy?.what ? `${ready.busy.what.charAt(0).toUpperCase()}${ready.busy.what.slice(1)} runs now` : "";
   const offWhat = [ui?.word === "Stopped" && "reMarkable UI", table && table.tone === "bad" && "Hashtable", vellumRow?.word === "Upgrade" && "Vellum"].filter(Boolean);
   const showOff = current && (sys.mods || sys.xovi === "yes" || sys.qrr === "yes" || vellum);
   const needs = (yes) => (yes ? { mood: "warn", word: "Needs you" } : {});
@@ -220,7 +224,7 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
           <Button small disabled={busy || !current} onClick={() => setBrowsing(true)}>Open</Button>
         </Row>
         </>) },
-        showOff && { id: "tools-off", icon: "wrench", title: "When something is off", sub: offWhat.length ? `Look at ${offWhat.join(", ")}` : "Nothing needs you", ...needs(offWhat.length > 0), children: (<>
+        showOff && { id: "tools-off", icon: "wrench", title: "When something is off", sub: offWhat.length ? `Look at ${offWhat.join(", ")}` : holds || "Nothing needs you", ...needs(offWhat.length > 0), children: (<>
             {ui && (
               <Row title="reMarkable UI" sub={ui.tone === "bad" ? ui.desc : ""} meta={<Mark tone={ui.tone}>{ui.word}</Mark>}>
                 <Action spec={{ title: "Restart reMarkable UI?", does: "It starts again, with the mods.", tablet: "The screen goes blank for about 20 seconds.", restart: true, go: "Restart", run: () => then(act(id, "restart").then(() => ({ done: "reMarkable UI restarted" }))), waitOn: { device: id, action: "restart", args: {} } }}>

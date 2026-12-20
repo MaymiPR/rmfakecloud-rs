@@ -93,6 +93,10 @@ struct State {
     backup_pad: usize,
     /// the tablet takes a put back's input this many bytes at a time and then stops reading
     restore_stops_after: Option<usize>,
+    /// the dispatcher refuses Tailscale's programs at once, before it reads them, with this message
+    refuse_tailscale: Option<&'static str>,
+    /// the tablet takes this many bytes of Tailscale's programs and then stops reading
+    tailscale_stops_after: Option<usize>,
     /// logins with the link's key
     logins: u32,
     /// rmKeepAwake on the tablet: its version (empty: not installed), its switch, whether it needs its repair, and
@@ -596,7 +600,10 @@ impl server::Handler for Tablet {
         let command = String::from_utf8_lossy(data).into_owned();
         session.channel_success(channel)?;
         // a dispatcher that refuses before it reads its input: it says why, exits and closes, the input unread
-        let refuse = self.state.lock().refuse_restore.filter(|_| self.by_key && command.starts_with("restore "));
+        let refuse = {
+            let st = self.state.lock();
+            st.refuse_restore.filter(|_| self.by_key && command.starts_with("restore ")).or(st.refuse_tailscale.filter(|_| command.starts_with("tailscale-file ")))
+        };
         if let Some(why) = refuse {
             self.state.lock().ran.push((command, String::new()));
             session.extended_data(channel, 1, format!("homecloud-link: {why}\n").into_bytes())?;
@@ -610,11 +617,13 @@ impl server::Handler for Tablet {
     }
 
     async fn data(&mut self, channel: ChannelId, data: &[u8], _session: &mut Session) -> Result<(), Self::Error> {
-        let stops = self.state.lock().restore_stops_after;
+        let (stops, ts_stops) = { let st = self.state.lock(); (st.restore_stops_after, st.tailscale_stops_after) };
         if let Some((command, input)) = self.pending.get_mut(&channel) {
             input.extend_from_slice(data);
             // a tablet that stops reading: the session's loop waits, so no window comes back
-            if stops.is_some_and(|n| command.starts_with("restore ") && input.len() >= n) {
+            if stops.is_some_and(|n| command.starts_with("restore ") && input.len() >= n)
+                || ts_stops.is_some_and(|n| command.starts_with("tailscale-file ") && input.len() >= n)
+            {
                 std::future::pending::<()>().await;
             }
         }
@@ -2958,33 +2967,50 @@ async fn vellum_actions_run_through_the_link_with_their_names_checked_first() {
 }
 
 #[tokio::test]
-async fn the_converter_is_installed_from_the_image_and_removed() {
+async fn the_converter_is_installed_from_the_pinned_build_in_the_image_and_removed() {
     let data = tempfile::tempdir().unwrap();
     let links = Links::new(data.path());
     let (address, state) = tablet_with(host_key(3), "SSH-2.0-dropbear_2025.89", false, DISPATCHER_VERSION).await;
     links.probe(DEVICE, &address).await.unwrap();
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
-    // an image without the program refuses before anything is written
-    super::converter::set_program(Some(data.path().join("no-such-program")));
-    assert!(matches!(links.run(DEVICE, Action::InstallConverter, &Input::default()).await.unwrap_err(), LinkError::Refused(e) if e.contains("no rm-convert")));
+    // the image's folder, and a pin of the files the test writes there
+    let built = data.path().join("rmconverter");
+    std::fs::create_dir(&built).unwrap();
+    let files: [(&str, &[u8]); 4] = [("rm-convert-aarch64", b"made up aarch64 program"), ("rm-convert-armv7", b"made up armv7 program"), ("rm-convert.sh", b"made up hook"), ("rm-convert-3.29.qmd", b"made up patch")];
+    let mut pin = "# commit 0123456789abcdef0123456789abcdef01234567\n".to_string();
+    for (name, d) in files {
+        pin += &format!("{}  {name}\n", super::proxy::sha256(d));
+    }
+    super::converter::set_for_test(Some((Box::leak(pin.into_boxed_str()), built.clone())));
+    let states = |s: &str| super::pieces::states(&[("converter".to_string(), s.to_string())].into_iter().collect(), DISPATCHER_VERSION).get("converter").map(|p| (p.state, p.installed.clone()));
+    let old = super::proxy::sha256(b"the program an older server's image held");
+    // an image without the build refuses before anything is written, and offers no row to a tablet without it
+    assert!(matches!(links.run(DEVICE, Action::InstallConverter, &Input::default()).await.unwrap_err(), LinkError::Refused(e) if e.contains("no rmConverter build")));
+    assert_eq!(states("none"), None);
+    // a file that is not the one pinned is refused, and nothing is written
+    for (name, d) in files {
+        std::fs::write(built.join(name), d).unwrap();
+    }
+    std::fs::write(built.join("rm-convert.sh"), b"a hook someone changed").unwrap();
+    assert!(matches!(links.run(DEVICE, Action::InstallConverter, &Input::default()).await.unwrap_err(), LinkError::Refused(e) if e.contains("rm-convert.sh") && e.contains("checksum")));
     assert!(state.lock().clients.is_empty());
-    let program = data.path().join("rm-convert");
-    std::fs::write(&program, b"made up program").unwrap();
-    super::converter::set_program(Some(program));
+    std::fs::write(built.join("rm-convert.sh"), b"made up hook").unwrap();
+    // the program of the tablet's board, the hook and the patch
+    assert_eq!(super::converter::files("reMarkable 2.0").unwrap()[0], "rm-convert-armv7");
+    assert!(super::converter::files("a board no one makes").is_none());
     let done = links.run(DEVICE, Action::InstallConverter, &Input::default()).await.unwrap();
-    let ours = super::proxy::sha256(b"made up program");
-    assert_eq!((done["converter"].as_str(), done["mods"].as_bool()), (Some(&ours[..8]), Some(true)));
+    assert_eq!((done["converter"].as_str(), done["mods"].as_bool()), (Some("01234567"), Some(true)));
     {
         let st = state.lock();
-        let names: Vec<_> = st.clients.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, ["rm-convert/rm-convert", "rm-convert/rm-convert.sh", "rm-convert/rm-convert-3.29.qmd"]);
-        assert_eq!((st.clients[0].1.as_slice(), st.clients[1].1.as_slice()), (&b"made up program"[..], super::converter::HOOK.as_bytes()));
+        let sent: Vec<_> = st.clients.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        assert_eq!(sent, [("rm-convert/rm-convert", &b"made up aarch64 program"[..]), ("rm-convert/rm-convert.sh", b"made up hook"), ("rm-convert/rm-convert-3.29.qmd", b"made up patch")]);
         assert_eq!(st.restarted, 1);
     }
     assert!(Action::InstallConverter.plan().check().is_ok() && Action::RemoveConverter.plan().check().is_ok(), "everything it writes or removes is under /home/root");
-    // the row: the program's sum against the image's
-    let states = |s: &str| super::pieces::states(&[("converter".to_string(), s.to_string())].into_iter().collect(), DISPATCHER_VERSION).get("converter").map(|p| p.state);
-    assert_eq!((states("none"), states(&ours), states(&"a".repeat(64))), (Some("none"), Some("current"), Some("update")));
+    // the row: either board's pinned program is current; any other, such as an older image's, is an update
+    let (a, b) = (super::proxy::sha256(files[0].1), super::proxy::sha256(files[1].1));
+    assert_eq!((states("none").map(|s| s.0), states(&a).map(|s| s.0), states(&b).map(|s| s.0)), (Some("none"), Some("current"), Some("current")));
+    assert_eq!(states(&old), Some(("update", old[..8].to_string())));
     // removed: the files and the unit by the dispatcher, then a restart
     let done = links.run(DEVICE, Action::RemoveConverter, &Input::default()).await.unwrap();
     assert_eq!(done["removed"].as_bool(), Some(true));
@@ -2992,10 +3018,7 @@ async fn the_converter_is_installed_from_the_image_and_removed() {
         let st = state.lock();
         assert_eq!((st.removed.last().map(String::as_str), st.restarted), (Some("rm-convert"), 2));
     }
-    // a server without the program shows no row for a tablet without it
-    super::converter::set_program(Some(data.path().join("no-such-program")));
-    assert_eq!(states("none"), None);
-    super::converter::set_program(None);
+    super::converter::set_for_test(None);
 }
 
 /// A tar entry as the tests make them: a header named `name`, of `kind`, with `data`, padded.
@@ -5676,7 +5699,8 @@ async fn the_timeline_says_the_link_and_each_action_with_its_cause() {
     confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
     let cloud = Input { cloud_url: "https://cloud.example.com/".into(), uid: "admin".into(), ..Input::default() };
     links.run(DEVICE, Action::InstallPatches, &cloud).await.unwrap();
-    // refused before the tablet is reached, out of reach, or held by another action: said too, with why
+    // refused before the tablet is reached, or out of reach: said too, with why; held by another action: the press did
+    // nothing, and only the log says so
     assert!(links.run(DEVICE, Action::InstallPatches, &Input::default()).await.is_err());
     let held = links.hold_as(DEVICE, "another action (restart)").unwrap();
     assert!(matches!(links.run(DEVICE, Action::InstallTailscale, &Input::default()).await, Err(LinkError::HeldBy(_))));
@@ -5691,14 +5715,31 @@ async fn the_timeline_says_the_link_and_each_action_with_its_cause() {
         said,
         [
             ("link", "Linked to this server", "ok"),
+            ("install", "Installing the patches started", "ok"),
             ("install", "Patches installed", "ok"),
+            ("install", "Installing the patches started", "ok"),
             ("error", "Installing the patches did not work", "bad"),
-            ("error", "Installing Tailscale did not work", "bad"),
+            ("install", "Installing Tailscale started", "ok"),
             ("error", "Installing Tailscale did not work", "bad"),
         ],
         "{t:?}"
     );
-    assert!(t[2].cause.contains("This server has no address for the tablet") && t[3].cause.contains("another action (restart) runs on this tablet now"), "{t:?}");
+    assert!(t[4].cause.contains("This server has no address for the tablet") && t[6].cause.contains("not reachable"), "{t:?}");
+    // the action that holds the tablet is said by its word and since when, for its row on any page
+    {
+        let mark = Running::mark(&links, DEVICE, Action::InstallTailscale);
+        let (name, since) = links.running_action(DEVICE).unwrap();
+        assert_eq!(name, "install-tailscale");
+        assert!((chrono::Utc::now() - since).num_seconds() < 60);
+        drop(mark);
+        assert!(links.running_action(DEVICE).is_none());
+    }
+    // the hold names the action as the page does
+    {
+        let _run = links.hold_as(DEVICE, "another action (installing Tailscale)").unwrap();
+        let refused = links.run(DEVICE, Action::Restart, &Input::default()).await;
+        assert!(matches!(&refused, Err(LinkError::HeldBy(h)) if h == "another action (installing Tailscale)"), "{refused:?}");
+    }
     // an action running when this server stopped: nothing ended it, so the next start says it did not finish
     assert!(!links.folder(DEVICE).join("running").exists(), "an action that ended leaves no mark");
     // the action that holds the tablet keeps its mark when a second press is refused as busy
@@ -6368,4 +6409,38 @@ fn tailscale_that_did_not_hold_is_said_as_it_was() {
         Err(LinkError::Failed(m)) => assert!(m.contains("Tailscale 1.104.5 runs, but the tablet was not put back as it was: /etc is without its overlay, and the system partition is still writable. Restart the tablet once"), "{m}"),
         other => panic!("{other:?}"),
     }
+}
+
+/// Tailscale's programs are sent while the tablet's answer is read: a refusal before it reads them is said at once,
+/// not after the send's limit, and a tablet that stops reading ends the send at the stall limit, with the step and
+/// the bytes sent in the failure; the row reads the bytes sent while it runs.
+#[tokio::test]
+async fn tailscale_s_programs_refused_or_stalled_say_so_with_the_bytes_sent() {
+    let data = tempfile::tempdir().unwrap();
+    let links = Links::new(data.path());
+    let (address, state) = tablet(host_key(1), "SSH-2.0-dropbear_2025.89", false).await;
+    links.probe(DEVICE, &address).await.unwrap();
+    confirm_link(&links, DEVICE, Secret::new(PASSWORD)).await.unwrap();
+    // larger than an SSH window, so a send nobody reads waits for room
+    super::tailscale::preload(&vec![7u8; 8 << 20]);
+    state.lock().refuse_tailscale = Some("less than 200 MB free in /home/root");
+    let started = std::time::Instant::now();
+    let e = links.run(DEVICE, Action::InstallTailscale, &Input::default()).await.unwrap_err().to_string();
+    assert!(started.elapsed() < Duration::from_secs(20) && e.contains("less than 200 MB free"), "{e} after {:?}", started.elapsed());
+    state.lock().refuse_tailscale = None;
+    state.lock().tailscale_stops_after = Some(1 << 20);
+    let none = Input::default();
+    let run = links.run(DEVICE, Action::InstallTailscale, &none);
+    tokio::pin!(run);
+    // while it sends, the bytes sent and of how many are known
+    let mut seen = None;
+    let e = loop {
+        tokio::select! {
+            r = &mut run => break r.unwrap_err().to_string(),
+            _ = tokio::time::sleep(Duration::from_millis(200)) => seen = links.sent(DEVICE).or(seen),
+        }
+    };
+    assert!(seen.is_some_and(|(n, of)| n > 0 && of == 8 << 20), "{seen:?}");
+    assert!(e.contains("stopped taking") && e.contains("while Tailscale's programs were sent") && e.contains("of 8.4 MB"), "{e}");
+    assert!(links.sent(DEVICE).is_none(), "nothing is said to be sent once it ends");
 }

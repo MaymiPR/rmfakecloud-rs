@@ -180,6 +180,11 @@ const VELLUM_READ: Duration = Duration::from_secs(60);
 const TAILSCALE_REREAD: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const TAILSCALE_REREAD: Duration = Duration::from_millis(50);
+/// How long the tablet takes to check Tailscale's programs once all are sent: their sum, their unpacking and each
+/// saying its version (10 s at most each).
+const TAILSCALE_CHECKS: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 120 });
+/// The whole send of Tailscale's programs, at most: a send that moves stops only at [`STALL`] without a byte moving.
+const TAILSCALE_SEND: Duration = Duration::from_secs(30 * 60);
 /// The mark in a tablet's folder of the action that runs on it now, written once the action holds the tablet and
 /// removed when it ends; a server that stops meanwhile leaves it, and its next start says the action did not finish.
 struct Running(Option<PathBuf>);
@@ -854,9 +859,9 @@ impl Action {
             Action::InstallConverter => Plan {
                 action: self.name(),
                 steps: vec![
-                    Step::Write { path: converter::TABLET_PROGRAM.into(), what: "rm-convert, the converter, from this server's image".into() },
-                    Step::Write { path: converter::TABLET_HOOK.into(), what: "xovi's start hook, which runs it as a unit that is gone at the next boot".into() },
-                    Step::Write { path: converter::TABLET_PATCH.into(), what: "the Convert entry of a document's More menu".into() },
+                    Step::Write { path: converter::TABLET_PROGRAM.into(), what: format!("rm-convert, the converter, built into this server's image from rmConverter {} and checked against its pinned sha256", converter::version()) },
+                    Step::Write { path: converter::TABLET_HOOK.into(), what: "xovi's start hook from the same commit, which runs it as a unit that is gone at the next boot".into() },
+                    Step::Write { path: converter::TABLET_PATCH.into(), what: "the Convert entry of a document's More menu, from the same commit".into() },
                     Step::Restart { what: "the interface restarts through xovi's start, which starts the converter; refused while it fails by itself".into() },
                 ],
             },
@@ -1597,7 +1602,7 @@ impl Conn {
     /// leaving the send waiting for room the tablet never gives. `progress` counts the bytes sent and `sent` is
     /// called once all are; the send fails when no byte moves for `STALL`, the answer after it when none comes in
     /// `after`, and the whole in `limit`.
-    pub async fn run_sending(&mut self, command: &str, mut source: tokio::fs::File, progress: &std::sync::atomic::AtomicU64, sent: impl FnOnce(), after: Duration, limit: Duration) -> Result<Output, LinkError> {
+    pub async fn run_sending(&mut self, command: &str, mut source: impl tokio::io::AsyncRead + Unpin, progress: &std::sync::atomic::AtomicU64, sent: impl FnOnce(), after: Duration, limit: Duration) -> Result<Output, LinkError> {
         use std::sync::atomic::Ordering::Relaxed;
         use tokio::io::AsyncReadExt;
         use tokio::time::Instant;
@@ -1844,6 +1849,8 @@ pub struct Links {
     /// the tablets an action runs on now, with what it is in a few words: one action at a time on each, a second one
     /// is refused, saying which one holds it
     busy: crate::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// what an action sends the tablet now, by device: the bytes sent so far and of how many, for its row
+    sending: crate::sync::Mutex<std::collections::HashMap<String, (std::sync::Arc<std::sync::atomic::AtomicU64>, u64)>>,
     /// the OS image downloads running, by device: their file and how to stop them; one at a time on each
     pub(crate) downloads: Mutex<std::collections::HashMap<String, (PathBuf, tokio::task::AbortHandle)>>,
     /// The free space tests pretend the data disk has, one reading after another; the last stays.
@@ -1910,6 +1917,7 @@ impl Links {
             anyway: false,
             jobs: Mutex::default(),
             busy: crate::sync::Mutex::new(std::collections::HashMap::new()),
+            sending: crate::sync::Mutex::new(std::collections::HashMap::new()),
             downloads: Mutex::default(),
             #[cfg(test)]
             fake_free: crate::sync::Mutex::new(Vec::new()),
@@ -1939,6 +1947,11 @@ impl Links {
 
     pub(crate) fn give_back(&self, device: &str) {
         self.busy.lock().remove(device);
+    }
+
+    /// What an action sends the tablet now: the bytes sent and of how many; none when it sends nothing.
+    pub fn sent(&self, device: &str) -> Option<(u64, u64)> {
+        self.sending.lock().get(device).map(|(n, of)| (n.load(std::sync::atomic::Ordering::Relaxed), *of))
     }
 
     /// What holds the tablet now, in a few words; none when nothing does.
@@ -2808,12 +2821,26 @@ impl Links {
     /// nothing happened, leaves none.
     pub async fn run(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
         let result = self.run_once(device, action, input).await;
-        if !matches!(result, Err(LinkError::NotLinked)) {
-            if let Some(e) = timeline::of_action(action.name(), &result) {
-                self.note(device, e);
+        match &result {
+            Err(LinkError::NotLinked) => {}
+            // a press refused because another action holds the tablet did nothing: the log says so, the timeline not
+            Err(LinkError::HeldBy(h)) => tracing::info!(target: "audit", "tablet link: {} of device {device}: refused, {h} holds the tablet", action.name()),
+            _ => {
+                if let Some(e) = timeline::of_action(action.name(), &result) {
+                    self.note(device, e);
+                }
             }
         }
         result
+    }
+
+    /// The action that runs on a tablet now, by its word, and since when: from its mark, which it writes once it holds
+    /// the tablet.
+    pub fn running_action(&self, device: &str) -> Option<(String, chrono::DateTime<chrono::Utc>)> {
+        let path = self.running_mark(device)?;
+        let name = std::fs::read_to_string(&path).ok()?.trim().to_string();
+        let since = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+        (!name.is_empty()).then(|| (name, since.into()))
     }
 
     /// The file that names the action running on a tablet.
@@ -2839,9 +2866,17 @@ impl Links {
     }
 
     async fn run_once(&self, device: &str, action: Action, input: &Input) -> Result<serde_json::Value, LinkError> {
-        let _held = self.hold_after_reads(device, &format!("another action ({})", action.name())).await?;
+        // the hold names the action as the page does ("installing Tailscale"), not by its word
+        let doing = plain::action(action.name()).map(|(_, _, doing, _)| doing);
+        let named = doing.map(|d| format!("{}{}", d[..1].to_lowercase(), &d[1..])).unwrap_or_else(|| action.name().to_string());
+        let _held = self.hold_after_reads(device, &format!("another action ({named})")).await?;
         // only the action that holds the tablet marks it, and it lets the mark go before the hold (declared after it)
         let _running = Running::mark(self, device, action);
+        // its start, on the timeline and in the log, for anyone who opens the page while it runs
+        if let (Some(doing), Some((kind, ..))) = (doing, plain::action(action.name())) {
+            tracing::info!(target: "audit", "tablet link: {} of device {device}: started", action.name());
+            self.note(device, timeline::Event::new(kind, format!("{doing} started"), "It runs on the tablet; its end is said here too.", "ok"));
+        }
         let mut info = self.info(device).filter(|i| i.linked).ok_or(LinkError::NotLinked)?;
         action.plan_for(&input.upstream).check().map_err(LinkError::Refused)?;
         if matches!(action, Action::Pair | Action::Reapply) && (input.upstream.is_empty() || crate::tablet::redirected(&input.upstream)) {
@@ -3154,13 +3189,16 @@ impl Links {
                     Ok(serde_json::json!({ "autoupdate": word, "engine": read.get("engine").unwrap_or(&"unknown"), "backup": read.get("backup").unwrap_or(&""), "restarted": true, "mods": mods == "yes" || mods == "none" }))
                 }
                 Action::InstallConverter => {
+                    let names = converter::files(&info.board).ok_or_else(|| LinkError::Failed(format!("rmConverter has no build for this tablet ({}): check the link, then try again", info.board)))?;
+                    // every file read and checked against its pin before the first is written, so a missing or
+                    // changed one changes nothing on the tablet
+                    let got = names.iter().map(|n| converter::file(n)).collect::<Result<Vec<_>, _>>().map_err(LinkError::Refused)?;
                     steady(&mut conn).await?;
-                    let program = converter::program().ok_or_else(|| LinkError::Refused("this server's image has no rm-convert".into()))?;
-                    client_file(&mut conn, "rm-convert/rm-convert", &program).await?;
-                    client_file(&mut conn, "rm-convert/rm-convert.sh", converter::HOOK.as_bytes()).await?;
-                    client_file(&mut conn, "rm-convert/rm-convert-3.29.qmd", converter::PATCH.as_bytes()).await?;
-                    let mods = if input.later { true } else { restart(&mut conn, "rm-convert is installed").await? };
-                    Ok(serde_json::json!({ "converter": converter::sum().map(|s| s[..8].to_string()), "mods": mods, "restarted": !input.later }))
+                    for (name, data) in ["rm-convert/rm-convert", "rm-convert/rm-convert.sh", "rm-convert/rm-convert-3.29.qmd"].into_iter().zip(&got) {
+                        client_file(&mut conn, name, data).await?;
+                    }
+                    let mods = if input.later { true } else { restart(&mut conn, "rmConverter is installed").await? };
+                    Ok(serde_json::json!({ "converter": converter::version(), "mods": mods, "restarted": !input.later }))
                 }
                 Action::RemoveConverter => {
                     steady(&mut conn).await?;
@@ -3168,7 +3206,7 @@ impl Links {
                     if out.code != Some(0) || !out.stdout.starts_with("homecloud-link removed") {
                         return Err(LinkError::Failed(format!("the tablet did not remove rm-convert: {}", out.stderr.trim().trim_start_matches("homecloud-link: "))));
                     }
-                    let mods = restart(&mut conn, "rm-convert is removed").await?;
+                    let mods = restart(&mut conn, "rmConverter is removed").await?;
                     Ok(serde_json::json!({ "removed": true, "mods": mods }))
                 }
                 Action::RepairConfig => {
@@ -3257,8 +3295,27 @@ impl Links {
                     if done.is_none() {
                         let mut conn = Self::reach(&info).await?;
                         conn.key(&key).await?;
+                        tracing::info!(target: "audit", "tablet link: install-tailscale of device {device}: downloading Tailscale {}", tailscale::VERSION);
                         let (archive, sum) = tailscale::fetch(&info.board).await.map_err(LinkError::Refused)?;
-                        let out = conn.run_for(&format!("tailscale-file {sum}"), &archive, VELLUM_WRITE).await?;
+                        // sent while the tablet's answer is read: a refusal before it reads (its lock, its free space)
+                        // ends the send with what it said, and no byte moving for STALL ends it too; the step and the
+                        // bytes sent are in the log, on the row and in a failure, so a cut send is told from a cut setup
+                        let total = archive.len() as u64;
+                        let sent = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+                        self.sending.lock().insert(device.to_string(), (sent.clone(), total));
+                        tracing::info!(target: "audit", "tablet link: install-tailscale of device {device}: sending {} MB", total / 1_000_000);
+                        let out = conn.run_sending(&format!("tailscale-file {sum}"), archive.as_slice(), &sent, || {}, TAILSCALE_CHECKS, TAILSCALE_SEND).await;
+                        self.sending.lock().remove(device);
+                        let moved = sent.load(std::sync::atomic::Ordering::Relaxed);
+                        let mb = |n: u64| format!("{:.1}", n as f64 / 1_000_000.0);
+                        tracing::info!(target: "audit", "tablet link: install-tailscale of device {device}: sent {} of {} MB, {}", mb(moved), mb(total), match &out {
+                            Ok(o) => format!("the tablet said {:?}", o.code),
+                            Err(e) => e.to_string(),
+                        });
+                        let out = out.map_err(|e| match e {
+                            LinkError::Failed(m) => LinkError::Failed(format!("{m}, while Tailscale's programs were sent ({} of {} MB); nothing on the tablet changed", mb(moved), mb(total))),
+                            other => other,
+                        })?;
                         drop(archive);
                         if out.code != Some(0) || !out.stdout.starts_with("homecloud-link written") {
                             return Err(LinkError::Failed(format!("the tablet did not keep Tailscale's programs, and Tailscale runs as it did: {}", said_err(&out))));

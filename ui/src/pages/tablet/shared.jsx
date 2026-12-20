@@ -103,7 +103,8 @@ export function updatesOf(link) {
 
 // A piece the owner's Rust tool does on the tablet: shown at its own version, never replaced with the original from
 // here; after an OS update its own repair command puts its system files back.
-export const rustTool = (piece, repair) => !piece?.tool ? "" : `By ${piece.tool}.${piece.repair ? ` A software update took its system files: run ${repair} on the tablet.` : ""}`;
+// A Rust tool's line: which tool it is (where the row does not name it), and the repair a software update asks for.
+export const rustTool = (piece, repair, named = true) => !piece?.tool ? "" : [named && `By ${piece.tool}.`, piece.repair && `A software update took its system files: run ${repair} on the tablet.`].filter(Boolean).join(" ");
 
 export const asSummary = (rows) => rows.map((r) => [r.tone, r.word, r.name, r.brief]);
 

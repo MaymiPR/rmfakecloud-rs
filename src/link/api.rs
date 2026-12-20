@@ -1400,8 +1400,8 @@ pub async fn run_action(app: &S, device: &str, action: &str, ask: &Ask) -> Resul
                 Action::Restart => "done: the interface restarted".to_string(),
                 Action::Pair => format!("done: {} patches, a pairing code and the cloud proxy", result["written"].as_array().map_or(0, Vec::len)),
                 Action::Reapply => "done: the cloud proxy".to_string(),
-                Action::InstallConverter => format!("done: rm-convert {}", result["converter"].as_str().unwrap_or("")),
-                Action::RemoveConverter => "done: rm-convert removed".to_string(),
+                Action::InstallConverter => format!("done: rmConverter {}", result["converter"].as_str().unwrap_or("")),
+                Action::RemoveConverter => "done: rmConverter removed".to_string(),
                 Action::InstallTripletap => format!("done: triple-tap {}", super::tripletap::VERSION),
                 Action::InstallObsidian => format!("done: rmObsidian's menu entry {}", result["obsidian"].as_str().unwrap_or("")),
                 Action::InstallPaprika => format!("done: rmPaprika {}", result["paprika"].as_str().unwrap_or("")),
@@ -1601,12 +1601,30 @@ mod tests {
         let admin = Admin(crate::api::Web { uid: "alice".into(), browser_id: "b".into(), admin: true, sync15: true });
         let addr: SocketAddr = "127.0.0.1:9".parse().unwrap();
         let press = act(State(app.clone()), ConnectInfo(addr), admin, HeaderMap::new(), Path((device.clone(), "install-tailscale".into())), Query(ActQuery::default()));
-        // the page goes away while the press waits
+        // the page goes away while the press waits; the read ends, and the action runs to its end all the same
         assert!(tokio::time::timeout(Duration::from_millis(200), press).await.is_err());
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
         drop(held);
+        tokio::time::sleep(Duration::from_secs(3)).await;
         let t = app.links.timeline(&device);
-        assert!(t.iter().any(|e| e.title == "Installing Tailscale did not work" && e.cause.contains("runs on this tablet now")), "{t:?}");
+        assert!(t.iter().any(|e| e.title == "Installing Tailscale started"), "{t:?}");
+        assert!(t.iter().any(|e| e.title == "Installing Tailscale did not work"), "{t:?}");
+    }
+
+    /// A press refused because another action holds the tablet did nothing: no entry on the timeline.
+    #[tokio::test]
+    async fn a_press_refused_as_busy_writes_no_timeline_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let links = super::super::Links::new(dir.path());
+        let device = links.create("alice").unwrap();
+        let mut info = links.info(&device).unwrap();
+        info.linked = true;
+        links.save(&device, &info).unwrap();
+        let _held = links.hold_as(&device, "another action (installing Tailscale)").unwrap();
+        for _ in 0..3 {
+            assert!(matches!(links.run(&device, super::super::Action::RemoveTailscale, &super::super::Input::default()).await, Err(LinkError::HeldBy(_))));
+        }
+        assert!(links.timeline(&device).is_empty(), "{:?}", links.timeline(&device));
     }
 
     /// A link over Tailscale that waits for the approval: its state says so with the approval link, a second press

@@ -159,5 +159,5 @@ and paired reMarkables depend on them.
 - Until release 1.2.0 is out, the ruleset on `main` does not require a branch to be up to date before it merges, for
   the same reason: each merge put every other open pull request behind. A branch is updated by merge only on a real
   conflict, and `main`'s CI is watched after each merge.
-- CI also runs once a week, for the two dependency jobs and the fuzz job alone, because an advisory can be published
-  against a dependency without any change here, and to fuzz each target for ten minutes instead of one.
+- CI also runs once a week, for the two dependency jobs alone, because an advisory can be published against a
+  dependency without any change here.

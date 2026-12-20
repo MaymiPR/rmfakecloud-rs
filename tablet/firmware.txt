@@ -16,7 +16,6 @@ supported 3.29.
 sidebar-from 3.29.1
 patch tablet/homecloud-3.29.qmd 8602f123bda0c181e85f75494d6bd741515d374a2097d22762c9668758fb3270 /qml/device/view/navigator/ActionHeader.qml /qml/device/view/navigator/MyFilesMoreFoldout.qml /qml/device/view/settings/Cloud.qml
 patch tablet/pairing-3.29.qmd ae9c3e91912920d0075202ca11c55be9a52d0c9f1aea54f850935437b7b4aebb /qt/qml/xofm/modules/userfrontend/qml/OneTimeCodeSetupPageBase.qml
-patch tablet/convert/rm-convert-3.29.qmd b8b1fdd04e084bff46034a918e25da468e04ab1d4d58faa3e8a2e482f6f6e09a /qml/device/view/navigator/ActionHeader.qml /qml/device/view/navigator/MyFilesMoreFoldout.qml
 elsewhere rmobsidian-3.29.qmd MaymiPR/rmObsidian
 elsewhere rmpaprika-sidebar-3.29.qmd MaymiPR/rmPaprika
 elsewhere rmkeepawake-3.29.qmd MaymiPR/rmKeepAwake
