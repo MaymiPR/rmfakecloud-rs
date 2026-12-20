@@ -139,12 +139,13 @@ take one, so the link dialog opens to link it with the password. A key the table
 that changed, links from the start.
 
 From dispatcher 83 the tablet also has **the link's agent**, [rmLink](https://github.com/MaymiPR/rmLink): one small
-static program that does the actions the dispatcher hands it, for now `facts`. The server downloads the release it
-pins from GitHub, checks its sha256, and sends it at the first link and at Link again; the dispatcher checks the sum
+static program that does the actions the dispatcher hands it, for now `facts`. The server pins rmLink by commit and
+sha256 (`tablet/rmlink.pin`); its image builds that commit and keeps the builds only when their sums match, and the
+server sends the one for the tablet's board at the first link and at Link again, with no download; the dispatcher checks the sum
 again, has the program name it itself, and keeps the one it replaces. Before each action it hands over, the dispatcher
 checks the program's sha256 against the one written at its install; a missing or changed program is never run, the
-dispatcher answers `facts` itself, and the tablet's page says to link again. A server that cannot reach GitHub still
-links again, without the agent. Status, Link again, Unlink and Restore stay in the
+dispatcher answers `facts` itself, and the tablet's page says to link again. A server
+without the build still links again, without the agent. Status, Link again, Unlink and Restore stay in the
 dispatcher and never wait for it.
 
 ### Forget this tablet

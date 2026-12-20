@@ -40,6 +40,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build --release --locked -p rm-convert --target aarch64-unknown-linux-musl \
     && cp target/aarch64-unknown-linux-musl/release/rm-convert /rm-convert
+# rmLink, the link's agent the tablet link installs: built at the commit tablet/rmlink.pin names, with rmLink's own
+# pinned Rust and linker, and kept only when both builds have the pinned sha256s (docs/remarkable/tablet-link.md)
+COPY scripts/build_rmlink.sh /build_rmlink.sh
+RUN /build_rmlink.sh /src/tablet/rmlink.pin /rmlink
 # the data folder, owned by the server's user: a volume made from the image starts out writable by it
 RUN mkdir -m 0700 /data
 
@@ -53,5 +57,6 @@ USER 65532:65532
 COPY --from=builder /rmfakecloud /rmfakecloud-rs
 # for the tablet, not run here
 COPY --from=builder /rm-convert /tablet/rm-convert
+COPY --from=builder /rmlink/ /tablet/
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/rmfakecloud-rs", "health"]
 ENTRYPOINT ["/rmfakecloud-rs"]

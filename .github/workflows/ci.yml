@@ -286,6 +286,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # the link's agent at its pin, as the image builds it: a pin that does not build again to its sums fails here
+      - name: rmLink at tablet/rmlink.pin
+        run: scripts/build_rmlink.sh tablet/rmlink.pin "$RUNNER_TEMP/rmlink"
+
   parity:
     name: Parity with the Go server
     needs: changes
