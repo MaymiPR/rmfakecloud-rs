@@ -49,17 +49,22 @@ export function ToTablet({ then = "" }) {
   const { state: { user } } = useAuthState();
   const admin = !!user && !!user.Roles && user.Roles[0] === "Admin";
   const [to, setTo] = useState(null);
+  // ?tab= opens one of the tablet's tabs (Search's Backups, reMarkable OS, Tools); only those, else the Overview
+  const asked = new URLSearchParams(l.search);
+  const tab = then || (["backups", "os", "tools"].includes(asked.get("tab")) ? asked.get("tab") : "");
+  asked.delete("tab");
+  const rest = asked.toString();
   useEffect(() => {
     apiService.listDevices()
       .then((list) => {
         const ids = (list || []).map((d) => d.id);
         const id = ids.includes(lastTablet()) ? lastTablet() : ids[0];
-        setTo(id ? tabletPath(id, then) : admin ? "/welcome" : "/settings/devices");
+        setTo(id ? tabletPath(id, tab) : admin ? "/welcome" : "/settings/devices");
       })
       .catch(() => setTo("/settings/devices"));
-  }, [then, admin]);
+  }, [tab, admin]);
   if (!to) return <div className="page" />;
-  return <Redirect to={{ pathname: to, search: l.search, hash: l.hash }} />;
+  return <Redirect to={{ pathname: to, search: rest ? `?${rest}` : "", hash: l.hash }} />;
 }
 
 // /integrations/mods/:page went under the tablet's Mods tab.

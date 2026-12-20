@@ -325,6 +325,8 @@ mods_set_up = page.evaluate("async () => !!(await (await fetch('/ui/api/mods')).
 check(cards == ["Sync", "Backup", "reMarkable OS"] + (["Mods"] if mods_set_up else []) + ["Upgrades", "This tablet"],
       "a linked tablet's Overview has the cards Sync, Backup, reMarkable OS, Mods once mods are set up, Upgrades and This tablet: %s" % cards)
 check(card("reMarkable OS").locator(".v").inner_text() == "3.29.1.0", "the reMarkable OS card says the version that runs")
+check(any(w in card("reMarkable OS").inner_text() for w in ("Supported", "Not supported yet")) and "Tested" not in card("reMarkable OS").inner_text(),
+      "the OS card says Supported or Not supported yet: %s" % card("reMarkable OS").inner_text())
 check(page.locator("button.ob-nav").count() == 0 and page.locator(".tablet-page .state-row").count() == 0 and page.locator(".tablet-more").count() == 0
       and page.locator(".ov-cards .k-tile button:not(.card-press), .ov-cards .k-tile .btn").count() == 0,
       "a linked tablet's Overview has no header card, no folder rows and no button inside a card")
@@ -747,7 +749,7 @@ tools_text("Worked on this tablet on 3.30.0.1.")
 # safe to do now: the line under the name says it in short, with the server's sentence on hover, for each answer
 ready_base = {"reachable": True, "lastSeen": None, "battery": None, "restarts": {"count": 0, "windowMin": 10, "nextOkAt": None}, "busy": None, "goodTime": True, "reason": "Now is a good time: the tablet answers and nothing else runs on it."}
 ready_cases = [
-    ({"battery": {"percent": 82, "charging": False}}, "ok", ["A good time for changes", "battery 82%"]),
+    ({"battery": {"percent": 82, "charging": False}}, "ok", ["Ready", "battery 82%"]),
     ({"busy": {"what": "a backup"}, "goodTime": False, "reason": "Not now: a backup runs on the tablet. Changes wait until it ends."}, "busy", ["A backup runs", "changes wait until it ends"]),
     ({"reachable": False, "goodTime": False, "reason": "Not now: the tablet is asleep or off the network. Wake it, then try again."}, "away", ["Asleep or away", "changes wait until it is back"]),
     ({"restarts": {"count": 3, "windowMin": 10, "nextOkAt": "2030-01-01T14:32:00Z"}, "goodTime": False, "reason": "Not now for anything that restarts the interface: it was started 3 times in the last 10 minutes. It is free again in 4 minutes."}, "warn", ["Restarted 3 times in 10 minutes", "restarts wait until"]),
