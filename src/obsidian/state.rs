@@ -18,8 +18,10 @@ pub const SETTINGS_KEPT: &str = "reMarkable/rmObsidian settings.json.bak";
 /// The plugin's requests, one file each, `<id>.json`: the plugin writes them, the server alone deletes them once
 /// done. The settings file's `requests` list, the older way, is still read.
 pub const REQUESTS_DIR: &str = "reMarkable/rmObsidian requests";
-/// How long a done request's id stays in the status file's `done`.
+/// How long a done request's id stays in the status file's `done`; a request file older than this is not run.
 pub const DONE_DAYS: f64 = 30.0;
+/// The most done ids kept, the newest: the account's own devices could otherwise grow the list without end.
+pub const MOST_DONE: usize = 2000;
 pub const TOP_LEVEL: &str = "(top level)";
 pub const TRASH_DAYS: f64 = 30.0;
 
@@ -332,6 +334,12 @@ impl State {
         }
         let old: BTreeSet<String> = self.done_at.iter().filter(|(_, at)| t - **at > DONE_DAYS * 86400.0).map(|(id, _)| id.clone()).collect();
         self.done.retain(|id| !old.contains(id));
+        if self.done.len() > MOST_DONE {
+            let mut by_time: Vec<(f64, String)> = self.done.iter().map(|id| (self.done_at.get(id).copied().unwrap_or(t), id.clone())).collect();
+            by_time.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let newest: BTreeSet<String> = by_time.into_iter().take(MOST_DONE).map(|(_, id)| id).collect();
+            self.done.retain(|id| newest.contains(id));
+        }
         let kept: BTreeSet<&String> = self.done.iter().collect();
         self.done_at.retain(|id, _| kept.contains(id));
     }
@@ -424,6 +432,14 @@ mod tests {
         assert_eq!(st.done_at.keys().collect::<Vec<_>>(), ["new"]);
         let back: State = serde_json::from_value(serde_json::to_value(&st).unwrap()).unwrap();
         assert_eq!(back, st);
+        // within the window, the list keeps the newest ids only
+        for i in 0..MOST_DONE + 5 {
+            st.mark_done(&format!("r{i}"), t0 + 31.0 * 86400.0 + i as f64);
+        }
+        st.age_done(t0 + 32.0 * 86400.0);
+        assert_eq!(st.done.len(), MOST_DONE);
+        assert!(!st.done.iter().any(|d| d == "r0" || d == "new") && st.done.iter().any(|d| *d == format!("r{}", MOST_DONE + 4)));
+        assert_eq!(st.done_at.len(), MOST_DONE);
     }
 
     #[test]

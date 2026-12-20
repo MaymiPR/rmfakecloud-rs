@@ -1243,7 +1243,9 @@ impl Engine {
     /// Does what the plugin asked for, once each: first the settings file's `requests` list (the older way), then
     /// the request files in [`REQUESTS_DIR`] by their `at` (and id). The ids go into the status file's `done`, which
     /// tells the plugin a request is done; a request file is deleted once done. Of several switches of one kind
-    /// ([`SWITCHES`]) the newest stands: the older are done without being run.
+    /// ([`SWITCHES`]) the newest stands: the older are done without being run. A request file with no `at`, or one
+    /// older than [`DONE_DAYS`], is done without being run, so that one whose id has aged out of `done` never runs
+    /// twice.
     pub async fn handle_requests(&mut self) {
         let t = now();
         self.state.age_done(t);
@@ -1265,7 +1267,12 @@ impl Engine {
             let done = self.state.done.contains(&r.id);
             if !done {
                 let outrun = SWITCHES.contains(&r.typ.as_str()) && newest.get(&r.typ).is_some_and(|(_, id)| *id != r.id);
-                if outrun {
+                // a file from before the done window (a device offline for a month, a sync tool restoring deleted
+                // files) may be one already run whose id has gone from `done`: it is closed, never run
+                let stale = r.at.is_none_or(|at| t - at > DONE_DAYS * 86400.0);
+                if stale {
+                    self.say(format!("Requests: {} has no time or is older than {DONE_DAYS} days; it is closed without being run", r.typ));
+                } else if outrun {
                     self.say(format!("Requests: {} {} gives way to a newer request of the same kind", r.typ, r.target.as_deref().unwrap_or("")));
                 } else if !self.run_request(&r).await {
                     continue;

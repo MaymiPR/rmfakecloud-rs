@@ -2279,12 +2279,13 @@ async fn the_plugin_asks_through_request_files() {
     e.run_once().await.unwrap();
     assert_eq!(e.status_value()["requestFiles"], serde_json::json!(true));
     let put = |id: &str, body: serde_json::Value| (format!("{REQUESTS_DIR}/{id}.json"), body.to_string().into_bytes());
+    let ms = |ago_days: f64| ((now() - ago_days * 86400.0) * 1000.0) as i64;
     // asked on, then off, then on again: the last word stands, the two before it are done unrun
     for (path, data) in [
-        put("on1", serde_json::json!({"id": "on1", "type": "importFiles", "target": "on", "at": 1_000})),
-        put("off2", serde_json::json!({"id": "off2", "type": "importFiles", "target": "off", "at": 2_000})),
-        put("on3", serde_json::json!({"id": "on3", "type": "importFiles", "target": "on", "at": 3_000})),
-        put("s4", serde_json::json!({"id": "s4", "type": "sync", "at": 1_500})),
+        put("on1", serde_json::json!({"id": "on1", "type": "importFiles", "target": "on", "at": ms(0.4)})),
+        put("off2", serde_json::json!({"id": "off2", "type": "importFiles", "target": "off", "at": ms(0.3)})),
+        put("on3", serde_json::json!({"id": "on3", "type": "importFiles", "target": "on", "at": ms(0.2)})),
+        put("s4", serde_json::json!({"id": "s4", "type": "sync", "at": ms(0.35)})),
         put("nope", serde_json::json!({"id": "other", "type": "importFiles", "target": "off"})),
     ] {
         e.vault.write(&path, &data, OLD + 1).await.unwrap();
@@ -2301,10 +2302,27 @@ async fn the_plugin_asks_through_request_files() {
     assert!(!e.state.done.iter().any(|x| x == "other"));
     assert_eq!(e.log.iter().filter(|l| l.contains("is left as it is")).count(), 2, "{:?}", e.log);
     // said once only, and a request done already is not run again when its file comes back
-    e.vault.write(&format!("{REQUESTS_DIR}/off2.json"), serde_json::json!({"id": "off2", "type": "importFiles", "target": "off", "at": 9_000}).to_string().as_bytes(), OLD + 2).await.unwrap();
+    e.vault.write(&format!("{REQUESTS_DIR}/off2.json"), serde_json::json!({"id": "off2", "type": "importFiles", "target": "off", "at": ms(0.1)}).to_string().as_bytes(), OLD + 2).await.unwrap();
     e.run_once().await.unwrap();
     assert!(listed(&e) && !e.exists(&format!("{REQUESTS_DIR}/off2.json")), "{:?}", e.log);
     assert_eq!(e.log.iter().filter(|l| l.contains("is left as it is")).count(), 2, "{:?}", e.log);
+
+    // an emptyTrash from before the done window comes back (a device offline for a month): closed, never run, as is
+    // one with no time
+    e.vault.write("reMarkable/Trash/Old.md", b"old", OLD + 3).await.unwrap();
+    e.state.trash.push(TrashItem { id: "t1".into(), r#where: "vault".into(), path: "reMarkable/Trash/Old.md".into(), from: "Notes/Old.md".into(), at: now() as i64 });
+    for (path, data) in [
+        put("old5", serde_json::json!({"id": "old5", "type": "emptyTrash", "at": ms(DONE_DAYS + 1.0)})),
+        put("bare6", serde_json::json!({"id": "bare6", "type": "emptyTrash"})),
+    ] {
+        e.vault.write(&path, &data, OLD + 3).await.unwrap();
+    }
+    e.run_once().await.unwrap();
+    assert_eq!(e.state.trash.len(), 1, "nothing is emptied: {:?}", e.log);
+    for id in ["old5", "bare6"] {
+        assert!(e.state.done.iter().any(|x| x == id) && !e.exists(&format!("{REQUESTS_DIR}/{id}.json")), "{id}: {:?}", e.log);
+    }
+    assert_eq!(e.log.iter().filter(|l| l.contains("closed without being run")).count(), 2, "{:?}", e.log);
 }
 
 const OLD_SETTINGS: &str = "reMarkable/rMObsidian settings.json";
