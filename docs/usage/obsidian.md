@@ -42,8 +42,8 @@ Nothing syncs until you choose folders there.
 
 ![The Obsidian settings: the status, what needs you and what syncs](../screenshots/obsidian.png)
 
-One page, in sections: the status, **Needs you** when something waits, **What syncs**, **When things disagree**,
-**Kept for you** and **Advanced**. Lists and the folder tree open in a dialog. **Choose folders** changes nothing
+One page: the status, **Needs you** when something waits, **Folders**, then four groups that open one at a time,
+**reMarkable**, **Obsidian Vault**, **File management** and **Advanced**. Lists and the folder tree open in a dialog. **Choose folders** changes nothing
 until **Save**. A vault folder is listed once it holds a note, since LiveSync syncs notes, not empty folders. What
 deletes or disconnects asks first.
 
@@ -53,9 +53,10 @@ deletes or disconnects asks first.
 | Needs you, removals | More than five removals at once wait: so many can be a fault (a vault briefly empty) rather than your doing. **Look** lists them; **Allow** lets them go. A folder that is switched off counts: its notes' copies on the reMarkable, or its notebooks' notes in the vault, are removals too |
 | Needs you, changed in both places | Notes changed on the reMarkable and in the vault before the two met. **Compare** shows both; keep one, or keep both (every line of either version, once, in order) |
 | Waiting for the settings file | After a start, nothing is sent, brought in or removed until the vault's settings file is read: without it the server does not know which folders are chosen. **Recent activity** says so once; it goes on by itself when the file syncs, or when the settings are saved again |
-| What syncs | The vault folders to send and the reMarkable folders to bring in (a folder follows its parent until you choose for it); **Show the vault under Import files**. Folded: the notes' text size and whether handwriting comes back; whether edits in the vault change the reMarkable, whether typed pages get an image, and whether the plugin shows list numbers as the reMarkable does; the menu entries on the tablet |
-| When things disagree | When a note changes in both places: always ask; join and ask about the rest; or join and let the reMarkable or the vault win. What happens when a copy is deleted: keep the original, bring the copy back, or delete the original too. Removals go to the trash, or **Delete for good** |
-| Kept for you | What no longer syncs, with **Sync again**; the vault's trash with **Restore**, and **Empty** |
+| Folders | The vault folders to send and the reMarkable folders to bring in (a folder follows its parent until you choose for it), and **Vault under Import files** |
+| reMarkable | The notes' text size, and whether handwriting comes back into the note |
+| Obsidian Vault | Whether edits in the vault change the reMarkable, whether typed pages get an image, and the reMarkable's list numbers |
+| File management | When a note changes in both places: always ask; join and ask about the rest; or join and let the reMarkable or the vault win. What happens when a copy is deleted: keep the original, bring the copy back, or delete the original too. Removals go to the trash, or **Delete for good**. **Keep handwriting**, off unless you switch it on: off, a removed note's notebook, or its document that is written on, follows the rule for removals like the note; on, it moves to `Obsidian/Archive` on the reMarkable instead. What is there already stays. What no longer syncs, with **Sync again**; the vault's trash with **Restore**, and **Empty** |
 | Advanced | The database; an address called after every good sync, at most once a minute (an [Uptime Kuma](https://github.com/louislam/uptime-kuma) push monitor, for example); **Recent activity**; **Disconnect**. The database and that address may be in the server's own network only for an administrator's account, or when `RM_OUTBOUND_ALLOW` names the host ([CONFIGURATION.md](../CONFIGURATION.md)) |
 
 Every setting is written to the rmObsidian plugin's settings file in the vault (`reMarkable/rmObsidian settings.json`),
@@ -75,7 +76,7 @@ it has been still for 10 seconds, an edited page note after 3 seconds.
 |---|---|
 | `Obsidian/<folders>/<note>`: a sent note | `<folders>/<note>.md` |
 | A PDF you wrote on, replaced because the note changed: the new PDF, with what you wrote on the same pages | the note's **Handwriting** section shows the new PDF |
-| `Obsidian/Archive/...`: copies with handwriting, kept when their folder stopped being sent | |
+| `Obsidian/Archive/...`: copies with handwriting, kept when their folder stopped being sent while **Keep handwriting** is on | |
 | `<folders>/<notebook>` | `reMarkable/<folders>/<notebook>/<notebook>.md`: your own text above **## Pages**, the list of pages below it |
 | | `reMarkable/<folders>/<notebook>/<notebook> Pages/Page 01.md`: the page's image, then its typed text |
 | | `reMarkable/<folders>/<notebook>/<notebook> Images/Page 01-<hash>.svg` |
@@ -151,7 +152,8 @@ server) goes onto the new PDF as it is, like any other.
 
 When a note is deleted or no longer sent, the drawing of its document leaves the vault with it. What its
 section showed of earlier documents (**Earlier PDF**, **Earlier notebook**) stays in `reMarkable/Ink/`. The documents
-kept with a note that is no longer sent, or that is deleted in the vault, go to **Archive**.
+kept with a note that is no longer sent, or that is deleted in the vault, go to the reMarkable's trash, or are deleted
+when removals delete for good; with **Keep handwriting** on they go to **Archive**.
 
 ### Handwriting from the PDF, in the notebook
 
@@ -227,29 +229,7 @@ convert entries show when every selected document is of one kind.
 On a tablet linked to this server, the menu entries are the server package **rmObsidian patches**. Its row on the
 Obsidian page, above **Pause everything**, gives its version, its state in a word and one button: **Install**,
 **Update**, or **Repair**, which writes its key again when the key no longer works and puts the entries on again
-otherwise. Each restarts the tablet's interface once, and asks first; the tablet's **Tools** has the same. Without a
-linked tablet, the fold **Menu entries on the tablet** puts them on by hand:
-
-1. In the Obsidian settings, open **Menu entries on the tablet** and choose **Download the files**. Two files
-   arrive: `config.qml`, which holds this server's address, a token made for it and the vault address its
-   **Send to vault as PDF** and **Send to vault as PNG** send to; and `rmobsidian-3.29.qmd`, the menu entry itself.
-   The entry is fetched from rmObsidian's repository at the commit this server is made for, so the two cannot drift
-   apart; the step names that commit and links the file.
-2. Give the reMarkable's address (`10.11.99.1` over the USB cable), open a terminal in the folder the two files are
-   in, and run the commands shown. They use [ssh](https://man.openbsd.org/ssh) and [scp](https://man.openbsd.org/scp)
-   and ask for the reMarkable's SSH password (under **Settings**, **Help**, **About**, **Copyrights and licenses**):
-
-   ```sh
-   ssh root@10.11.99.1 "mkdir -p /home/root/.config/rmobsidian /home/root/xovi/exthome/qt-resource-rebuilder"
-   scp config.qml rmobsidian-3.29.qmd root@10.11.99.1:/tmp/
-   ssh root@10.11.99.1 "cd /tmp && mv config.qml /home/root/.config/rmobsidian/ && chmod 600 /home/root/.config/rmobsidian/config.qml && mv rmobsidian-3.29.qmd /home/root/xovi/exthome/qt-resource-rebuilder/"
-   ```
-
-3. Restart xovi.
-
-Once the reMarkable has used an entry, the fold says when. **New config.qml** replaces the old one, with the menu
-entry beside it: the page asks before it makes one, since the file on the reMarkable stops working until the new one
-is in its place. The
+otherwise. Each restarts the tablet's interface once, and asks first; the tablet's **Tools** has the same. The
 server answers the patch at `/obsidian/api/switch`; it needs no other port.
 
 The entry asks for what the document becomes, a notebook or a PDF, so a tap repeated before the reMarkable has synced
