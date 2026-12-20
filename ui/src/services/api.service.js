@@ -139,10 +139,6 @@ class ApiServices {
     });
   }
 
-  emptyTrash() {
-    return fetch(`${constants.ROOT_URL}/trash/empty`, { method: "POST", headers: this.header() })
-      .then(async (r) => { await handleError(r); return r.json(); });
-  }
   // the tablet's picture of a document's first page; a new address when the document changed
   pictureOf(doc) {
     return `${constants.ROOT_URL}/documents/${encodeURIComponent(doc.id)}/thumbnail?v=${encodeURIComponent(doc.lastModified || "")}`;
@@ -304,7 +300,7 @@ class ApiServices {
   keepHeldLibrary() { return this.send("POST", "root/held/keep"); }
   archiveDocument(id) { return this.send("POST", `documents/${id}/archive`); }
   restoreDocument(id) { return this.send("POST", `archive/${id}/restore`); }
-  deleteArchived(id) { return this.send("DELETE", `archive/${id}`); }
+  trashArchived(id) { return this.send("POST", `archive/${id}/trash`); }
   shareTargets() { return this.getJson("sharetargets"); }
   shareDocument(id, userid) { return this.send("POST", `documents/${id}/share`, { userid }); }
   listShares() { return this.getJson("shares"); }

@@ -104,6 +104,8 @@ pub struct Engine {
     pub settings_known: bool,
     /// the wait for the settings file was said
     settings_wait_said: bool,
+    /// when the reMarkable's menu last asked this server, and for what: for the status file, which the plugin shows
+    pub menu: Option<(i64, String)>,
     pub state: State,
     /// the sent notes: one record each in the server's note records
     pub notes: Notes,
@@ -227,6 +229,7 @@ impl Engine {
             settings_from_file: false,
             settings_known: false,
             settings_wait_said: false,
+            menu: None,
             state,
             notes,
             state_path,
@@ -726,6 +729,10 @@ impl Engine {
             "notSynced": not_synced,
             "done": self.state.done,
             "trashDays": TRASH_DAYS,
+            // shown by the plugin, never read back: whether the reMarkable lists the vault under Import files, and
+            // the last use of the reMarkable's menu entries since the server started
+            "importFiles": self.import_files(),
+            "menu": self.menu.as_ref().map(|(at, what)| json!({"at": at, "what": what})),
         })
     }
 
@@ -1278,8 +1285,28 @@ impl Engine {
         }
     }
 
+    /// Whether the reMarkable lists the vault under Import files.
+    fn import_files(&self) -> bool {
+        self.acc.st.get_user(&self.uid).map(|u| crate::integrations::vault_files(&u)).unwrap_or(false)
+    }
+
     pub async fn request(&mut self, typ: &str, target: Option<&str>, kind: Option<&str>, to: Option<&str>, from: &str) {
         match (typ, target) {
+            // the pass that reads the request is the sync it asks for
+            ("sync", _) => self.say(format!("Sync: asked for from {from}")),
+            // a request, not a setting: a settings file written without it (by an older plugin, on another device)
+            // changes nothing, and only "on" and "off" are taken
+            ("importFiles", Some(t @ ("on" | "off"))) => {
+                let on = t == "on";
+                match self.acc.st.modify_user_or(&self.uid, |u| if crate::integrations::set_vault_files(u, on) { Ok(()) } else { Err(()) }) {
+                    Ok(Ok(())) => {
+                        self.audit(format!("the vault is {} Import files", if on { "listed under" } else { "taken off" }));
+                        self.say(format!("Import files: the vault is {}, asked for from {from}", if on { "listed" } else { "no longer listed" }));
+                    }
+                    Ok(Err(())) => self.say(format!("Import files: already {t}; the request from {from} changes nothing")),
+                    Err(e) => self.say(format!("Import files: could not be changed: {e}")),
+                }
+            }
             ("allow", Some(t)) => {
                 self.state.approved.push(t.to_string());
                 self.say(format!("Removal: allowed from {from}"));

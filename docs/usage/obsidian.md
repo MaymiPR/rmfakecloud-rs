@@ -49,7 +49,7 @@ deletes or disconnects asks first.
 
 | Part | What it does |
 |---|---|
-| Status | When it last synced, how many notes and notebooks sync, and a word: **Works**, **Syncing**, **Paused**, or what is wrong. A failed sync shows at the top of the page. **Sync now** starts a pass at once; **Pause everything** stops all syncing |
+| Status | When it last synced, how many notes and notebooks sync, and a word: **Works**, **Syncing**, **Paused**, or what is wrong. A failed sync shows at the top of the page. **Sync now** starts a pass at once; **rmObsidian patches**, on each linked tablet, with **Install**, **Update** or **Repair** ([below](#the-switch-in-the-remarkables-menu)); **Pause everything** stops all syncing |
 | Needs you, removals | More than five removals at once wait: so many can be a fault (a vault briefly empty) rather than your doing. **Look** lists them; **Allow** lets them go. A folder that is switched off counts: its notes' copies on the reMarkable, or its notebooks' notes in the vault, are removals too |
 | Needs you, changed in both places | Notes changed on the reMarkable and in the vault before the two met. **Compare** shows both; keep one, or keep both (every line of either version, once, in order) |
 | Waiting for the settings file | After a start, nothing is sent, brought in or removed until the vault's settings file is read: without it the server does not know which folders are chosen. **Recent activity** says so once; it goes on by itself when the file syncs, or when the settings are saved again |
@@ -224,10 +224,11 @@ followed by `/obsidian`. With several documents selected, the entries take all o
 document after the other, and one notice at the end counts them and gives the reason for any that did not go. The
 convert entries show when every selected document is of one kind.
 
-On a tablet linked to this server, the menu entries are an extra: the tablet's **Tools** installs, updates and
-repairs them, and the Obsidian page's fold **Menu entries on the tablet** says how they are on each linked tablet,
-with **Repair** when their key no longer works (it restarts the tablet's interface once, and asks first). Without a
-linked tablet, the same fold puts them on by hand:
+On a tablet linked to this server, the menu entries are the server package **rmObsidian patches**. Its row on the
+Obsidian page, above **Pause everything**, gives its version, its state in a word and one button: **Install**,
+**Update**, or **Repair**, which writes its key again when the key no longer works and puts the entries on again
+otherwise. Each restarts the tablet's interface once, and asks first; the tablet's **Tools** has the same. Without a
+linked tablet, the fold **Menu entries on the tablet** puts them on by hand:
 
 1. In the Obsidian settings, open **Menu entries on the tablet** and choose **Download the files**. Two files
    arrive: `config.qml`, which holds this server's address, a token made for it and the vault address its

@@ -211,6 +211,12 @@ impl HashDoc {
         })
     }
 
+    /// Whether the web ui may ask for a picture of the first page: the tablet stored pictures of its pages, or it is a
+    /// notebook with a written page (drawn when asked). Read from the index alone; the answer may still be none.
+    pub fn may_have_first_page_picture(&self) -> bool {
+        self.thumbnails().next().is_some() || self.payload_type == "notebook" && self.files.iter().any(|f| f.entry_name.ends_with(".rm"))
+    }
+
     /// Whether this is a document (not a folder) whose index has no .content: its name alone, with nothing to show.
     pub fn lacks_content(&self) -> bool {
         self.meta.collection_type == DOCUMENT_TYPE && !self.files.iter().any(|f| f.is_content())

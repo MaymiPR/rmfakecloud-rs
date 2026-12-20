@@ -110,7 +110,7 @@ nothing.
 | `src/link/` | The tablet link: the SSH client ([russh](https://github.com/Eugeny/russh) with ring), the keys and the pinned host key of each linked tablet, the places an action may write, and its admin routes (`api.rs`); `tablet/link.sh` is the dispatcher on the tablet |
 | `src/api/` | The router and its sign-in checks (`mod.rs`), what the reMarkable calls (`device.rs`), the web ui's api (`ui.rs`, `features.rs`) |
 | `ui/src/pages/` | The web ui's pages; `documents/` holds the reader and the dialogs of My files |
-| `ui/src/ui/` | The web ui's own components: the shell (top bar, and a bottom bar on a phone), dialogs, menus, icons, toasts, the live event stream |
+| `ui/src/ui/` | The web ui's own components: the shell (the rail on the left, and a bottom bar on a phone), dialogs, menus, icons, toasts, the live event stream |
 | `tests/` | The parity check, the end-to-end check, and sample files: `.rm` pages from rmc and files the Go server wrote |
 
 The web ui is built into the server's program when it is compiled, so the image and a release binary are one file.
@@ -122,6 +122,7 @@ The pull requests of the original repository that change what the server does ar
 | Pull request | What | Here |
 |---|---|---|
 | #434, #455, #505, #506, #507, #509, #520, #521, #522 | MyScript host, ICE server addresses, notifications per device, 412 on a stale root, three days of calendar events, sync 1.5 users from the command line, screen share and MDM answers, local folder provider name | as merged upstream |
+| #525, #526 | Calendar locations with line breaks and `GMT-0700` time zones, the MDM poll answered 404 | ported |
 | #483, #484, #499, #511, #512, #517 | Ink on landscape pages, every page kept on export, fractional `textScale`, half a TLS setting, an empty root for new accounts, unpairing revokes the token | ported |
 | #486 | Firefox USB access for screen share | in the web ui |
 | #500, #501, #490, #491, #492, #469, #493, #479, #477, #480, #495 | Rename, move, upload by drag and drop, user administration, device list, pairing code refresh, gzip, log view, sorting | written for this web ui and server |

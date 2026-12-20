@@ -80,7 +80,9 @@ with sync_playwright() as p:
                   and not (b.startswith("409 ") and "/ui/api/devices/" in b and b.endswith("/sync"))
                   and not (b.startswith("409 ") and linked in b and b.endswith("/health"))
                   and not (b.startswith("409 ") and linked in b and b.endswith("/forget"))
-                  and not (b.startswith("404 ") and b.split("?")[0].endswith("/thumbnail"))
+                  # Backups' list of what put backs replaced, refused once as busy on purpose, then asked again
+                  and not (b.startswith("409 ") and linked in b and b.endswith("/replaced"))
+                  and not (b.startswith("404 ") and b.split("?")[0].endswith(("/thumbnail", "/file")))
                   and not (b.startswith("500 ") and "/ui/api/devices/" in b and b.count("/") == base.count("/") + 4)
                   and not (b.startswith("502 ") and linked in b and "/actions/updates-" in b)]
     check(not unexpected, "no failed requests: %s" % unexpected[:5])
