@@ -16,6 +16,7 @@ const HOMECLOUD_OLDER: &[&str] = &[
     "60186598114ae3003e4a16e5be5c72aba88f39e4fdb2fc78b57aa3b726394289",
     "d1ba04de566a751dc1a68cf2d2ed8df07b3f7f4061eba2e223c221c7f0d6236e",
     "66f8b58bdc0f2155dfe3ad5adb30ec6e75e9b377b3c6605d7e0fa0c8336cc699",
+    "28470f07730ab35a22ccaae928f4ba525a37708cedc1a2d86d25b7e248e0843e",
 ];
 /// rmObsidian's menu entries this server pinned before, by sha256, with their commit.
 const RMOBSIDIAN_OLDER: &[(&str, &str)] = &[

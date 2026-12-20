@@ -226,28 +226,41 @@ async fn real_nats() {
 #[tokio::test]
 #[ignore]
 async fn real_s3_rustfs() {
-    use crate::s3::{pull_all, push_all, S3Config, S3};
+    use crate::s3::{S3Config, S3};
+    use crate::s3_backup::{restore, Backup};
     let (Some(endpoint), Some(key), Some(secret)) = (need("RM_IT_S3_ENDPOINT"), need("RM_IT_S3_ACCESS_KEY"), need("RM_IT_S3_SECRET_KEY")) else { return };
     let bucket = unique("rmfakecloud").to_lowercase();
     let cfg = S3Config { endpoint, bucket, region: "us-east-1".into(), access_key: key, secret_key: secret, prefix: "backup".into() };
-    let s3 = S3::new(cfg).unwrap();
+    let mut s3 = S3::new(cfg).unwrap();
+    // the smallest part S3 takes, so a 12 MiB file goes up in three
+    s3.part_size = 5 << 20;
+    let s3 = std::sync::Arc::new(s3);
     s3.create_bucket().await.expect("create the bucket");
 
     let dir = tempfile::tempdir().unwrap();
     let u = dir.path().join("users/me@example.com");
     std::fs::create_dir_all(u.join("sync")).unwrap();
+    std::fs::create_dir_all(dir.path().join("tablets/t1/backups")).unwrap();
     let blob = "cd".repeat(32);
     std::fs::write(u.join(".userprofile"), "profile").unwrap();
     std::fs::write(u.join("sync").join(&blob), pdf()).unwrap();
     std::fs::write(u.join("sync/root"), &blob).unwrap();
-    assert_eq!(push_all(&s3, dir.path()).await.unwrap(), (3, 0));
-    assert_eq!(push_all(&s3, dir.path()).await.unwrap(), (2, 1), "a second run sends only what can change");
+    let big: Vec<u8> = (0..12u32 << 20).map(|i| (i % 251) as u8).collect();
+    std::fs::write(dir.path().join("tablets/t1/backups/20260101T000000Z.tar"), &big).unwrap();
+    let pass = age::secrecy::SecretString::from("CHANGE_ME passphrase".to_string());
+    let mut backup = Backup::new(s3.clone(), dir.path().to_path_buf(), Some(pass.clone()));
+    backup.work_factor = Some(10);
+    let first = backup.pass(true).await;
+    assert_eq!((first.sent, first.failed), (4, 0), "{first:?}");
+    assert_eq!(backup.pass(false).await.sent, 0, "a second pass sends only what changed");
     let mut keys = s3.list().await.unwrap();
     keys.sort();
-    assert_eq!(keys, ["backup/users/me@example.com/.userprofile".to_string(), format!("backup/users/me@example.com/sync/{blob}"), "backup/users/me@example.com/sync/root".to_string()]);
+    assert!(keys.contains(&"backup/tablets/t1/backups/20260101T000000Z.tar.age".to_string()), "{keys:?}");
 
     let fresh = tempfile::tempdir().unwrap();
-    assert_eq!(pull_all(&s3, fresh.path()).await.unwrap(), (3, 0));
+    let report = restore(&s3, fresh.path(), Some(&pass)).await.unwrap();
+    assert!(report.ok() && report.restored == 4, "{}", report.line());
     assert_eq!(std::fs::read(fresh.path().join("users/me@example.com/sync").join(&blob)).unwrap(), pdf());
+    assert_eq!(std::fs::read(fresh.path().join("tablets/t1/backups/20260101T000000Z.tar")).unwrap(), big);
     assert!(!s3.get_to_file("backup/nope", &fresh.path().join("nope")).await.unwrap());
 }

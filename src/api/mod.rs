@@ -55,6 +55,8 @@ pub struct App {
     pub events: Arc<crate::events::Events>,
     /// The optional S3 mirror of the sync data.
     pub s3: Option<Arc<crate::s3::S3>>,
+    /// The optional copy of the whole data folder in that bucket.
+    pub backup: Option<Arc<crate::s3_backup::Backup>>,
     /// With no users at all, the first login creates the admin.
     pub create_first_user: AtomicBool,
     /// The one-time code the first account is created with, printed in the log at the start.
@@ -89,14 +91,17 @@ impl App {
         }
         let db = Arc::new(crate::db::Db::open(&cfg.data_dir.join("rmfakecloud.db"))?);
         let events = crate::events::Events::new(db.clone(), std::env::var("RM_NATS_URL").ok());
-        let s3 = match crate::s3::S3Config::from_env()? {
+        let (s3, backup) = match crate::s3::S3Config::from_env()? {
             Some(c) => {
-                tracing::info!("S3 mirror: {} bucket {}", c.endpoint, c.bucket);
+                let passphrase = crate::s3_backup::passphrase_from_env()?;
+                let scope = if passphrase.is_some() { "the whole data folder, encrypted" } else { "documents and profiles only (no RM_S3_PASSPHRASE)" };
+                tracing::info!("S3 backup: {} bucket {}: {scope}", c.endpoint, c.bucket);
                 let s3 = Arc::new(crate::s3::S3::new(c)?);
-                let _ = st.mirror.set(crate::s3::start_mirror(s3.clone(), cfg.data_dir.clone()));
-                Some(s3)
+                let backup = Arc::new(crate::s3_backup::Backup::new(s3.clone(), cfg.data_dir.clone(), passphrase));
+                let _ = st.mirror.set(crate::s3_backup::start(backup.clone()));
+                (Some(s3), Some(backup))
             }
-            None => None,
+            None => (None, None),
         };
         // a provider that replaces refresh tokens as they are used (Microsoft): keep the newest in the profile
         let saver = st.clone();
@@ -174,6 +179,7 @@ impl App {
             db,
             events,
             s3,
+            backup,
             create_first_user: AtomicBool::new(no_users),
             setup_code,
             logins: ui::LoginLimits::default(),
@@ -417,15 +423,19 @@ impl FromRequestParts<S> for Device {
             return Err(unauthorized());
         }
         let sync15 = claims.scopes.split_whitespace().any(|s| s == auth::SYNC_NEW || s == auth::SYNC_NEW_LIMITED);
-        // the account may have been renamed since the token was signed
-        let uid = app.st.current_uid(&sanitize_uid(claims.profile.user_id.trim_start_matches("auth0|")));
-        // the account still exists, and the device was not removed after this token was issued
-        let Ok(user) = app.st.get_user(&uid) else { return Err(unauthorized()) };
-        if user.is_device_token_revoked(&claims.device_id, claims.iat) {
-            tracing::info!("a token of the removed device {} is refused", claims.device_id);
-            return Err(unauthorized());
-        }
-        seen(app, &uid, &claims.device_id, &claims.device_desc);
+        // the account's profile is read on every tablet request: off the async workers
+        let uid = crate::sync::off_worker(|| {
+            // the account may have been renamed since the token was signed
+            let uid = app.st.current_uid(&sanitize_uid(claims.profile.user_id.trim_start_matches("auth0|")));
+            // the account still exists, and the device was not removed after this token was issued
+            let Ok(user) = app.st.get_user(&uid) else { return Err(unauthorized()) };
+            if user.is_device_token_revoked(&claims.device_id, claims.iat) {
+                tracing::info!("a token of the removed device {} is refused", claims.device_id);
+                return Err(unauthorized());
+            }
+            seen(app, &uid, &claims.device_id, &claims.device_desc);
+            Ok(uid)
+        })?;
         Ok(Device { uid, device_id: claims.device_id, device_desc: claims.device_desc, sync15 })
     }
 }
@@ -590,6 +600,14 @@ async fn version() -> Json<serde_json::Value> {
     Json(json!({"name": "rmfakecloud-rs", "version": env!("CARGO_PKG_VERSION"), "revision": set(REVISION), "channel": set(CHANNEL), "built": set(BUILT)}))
 }
 
+/// The S3 backup's state, for the server page: off, or what it copies and how its last pass went.
+async fn backup_status(State(app): State<S>, _: Admin) -> Json<serde_json::Value> {
+    Json(match &app.backup {
+        None => json!({"scope": "off"}),
+        Some(b) => serde_json::to_value(b.status()).unwrap_or_default(),
+    })
+}
+
 async fn health(State(app): State<S>) -> String {
     let unread = crate::kept::problems().len();
     match unread {
@@ -609,6 +627,10 @@ fn logged_path(path: &str) -> String {
 /// One log line per request: failures always, everything with LOGLEVEL=debug.
 /// Only the path is logged; query strings carry signatures, and a storage path its token.
 async fn access_log(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    crate::logging::REQUEST.scope(crate::logging::request_id(), logged(req, next)).await
+}
+
+async fn logged(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let method = req.method().clone();
     let path = logged_path(req.uri().path());
     let agent = req.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("-").chars().take(60).collect::<String>();
@@ -732,6 +754,7 @@ fn router_with(app: S, extra: axum::Router<S>) -> axum::Router {
     axum::Router::new()
         .route("/health", axum::routing::get(health))
         .route("/ui/api/version", axum::routing::get(version))
+        .route("/ui/api/admin/backup", axum::routing::get(backup_status))
         .merge(device::routes())
         .merge(ui::routes())
         .merge(features::routes())
@@ -745,6 +768,7 @@ fn router_with(app: S, extra: axum::Router<S>) -> axum::Router {
         .merge(crate::queue::api::routes())
         .merge(crate::updates::routes())
         .merge(crate::needs::routes())
+        .merge(crate::health::routes())
         .merge(crate::find::routes())
         .merge(extra)
         .fallback(fallback)

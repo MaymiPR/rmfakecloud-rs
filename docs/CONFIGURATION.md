@@ -12,7 +12,7 @@ or no is on with `1` or `true`.
 | `STORAGE_URL` | `https://local.appspot.com` | The address the reMarkable reaches the server at, as the reMarkable sees it: your HTTPS address. Software 3.15 and later accept only `https://` without a port |
 | `PORT` | `3000` | The port the server listens on |
 | `LISTEN_ADDRESS` | `0.0.0.0` | The address the server listens on: every IPv4 interface by default, `127.0.0.1` for this machine only, `::` for every IPv6 interface. MQTT listens there too when `TLS_CERT` and `TLS_KEY` are set ([Screen sharing](#screen-sharing)) |
-| `DATADIR` | `data` in the working folder; `/data` in the image | Where accounts, documents and history are kept |
+| `DATADIR` | `data` in the working folder; `/data` in the image | Where accounts, documents and history are kept. One server per data folder: the running server holds `rmfakecloud.lock` in it locked, and a second server on the same folder does not start |
 | `LOGLEVEL` | `info` | `debug` logs every request, `warn` and `error` log less. What the Obsidian integration changes, and for which request, is logged with `warn` too ([the log](usage/obsidian.md#the-log)); `error` leaves it out |
 | `LOGFORMAT` | text | `json` writes one JSON object per line |
 | `RM_LOGFILE` | | Also writes the log to this file |
@@ -162,9 +162,9 @@ changes, without asking the server again and again. The kinds are `doc.uploaded`
 
 ## Backup to S3-compatible storage
 
-With these set, the server copies every file it writes to a bucket as well, and fetches a file from the bucket when
-its local copy is missing. The local folder stays the one the server works from, so a slow or missing bucket never
-stops a sync.
+With these set, the server keeps a copy of its data folder in a bucket. The local folder stays the one the server
+works from, so a slow or missing bucket never stops a sync, and a document a reMarkable asks for that is missing
+locally is fetched from the bucket.
 
 | Variable | What it does |
 |---|---|
@@ -173,10 +173,91 @@ stops a sync.
 | `RM_S3_ACCESS_KEY`, `RM_S3_SECRET_KEY` | The login |
 | `RM_S3_REGION` | The region; default `us-east-1` |
 | `RM_S3_PREFIX` | A folder inside the bucket |
+| `RM_S3_PASSPHRASE` | A passphrase of at least 12 characters: with it the bucket holds the whole data folder, encrypted |
+| `RM_S3_PASSPHRASE_FILE` | A file that holds the passphrase, in place of `RM_S3_PASSPHRASE` (for a Docker secret) |
 
-`rmfakecloud s3push` copies whatever the bucket is missing (after turning the backup on for a server that already
-has data); `rmfakecloud s3pull` fills an empty data folder from the bucket. In Docker:
-`docker exec rmfakecloud /rmfakecloud-rs s3push`.
+### What the bucket holds
+
+**With a passphrase**, the bucket holds everything a restore needs to give a working server:
+
+- the documents;
+- the accounts and their profiles, and the database (devices, shares, the archive);
+- the signing key, so web sessions and paired reMarkables stay valid;
+- the linked tablets' keys, links, backups and timelines;
+- the queue, the mods' settings, and the Obsidian and Paprika state.
+
+The documents (each account's `sync` and `archive` folders) are copied as they are. Everything else is encrypted first
+with [age](https://github.com/C2SP/C2SP/blob/main/age.md), in the
+[age crate](https://docs.rs/age/latest/age/)'s post-quantum hybrid form. The key it is encrypted to is made the
+first time and kept in the bucket as `.rmfakecloud/key.age`, itself encrypted with the passphrase. The server never
+writes the passphrase to the data folder or the log.
+
+The bucket can only be restored with the passphrase: keep it somewhere other than the server. A lost passphrase
+loses everything but the documents. A wrong passphrase is reported in the log and the server copies only the
+documents, and never replaces the key in the bucket.
+
+**Without a passphrase**, the bucket holds only the documents and each account's profile. The profile keeps the
+passwords and sign-in tokens of the account's connected storage (WebDAV, FTP, a NAS, Dropbox, Google Drive, OneDrive)
+in clear. Tablet links and backups, the database, the signing key and the
+Obsidian and Paprika state are not copied, and a restore gives the documents and the accounts back but not the
+tablets' links or the integrations.
+
+Left out either way: files the server is writing, downloads and transfers to a tablet, caches it makes again, and
+the lock that marks the folder as in use (`rmfakecloud.lock`).
+
+### When files are copied
+
+- **On write:** documents and profiles, as each is written.
+- **Every 10 minutes, and at `s3push`:** everything else that changed since the last pass.
+- **The database:** a snapshot made by SQLite while the server runs.
+- **Large files:** a file larger than 16 MiB, such as a tablet backup, goes up in parts, and only once.
+
+Each pass ends with a manifest of every file's size and checksum, and it goes up again a few seconds after the server
+copies a document or a profile. A restore of an encrypted bucket writes only what the last manifest lists, checked
+against it:
+
+- **Libraries:** each library comes back at the root the manifest holds.
+- **Profiles and other encrypted files** written after the manifest come back in their newer form.
+- **Not written:** anything the manifest does not list, apart from sync files that are newer than it, which are left
+  out.
+
+A file removed on the server stays in the bucket but leaves the manifest, so a restore does not bring it back.
+
+The server takes the plain profiles from before the passphrase out of the bucket once their encrypted copies are
+there, so the bucket's login needs the right to delete. Once a bucket has a key, the server never puts a plain profile
+there again: without the passphrase, or with a wrong one, it copies only the documents.
+
+### What the bucket's owner can see and do
+
+- **Names:** object names show the account names and the tablets' device ids, even when the files are encrypted.
+- **Older copies:** whoever can write to the bucket can put an older, valid backup back in place of the newest one. A
+  restore ends with the time of the manifest it checked against: compare it with when the server last ran.
+- **Versioned buckets:** a bucket that keeps old versions still holds the plain profiles the server took out. Delete
+  those versions, or change the passwords of the connected storage.
+- **Replays:** a copy of an encrypted file that the server sent after the last manifest, put back later, cannot be told
+  from the newest one.
+
+### Commands
+
+- `rmfakecloud s3push` copies whatever changed. Run it after turning the backup on, or after adding the passphrase,
+  for a server that already has data.
+- `rmfakecloud s3pull` restores an empty data folder from the bucket, with the same `RM_S3_*` settings and the
+  passphrase:
+  - Every file is checked before it is written, and files already in the folder are kept.
+  - A wrong passphrase stops it before anything is written.
+  - It ends with how many files it restored and how many failed the check or are missing, and exits with an error
+    when any did.
+
+In Docker: `docker exec rmfakecloud /rmfakecloud-rs s3push`
+([`docker exec`](https://docs.docker.com/reference/cli/docker/container/exec/)). To restore, run `s3pull` in a new
+container of the same service while the server is stopped
+([`docker compose run`](https://docs.docker.com/reference/cli/docker/compose/run/) passes `s3pull` to the image's
+program), then start it:
+
+```sh
+docker compose run --rm rmfakecloud s3pull
+docker compose up -d
+```
 
 ## Accounts from the command line
 
