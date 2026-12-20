@@ -50,7 +50,8 @@ page.locator("dialog input[name=newPassword]").fill("guestpass")
 page.locator("dialog").get_by_role("button", name="Add user").click()
 page.wait_for_selector("tr:has-text('guest')", timeout=15000)
 # a window pinned to half a screen: the email stays on one line, cut if it must be, never a letter a line
-page.set_viewport_size({"width": 700, "height": 800})
+page.set_viewport_size({"width": 800, "height": 800})
+page.evaluate("() => { const c = [...document.querySelectorAll('td.cell-email')].find((e) => e.textContent.includes('guest')); c.textContent = 'a.rather.long.address.for.a.narrow.window@example.com'; }")
 cell = page.locator("tr:has-text('guest') td.cell-email")
 name_cell = page.locator("tr:has-text('guest') td").first
 check(cell.is_visible() and cell.bounding_box()["height"] <= name_cell.bounding_box()["height"] + 1,
