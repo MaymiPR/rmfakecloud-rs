@@ -386,6 +386,20 @@ check(fold.count() == 1 and fold.get_attribute("open") is None and not failed_li
       and "/home/root" not in failed_line.locator(".s").inner_text(), "a failed Log line says what failed and what to do, the raw text folded under Details")
 fold.locator("summary").click()
 check(failed_line.locator("pre").is_visible() and "No such file or directory" in failed_line.locator("pre").inner_text(), "Details opens to what the tablet said, as it said it")
+# the Overview's Server block, for an administrator: one line while all is well, a row with Details per problem
+health = page.locator(".server-health")
+health.get_by_text("Online").wait_for(timeout=15000)
+check(health.locator(".k-row").count() == 1 and "No problems" in health.inner_text() and "free" in health.inner_text(), "an administrator's Overview has one Server line while all is well: %r" % health.inner_text())
+sick = {"loops": [{"name": "sync", "lastPass": "2026-01-01T00:00:00Z", "panics": 2, "lastPanic": {"place": "src/sync.rs:10", "at": "2026-01-01T00:00:00Z"}}],
+        "kept": [], "disk": {"free": 200 * 1024 ** 2}, "obsidian": [{"account": "test", "secondsAgo": 5, "error": "the vault answered 401"}]}
+page.route("**/ui/api/admin/health", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(sick)))
+page.reload()
+health.get_by_text("The sync work stopped on an error").wait_for(timeout=15000)
+rows = health.locator(".k-row")
+check(rows.count() == 3 and "Little free space left" in health.inner_text() and "Obsidian did not sync" in health.inner_text()
+      and health.locator("details.k-details").count() == 2 and "401" not in health.locator(".k-row .t").all_inner_texts().__str__(),
+      "each problem is a row with one plain sentence, what the server recorded under Details: %r" % health.inner_text())
+page.unroute("**/ui/api/admin/health")
 page.unroute("**/ui/api/tablets/*/events*")
 # six cards, or five when Mods is not set up (the connection not added, or the tablet without xovi and Vellum): the
 # five fill their rows, three and then two sharing a row, and two to a row when narrow, the last across both
