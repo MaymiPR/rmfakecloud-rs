@@ -45,6 +45,7 @@ check(first_row.locator(".k-status").count() == 1 and first_row.locator(".k-chev
 check(page.locator(".device-row .s").count() == 0 and page.locator(".device-row .ri").count() == 0, "a row is its name and its one status mark: no version, state line or last seen")
 check(page.get_by_role("button", name="Unpair").count() == 0 and page.get_by_role("button", name="Link").count() == 0, "the list itself has no actions")
 check(page.locator("[title]").count() == 0, "no browser tooltips on Devices")
+check("Everything paired" not in page.inner_text("main"), "Devices and apps is its name alone, with no sentence under it")
 labels = [t.strip() for t in page.locator(".devices-page .k-label").all_inner_texts()]
 check("APPS" in [l.upper() for l in labels] and page.locator(".device-row", has_text="desktop").count() == 1, "an app is listed under Apps: %s" % labels)
 check(page.locator(".device-row", has_text="desktop").locator(".k-status", has_text="Connected").locator(".k-dot.ok").count() == 1, "a device that synced just now is Connected, in green")
@@ -121,18 +122,18 @@ page.get_by_role("button", name="Link").wait_for(timeout=15000)
 page.get_by_role("button", name="Link", exact=True).click()
 dialog = page.locator("dialog")
 ways = [t.split("\n")[0].strip() for t in dialog.locator(".link-ways button").all_inner_texts()]
-check(ways == ["Home network", "Tailscale", "USB"] and "command" not in dialog.inner_text().lower(),
-      "the link offers three ways side by side, and no command: %s" % ways)
+check(ways == ["Local", "Tailscale", "USB"] and "command" not in dialog.inner_text().lower() and dialog.locator(".link-ways button span").count() == 0,
+      "the link offers three ways side by side, by name alone, and no command: %s" % ways)
 tops = dialog.locator(".link-ways button").evaluate_all("(b) => b.map((e) => Math.round(e.getBoundingClientRect().top))")
 check(len(set(tops)) == 1, "the three ways stand side by side: %s" % tops)
 dialog.get_by_role("button", name="USB").click()
 check(dialog.get_by_label("Tablet address").input_value() == "10.11.99.1", "USB fills in the tablet's address over the cable")
 dialog.get_by_role("button", name="Back").click()
-dialog.get_by_role("button", name="Home network").click()
+dialog.get_by_role("button", name="Local", exact=True).click()
 form = [l.split("\n")[0].strip() for l in dialog.locator("label.field").all_inner_texts()]
 check(form == ["Tablet address", "Root password"] and dialog.locator("input[type=checkbox], details, .notice").count() == 0
       and dialog.locator(".field small").all_inner_texts() == ["On the tablet: Settings, Help, About, Copyrights and licenses."],
-      "the home network form is the address, the password with where to find it, and Link: %s" % form)
+      "the local form is the address, the password with where to find it, and Link: %s" % form)
 check(dialog.get_by_role("button", name="Link", exact=True).is_disabled(), "Link waits for the address and the password")
 dialog.locator("input[type=password]").fill("CHANGE_ME")
 dialog.get_by_label("Tablet address").fill("198.51.100.1")
@@ -161,7 +162,7 @@ def answered(usb):
     probes = []
     page.route("**/probe", lambda route: (probes.append(1), route.fulfill(status=200, content_type="application/json", body=json.dumps(body))))
     page.get_by_role("button", name="Link", exact=True).click()
-    dialog.get_by_role("button", name="Home network").click()
+    dialog.get_by_role("button", name="Local", exact=True).click()
     dialog.get_by_label("Tablet address").fill(body["address"])
     dialog.locator("input[type=password]").fill("CHANGE_ME")
     return probes
@@ -1621,13 +1622,16 @@ addp = page.locator(".add-tablet")
 addp.locator(".add-steps").wait_for(timeout=15000)
 check(addp.locator(".add-steps > li h2").all_text_contents() == ["How does this server reach it?", "Where is it?", "Add it"] and "command" not in addp.inner_text().lower(),
       "Add a tablet is a page of three steps, with no command: %s" % addp.locator(".add-steps > li h2").all_text_contents())
-check(addp.locator(".k-chip").all_text_contents() == ["Same Wi-Fi", "Tailscale", "USB cable"], "three ways this server reaches it: %s" % addp.locator(".k-chip").all_text_contents())
-addp.get_by_role("button", name="USB cable").click()
+check(addp.locator(".k-chip").all_text_contents() == ["Local", "Tailscale", "USB"], "three ways this server reaches it: %s" % addp.locator(".k-chip").all_text_contents())
+radius = addp.locator(".k-chip").first.evaluate("(e) => parseFloat(getComputedStyle(e).borderTopLeftRadius)")
+check(radius <= 8, "the ways have square corners, not a pill: %spx" % radius)
+check(addp.locator(".add-steps > li").first.locator("p").count() == 0, "the ways stand by their names, with no sentence under them")
+addp.get_by_role("button", name="USB", exact=True).click()
 check(addp.get_by_label("Its address").input_value() == "10.11.99.1", "USB fills in the tablet's address over the cable")
 addp.get_by_role("button", name="Tailscale").click()
 check(addp.locator("input[type=password]").count() == 0 and addp.get_by_label("Its Tailscale name").count() == 1, "over Tailscale: its name, and no password")
-addp.get_by_role("button", name="Same Wi-Fi").click()
-check(addp.get_by_role("button", name="Add the tablet").is_disabled() and "Never kept." in addp.inner_text(), "Add waits for the address and the password, which is never kept")
+addp.get_by_role("button", name="Local", exact=True).click()
+check(addp.get_by_role("button", name="Add the tablet").is_disabled(), "Add waits for the address and the password")
 page.wait_for_timeout(500)
 page.remove_listener("request", note_add)
 check(added == [], "opening the page makes nothing on the server: %s" % added)

@@ -16,7 +16,7 @@ import { Back, Copy } from "./parts";
 const KINDS = [
   { id: "obsidian", icon: "rmobsidian", name: "Obsidian", sub: "Notes and notebooks, both ways", own: "/connections/obsidian" },
   { id: "paprika", icon: "rmpaprika", name: "Paprika", sub: "Pantry and grocery lists", own: "/connections/paprika" },
-  { id: "smb", icon: "nas", name: "NAS (SMB)", sub: "Books and papers from a shared folder" },
+  { id: "smb", icon: "nas", name: "SMB", sub: "Books and papers from a shared folder" },
   { id: "dropbox", icon: "cloud", name: "Dropbox", sub: "Files in the tablet's menu" },
   { id: "google", icon: "cloud", name: "Google Drive", sub: "Files in the tablet's menu" },
   { id: "onedrive", icon: "cloud", name: "OneDrive", sub: "Files in the tablet's menu" },
@@ -289,7 +289,6 @@ function List() {
               );
             })}
           </Group>
-          <p className="faint cn-foot">Each shows in the tablet's menu with its name. Removing one leaves the files at the other end alone.</p>
         </>
       )}
     </div>
