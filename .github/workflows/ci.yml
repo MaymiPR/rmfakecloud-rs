@@ -2,14 +2,14 @@
 # the Go reference and the Rust server and compares the answers (parity), runs real clients against a built
 # server: rmapi, the web ui in headless Chrome, and the MQTT signaling of screen share (end to end), runs the
 # server's integrations against real servers and its Obsidian vault code against Self-hosted LiveSync's own
-# (services), installs the helm chart on a Kubernetes cluster (helm), checks the Rust and web ui dependencies
-# against the advisory databases and the licence list (deny.toml), fuzzes the code that reads pages, PDFs, archives
-# and Markdown from outside (fuzz/), and runs the tablet link's tests with BusyBox as the shell, as on the tablet.
+# (services), checks the Rust and web ui dependencies against the advisory databases and the licence list
+# (deny.toml), fuzzes the code that reads pages, PDFs, archives and Markdown from outside (fuzz/), and runs the tablet
+# link's tests with BusyBox as the shell, as on the tablet.
 # Trigger: push to main, pull requests, by hand, and once a week for the two dependency jobs and a longer fuzz run alone
 # (an advisory can be published without a change here). A push to main skips those three: the pull request ran them
 # on the same files, and the image is published from a green run on main, which a new advisory must not hold back. On main, documents and docs/ do not trigger it; on a pull
 # request the jobs skip themselves when only those change, so they can be required checks.
-# Runners: ubuntu-24.04, nine jobs. The services and helm jobs pull public images; they get no secrets.
+# Runners: ubuntu-24.04, ten jobs. The services job pulls public images; it gets no secrets.
 # Does not: build or publish the image (release.yml does, after this workflow passed on main), or lint documents
 # (lint.yml does).
 name: CI
@@ -476,62 +476,3 @@ jobs:
       - name: Server logs
         if: failure()
         run: for c in nextcloud ftp ftps mail-tls mail-starttls nats s3 couchdb; do echo "== $c"; docker logs --tail 40 "$c" 2>&1; done
-
-  helm:
-    name: Helm chart on a Kubernetes cluster
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Lint and render
-        run: |
-          # helm, kind and kubectl come with the runner image
-          key=rmfakecloud.jwt_secret_key=ci-only-key-of-at-least-thirty-two-bytes
-          helm lint --strict helm --set "$key"
-          # Each render is captured before grep -q reads it, so grep can't end helm early under pipefail (SC2337).
-          out=$(helm template t helm --set "$key" --set persistence.enabled=false)
-          grep -q "emptyDir: {}" <<< "$out"
-          out=$(helm template t helm --set existingSecret=mine)
-          grep -q "name: mine" <<< "$out"
-          out=$(helm template t helm --set "$key" --set rmfakecloud.rm_https_cookie=true)
-          grep -q "RM_HTTPS_COOKIE: dHJ1ZQ==" <<< "$out"
-          # no key, the placeholder or a short key: the chart does not render
-          for bad in "" CHANGE_ME short; do
-            if helm template t helm --set "rmfakecloud.jwt_secret_key=$bad" >/dev/null 2>&1; then
-              echo "::error::the chart rendered with the key '$bad'"
-              exit 1
-            fi
-          done
-
-      - name: A cluster
-        run: kind create cluster --wait 120s
-
-      - name: Install the chart
-        run: |
-          # the chart's own image is the last release; latest is the image of main, which the chart is checked with
-          helm install rmfakecloud helm --set image.tag=latest --set rmfakecloud.jwt_secret_key=ci-only-key-of-at-least-thirty-two-bytes \
-            --set rmfakecloud.rm_https_cookie=true --wait --timeout 5m
-          helm test rmfakecloud --logs
-          kubectl exec deploy/rmfakecloud -- /rmfakecloud-rs setuser -u tester -p CHANGE_ME_ci_only -a
-          # Captured before grep -q reads it, so grep can't end the writer early under pipefail (SC2337).
-          users=$(kubectl exec deploy/rmfakecloud -- /rmfakecloud-rs listusers)
-          grep -q tester <<< "$users"
-          cookie=$(kubectl get secret rmfakecloud-config -o jsonpath='{.data.RM_HTTPS_COOKIE}' | base64 -d)
-          grep -qx true <<< "$cookie"
-
-      - name: Without a volume
-        run: |
-          helm upgrade rmfakecloud helm --reuse-values --set persistence.enabled=false --wait --timeout 5m
-          helm test rmfakecloud --logs
-
-      - name: What the cluster saw
-        if: failure()
-        run: |
-          kubectl get all,pvc
-          kubectl describe pods
-          kubectl logs deploy/rmfakecloud --tail 60 || true

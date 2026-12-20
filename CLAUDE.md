@@ -20,8 +20,8 @@ before every commit that is handed over and every push.
 
 - `main` is the only long-lived branch besides `master`, which mirrors the original project and is never changed
   here. Work on `feature/<slug>`, `fix/<slug>` or `chore/<slug>`, and merge into `main` once CI passes on it:
-  every push to `main` that passes CI publishes the image `latest`. The program in the image is
-  `/rmfakecloud-rs`.
+  every push to `main` that passes CI publishes the image `edge`; a release tag publishes its version and moves
+  `latest`. The program in the image is `/rmfakecloud-rs`.
 - A commit has one imperative subject line of at most 72 characters and an optional body with what and why.
 - Until release 1.2.0, a change's CHANGELOG lines go in a new file in `changelog.d/`, never in `CHANGELOG.md`
   itself: [changelog.d/README.md](changelog.d/README.md) has the name and format.
