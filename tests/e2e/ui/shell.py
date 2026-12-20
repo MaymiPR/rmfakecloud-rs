@@ -272,12 +272,12 @@ check(page.locator(".add-tablet.first .add-steps").count() == 1 and page.get_by_
       "an admin with no tablet starts on Welcome: the three steps to add one, and what they get")
 page.unroute("**/ui/api/devices")
 # the rail: the name, the four places as an icon and a word, and at its foot the dot, then "Server Online" and the
-# version, with an update over it; Search in the middle of the bar over the page, with its shortcut; the account menu at
+# version, its dot blue for an update; Search in the middle of the bar over the page, with its shortcut; the account menu at
 # the bar's right; no look button in it. Narrow, the rail keeps the four places, each an icon over its word; a phone has
 # them in the bar at the bottom and the server's dot at the top left. From 320 to 1600 px no page scrolls sideways
 page.route("**/ui/api/admin/updates", lambda r: r.fulfill(status=200, content_type="application/json", body='{"available": "9.9.9", "auto": false}') if r.request.method == "GET" else r.continue_())
 page.goto(base + "/settings")
-page.locator(".rail .server-update").wait_for(timeout=15000)
+page.locator(".rail .server-dot.update").wait_for(timeout=15000)
 page.evaluate("() => { document.querySelector('.who-name').textContent = 'a-rather-long-account-name'; }")
 widths = {}
 for w in (1600, 1180, 1000, 900, 800, 761, 640, 481, 480, 390, 320):
@@ -302,9 +302,10 @@ for w in (1600, 1280, 900, 640, 375):
         "shortcut": page.locator(".find-open kbd").is_visible(),
         "centred": bool(box) and abs((box["x"] + box["width"] / 2) - (frame["x"] + frame["width"] / 2)) <= 2,
         "server": page.locator(".rail .server-top").inner_text().replace("\n", " ").strip() if page.locator(".rail .server-top").is_visible() else "",
-        "dot": page.evaluate("() => [...document.querySelectorAll('.server-dot.up')].filter((e) => e.getClientRects().length > 0).length"),
+        "dot": page.evaluate("() => [...document.querySelectorAll('.server-dot.update')].filter((e) => e.getClientRects().length > 0).length"),
         "dot_first": page.evaluate("() => { const t = document.querySelector('.rail .server-top'); return !t || t.firstElementChild.classList.contains('server-dot'); }"),
-        "update": page.evaluate("() => [...document.querySelectorAll('.server-update')].filter((e) => e.getClientRects().length > 0 && e.title.includes('9.9.9')).length"),
+        "update": page.evaluate("() => [...document.querySelectorAll('a.server-update')].filter((e) => e.getClientRects().length > 0 && e.getAttribute('aria-label').includes('Update available: 9.9.9') && e.getAttribute('href').endsWith('/settings/server#updates')).length"),
+        "sentence": page.evaluate("() => document.querySelector('.shell').innerText.replace(document.querySelector('main').innerText, '').includes('Update available')"),
         "account": page.get_by_role("button", name="Account menu").is_visible(),
         "look": page.get_by_role("button", name=re.compile("^Theme")).count(),
         "channel": page.locator(".server-channel").count(),
@@ -322,8 +323,8 @@ check(all(re.fullmatch(r"Server Online v\d+\.\d+\.\d+", rail[w]["server"]) and r
       "the rail's foot says Server Online and the version, the green dot before all of it: %s" % {w: rail[w]["server"] for w in rail})
 check(all(rail[w]["search"] == "Search" and rail[w]["shortcut"] and rail[w]["centred"] for w in (1600, 1280, 900, 640)),
       "Search, with its shortcut, sits in the middle of the bar over the page: %s" % {w: (rail[w]["search"], rail[w]["shortcut"], rail[w]["centred"]) for w in rail})
-check(all(b["dot"] == 1 and b["update"] == 1 and b["account"] and b["look"] == 0 and b["channel"] == 0 for b in rail.values()) and rail[375]["search"] == "Search",
-      "at every width the server's dot, the update, Search and the account menu stay in reach; no look button and no image line: %s" % rail)
+check(all(b["dot"] == 1 and b["update"] == 1 and not b["sentence"] and b["account"] and b["look"] == 0 and b["channel"] == 0 for b in rail.values()) and rail[375]["search"] == "Search",
+      "at every width the server's dot, blue for the update and opening it, Search and the account menu stay in reach; no look button and no image line: %s" % rail)
 page.set_viewport_size({"width": 1280, "height": 800})
 page.wait_for_timeout(250)
 page.locator(".rail .server-version").hover()
@@ -336,10 +337,11 @@ page.route("**/ui/api/version", lambda r: r.fulfill(status=200, content_type="te
 # a page that comes back into view asks again at once
 page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
 page.locator(".rail .server-dot.down").wait_for(timeout=15000)
-check(page.locator(".rail .server-top").inner_text().replace("\n", " ").strip().startswith("Server not answering"), "when the server does not answer, the dot is red and the line says so: %r" % page.locator(".rail .server-top").inner_text())
+check(page.locator(".rail .server-top").inner_text().replace("\n", " ").strip().startswith("Server not answering") and page.locator(".server-dot.update").count() == 0,
+      "when the server does not answer, the dot is red, over the update's blue, and the line says so: %r" % page.locator(".rail .server-top").inner_text())
 page.unroute("**/ui/api/version")
 page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
-page.locator(".rail .server-dot.up").wait_for(timeout=15000)
+page.locator(".rail .server-dot.update").wait_for(timeout=15000)
 page.unroute("**/ui/api/admin/updates")
 # text from the server never widens a page: a 200-character word in every name, line and value still leaves no page
 # scrolling sideways, on a phone or in a half-screen window (code and tables scroll inside their own box)

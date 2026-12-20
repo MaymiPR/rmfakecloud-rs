@@ -58,40 +58,36 @@ function useServer(admin) {
 const named = (version) => (/^\d/.test(version) ? `v${version}` : version);
 
 // The server's line at the foot of the rail: the dot, then whether it answers and its version, "Server Online v1.2.3".
-// The dot says the real state: green while the server answers, red with "Server not answering" when it stopped, grey
-// until the first answer. The tip says the version, its image and its build; the version opens its release notes. In
-// the narrow rail the words go on two lines, on a phone only the dot stays, in the top bar.
+// The dot says the real state: green while the server answers, blue when a newer version is out (for an admin), red with
+// "Server not answering" when it stopped, grey until the first answer; red and grey win over blue. The tip says the
+// version, its image and its build, and the newer version; with one, the line opens Settings, Server at its updates,
+// else the version opens its release notes. In the narrow rail the words go under the dot, on a phone only the dot
+// stays, in the top bar.
 function ServerLine({ v, up, at, update, dotOnly }) {
   const state = up === null ? "Checking the server" : up ? "Server Online" : "Server not answering";
+  const newer = up === true && update ? update : null;
   const built = v && v.built && !Number.isNaN(Date.parse(v.built)) ? new Date(v.built) : null;
   const about = v ? `${v.name} ${v.version}${v.channel ? `, the ${v.channel} image` : ""}${v.revision ? `, build ${v.revision}` : ""}${built ? `, made ${built.toLocaleString()}` : ""}` : "";
   const said = up === null ? state : `${up ? "The server is up" : "The server does not answer"}, checked ${at.toLocaleTimeString()}`;
-  const label = about ? `${said}. ${about}` : said;
-  const dot = <span className={`server-dot${up === null ? "" : up ? " up" : " down"}`} role="status" aria-label={label} tabIndex={dotOnly ? 0 : undefined} />;
-  const updateLink = !dotOnly && update && (
-    <Link className="server-update" to="/settings/server#updates" aria-label={`Update available: ${update}`} title={`Update available: ${update}`}>
-      <span className="update-dot" aria-hidden="true" /><span className="update-text">Update available: {update}</span>
-    </Link>
+  const label = [said, about, newer && `Update available: ${newer}, in Settings, Server`].filter(Boolean).join(". ");
+  const mood = up === null ? "" : !up ? " down" : newer ? " update" : " up";
+  const dot = <span className={`server-dot${mood}`} role="status" aria-label={label} tabIndex={dotOnly && !newer ? 0 : undefined} />;
+  const toUpdates = (children, className) => (
+    <Link className={`${className} server-update`} to="/settings/server#updates" aria-label={label} title={`Update available: ${newer}`}>{children}</Link>
   );
-  // on a phone: the dot, and a newer version as its own dot that opens Settings, Server
-  if (dotOnly) {
-    return (
-      <div className="server-line">
-        <Tip text={label}>{dot}</Tip>
-        {update && <Link className="server-update" to="/settings/server#updates" aria-label={`Server update ${update}`} title={`Update available: ${update}`}><span className="update-dot" aria-hidden="true" /></Link>}
-      </div>
-    );
-  }
+  if (dotOnly) return <div className="server-line"><Tip text={label}>{newer ? toUpdates(dot, "server-dot-link") : dot}</Tip></div>;
+  const words = (
+    <>
+      {dot}
+      <span className="server-state">{state}</span>
+      {v && (newer
+        ? <span className="server-version">{named(v.version)}</span>
+        : <a className="server-version" href={`https://github.com/MaymiPR/rmfakecloud-rs/releases/tag/${v.version}`} target="_blank" rel="noopener noreferrer">{named(v.version)}</a>)}
+    </>
+  );
   return (
     <div className="server-line">
-      {updateLink}
-      <Tip text={label}>
-        <span className="server-top">
-          {dot}
-          <span className="server-state">{state}</span>
-          {v && <a className="server-version" href={`https://github.com/MaymiPR/rmfakecloud-rs/releases/tag/${v.version}`} target="_blank" rel="noopener noreferrer">{named(v.version)}</a>}
-        </span>
-      </Tip>
+      <Tip text={label}>{newer ? toUpdates(words, "server-top") : <span className="server-top">{words}</span>}</Tip>
     </div>
   );
 }
