@@ -1,7 +1,8 @@
 // Paprika (docs/design/spec.html; the prototype's #paprika), built as the Obsidian page is: on top how the sync with
-// Paprika is doing, Sync now and the rmPaprika app on each linked tablet; then Settings in folds: How often, Account and
-// Advanced, with Disconnect last. Putting the app on a tablet that is not linked is in the documentation; the page keeps
-// only the settings file's download. One page; the old addresses of its sub-pages open it too.
+// Paprika is doing, Sync now, the rmPaprika app on each linked tablet and Pause everything; then Settings in folds:
+// How often, Account and Advanced, with Recent activity and Disconnect last. Putting the app on a tablet that is not
+// linked is in the documentation; the page keeps only the settings file's download. One page; the old addresses of its
+// sub-pages open it too.
 import { useCallback, useState } from "react";
 import { useHistory } from "react-router-dom";
 import apiService from "../../services/api.service";
@@ -11,8 +12,8 @@ import { toast, reason } from "../../ui/toast";
 import { ago } from "../../ui/time";
 import { useLiveReload } from "../../ui/live";
 import useWhileVisible from "../../ui/useWhileVisible";
-import { RMPAPRIKA, download } from "../../ui/clientFiles";
-import { Button, Empty, ErrorBox, Field, Folds, Group, LinkButton, Loading, Notice, PageHead, Row, Select, Status } from "../../ui/kit";
+import { RMPAPRIKA, copy, download } from "../../ui/clientFiles";
+import { Button, Empty, ErrorBox, Field, Folds, Group, LinkButton, Loading, Notice, PageHead, Row, Select, Status, Switch } from "../../ui/kit";
 import { paprikaState } from "./integrationStates";
 import { Back, Copy, NoTablet, Section, TabletPiece } from "./parts";
 
@@ -42,7 +43,8 @@ function readLine(st) {
 }
 
 // The state in one word, the same words as the Obsidian page: Connected, Paused, Failed, or Starting.
-function stateWord(state) {
+function stateWord(state, paused) {
+  if (paused) return ["", "Paused"];
   if (state.mood === "ok") return ["ok", "Connected"];
   if (state.mood === "paused") return ["", "Paused"];
   if (state.mood === "warn") return ["warn", "Failed"];
@@ -65,6 +67,21 @@ function KeyAction({ onMade }) {
         };
       },
     }} />
+  );
+}
+
+// The recent activity, as on the Obsidian page: newest first, each line its time and one sentence.
+function ActivityDialog({ log, onClose }) {
+  const lines = [...log].reverse();
+  return (
+    <Dialog title="Recent activity" onClose={onClose}
+      footer={<>{lines.length > 0 && <Button onClick={() => copy(lines.join("\n"))}>Copy all</Button>}<Button variant="primary" onClick={onClose}>Close</Button></>}>
+      {lines.length === 0 ? <p className="muted">Nothing here.</p> : (
+        <Group className="cn-dialog-list">
+          {lines.map((l, i) => <Row key={`${i} ${l}`} keep title={l} />)}
+        </Group>
+      )}
+    </Dialog>
   );
 }
 
@@ -138,7 +155,7 @@ export default function Paprika() {
   const st = o.status || {};
   const state = paprikaState(o);
   const paused = state.mood === "paused";
-  const word = stateWord(state);
+  const word = stateWord(state, o.paused);
   const change = (patch, done) => apiService.paprikaSettings(patch).then(() => { toast.success(done); load(); }).catch((e) => { toast.error(reason(e)); load(); });
   const linked = links || [];
   return (
@@ -161,6 +178,9 @@ export default function Paprika() {
         </Row>
         {links && linked.length === 0 && <NoTablet title="rmPaprika app" />}
         {linked.map((l) => <TabletPiece key={l.device} l={l} count={linked.length} field="paprika" client="rmpaprika" title="rmPaprika app" onDone={() => { load(); loadLinks(); }} />)}
+        <Row title="Pause everything" keep>
+          <Switch label="Pause everything" checked={!!o.paused} onChange={(v) => change({ paused: v }, v ? "Paused" : "No longer paused")} />
+        </Row>
       </Group>
 
       <Section>Settings</Section>
@@ -186,6 +206,9 @@ export default function Paprika() {
           <Row title="Heartbeat address" sub={o.heartbeat || undefined} meta={o.heartbeat ? null : <Status>None</Status>}>
             <Button small variant="quiet" onClick={() => setDialog("heartbeat")}>{o.heartbeat ? "Change" : "Set"}</Button>
           </Row>
+          <Row title="Recent activity">
+            <Button small variant="quiet" onClick={() => setDialog("activity")}>Show</Button>
+          </Row>
           <Row title="Paprika">
             <Action label="Disconnect" variant="danger" small spec={{
               title: "Disconnect Paprika?", go: "Disconnect", danger: true, steps: ["Disconnecting"], failed: (e) => reason(e),
@@ -202,6 +225,7 @@ export default function Paprika() {
         <HeartbeatDialog value={o.heartbeat} onClose={() => setDialog(null)}
           onSave={(url) => { setDialog(null); change({ heartbeat: url }, url ? "Saved: it is called after the next good sync" : "No address is called"); }} />
       )}
+      {dialog === "activity" && <ActivityDialog log={st.log || []} onClose={() => setDialog(null)} />}
       {dialog === "login" && <LoginDialog email={o.email} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
     </div>
   );
