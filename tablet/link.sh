@@ -969,6 +969,8 @@ case $action in
         echo "homecloud-link ok $version $dispatcher $board"
         ;;
     templates)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # the page templates, as a tar stream of the .template files; nothing is written
         cd /usr/share/remarkable/templates || exit 1
         # the one glob the link expands, of the folder's own file names
@@ -976,6 +978,8 @@ case $action in
         tar -cf - -- *.template
         ;;
     program)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # the interface's program, whose resources hold its fonts; nothing is written
         cat /usr/bin/xochitl
         ;;
@@ -1018,6 +1022,8 @@ case $action in
         echo "homecloud-link written $proxy"
         ;;
     token)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # whether the interface still holds a device token, so it thinks it is paired; never the token itself
         if grep -q '^devicetoken=..*' "$conf" 2>/dev/null; then
             echo "homecloud-link token yes"
@@ -1026,6 +1032,8 @@ case $action in
         fi
         ;;
     installed)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # the sha256 of the proxy's installer on the tablet, or none
         if [ -f "$proxy" ]; then
             echo "homecloud-link installed $(sha256sum "$proxy" | cut -d' ' -f1)"
@@ -1141,6 +1149,8 @@ case $action in
         echo "homecloud-link tripletap installed $(loaded)$crashed"
         ;;
     tripletap-version)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # triple-tap's version when its service is enabled, or none
         v=$(tr -dc 'A-Za-z0-9.-' < "$tripletap/version.txt" 2>/dev/null)
         if [ -n "$v" ] && systemctl is-enabled --quiet xovi-tripletap.service 2>/dev/null; then
@@ -1202,6 +1212,8 @@ case $action in
         echo "homecloud-link removed $arg"
         ;;
     keepawake)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        [ "$arg" = status ] && agent_ok && hand_off "$@"
         # rmKeepAwake's own on, off or status: its one status line, read from the tablet and never kept here. Beside
         # anything: on and off write only its switch file, and the service takes the change. Without the program the
         # line says so, with its exit code 3, as the program itself does.
@@ -1276,6 +1288,8 @@ case $action in
         echo "homecloud-link written $ts/new version=${v:-unknown}"
         ;;
     tailscale-setup)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        [ "$arg" = state ] && agent_ok && hand_off "$@"
         # Tailscale's programs put in place (install: the ones tailscale-file kept), the hook that starts them at each
         # boot written again (repair), or both taken away (uninstall: its state, and so its sign-in, stays); state says
         # how the last one went. Its daemon runs as a unit of its own, homecloud-tailscaled, on the state Vellum's
@@ -1648,6 +1662,8 @@ UNIT
         echo "homecloud-link updates autoupdate=$now engine=${engine:-none} backup=$kept mods=$started$crashed"
         ;;
     tailnet-ssh)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        [ "$arg" = state ] && agent_ok && hand_off "$@"
         # the link over Tailscale, where Tailscale SSH answers port 22 and reads no keys: a dropbear of the link's own
         # on the tailnet address alone, port 2222, with keys only (no password logins), so the server's key and its
         # forced command work there too. xovi's start runs its hook, which starts it as a unit of its own that is gone
@@ -1694,6 +1710,8 @@ HOOK
         echo "homecloud-link tailnet-ssh hook=$hooked unit=$(systemctl is-active homecloud-ssh 2>/dev/null | tr -dc "[:lower:]") address=${address:+$address:2222} tssh=$tssh"
         ;;
     os-state | os-check | os-install | os-done | os-switch | os-reboot)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        [ "$action" = os-state ] && agent_ok && hand_off "$@"
         # the words first, before the slots are looked at
         case "$action $arg" in
             "os-check 2" | "os-check 3" | "os-switch 2" | "os-switch 3" | "os-install "[0-9]* | "os-state " | "os-done " | "os-reboot 2" | "os-reboot 3") ;;
@@ -1900,6 +1918,8 @@ HOOK
         esac
         ;;
     files-list | files-get | files-put | files-mkdir | files-rename | files-delete)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        [ "$action" = files-list ] && agent_ok && hand_off "$@"
         # the Files tool: a path (two for a rename) on the first lines of the input, absolute and without control
         # characters, "." or ".." parts. Anything may be listed or downloaded; only what is under /home/root/ may be
         # written, renamed or deleted, checked on the real folder it is in, so a link does not lead out of it.
@@ -2144,6 +2164,8 @@ HOOK
         echo "homecloud-link restore code=$code replaced=${replaced##*/} mods=$started$crashed"
         ;;
     replaced-list)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # the folders of documents put backs replaced, newest first: name, documents, KB; "swap pending" when a put
         # back was cut off, which the next action that writes finishes
         echo "homecloud-link replaced"
@@ -2187,6 +2209,8 @@ HOOK
         echo "homecloud-link replaced-restore code=$code replaced=${replaced##*/} mods=$started$crashed"
         ;;
     conf-read)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # the tablet's settings (xochitl.conf), for the Config tool: "set SECTION KEY=VALUE" for each setting whose
         # section and name are plain words, "hidden SECTION KEY" for one that holds a secret (a token, a password,
         # an e-mail address, every key of [wifinetworks], a Qt @Variant or @ByteArray value, which can hold a Wi-Fi
@@ -2336,6 +2360,8 @@ HOOK
         fi
         ;;
     system)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # what the tablet's system is doing, read only: nothing here writes, starts or stops anything, and the
         # updater's own scripts are not run (sourcing 09-swupdate-args writes swu_status). One line of name=value.
         clean() { tr -dc 'A-Za-z0-9./_-' | cut -c1-64; }
@@ -2376,6 +2402,8 @@ HOOK
             "tailscale=$(ts_up)"
         ;;
     pieces)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # Tailscale: the link's own by its version (+repair where the hook that starts it at boot is gone), Vellum's
         # by its unit, or none (nobuild on a board without a pinned archive)
         ts_said() {
@@ -2405,6 +2433,8 @@ HOOK
             "agent=$(if agent_ok; then cat "$agent.sha256"; elif [ -e "$agent" ]; then echo broken; else echo none; fi)"
         ;;
     configs)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # each client's config.qml as the tablet has it, for the server to check against what it accepts: the address
         # and the sha256 of the token, never the token itself; "none" for one that is not there. Read only.
         said="homecloud-link configs"
@@ -2423,6 +2453,8 @@ HOOK
         echo "$said"
         ;;
     vellum-state)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         vmoved
         # what Vellum has installed, read from its files without running it (every vellum call may add or remove its
         # virtual packages first): one head line, then the packages, the world file, and each file a package owns
@@ -2737,6 +2769,8 @@ HOOK
         echo "homecloud-link vellum $action $arg code=$code ui=$ui back=$back"
         ;;
     vellum-log)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         vmoved
         # the last Vellum run's output and whether it still goes, for a server whose reading ended before it did; it
         # writes nothing but the move, once, of the Vellum unit's files out of Vellum's folder (vmoved)
@@ -2747,6 +2781,8 @@ HOOK
         echo "homecloud-link vellum-log running=$running code=${code:-none}"
         ;;
     clients)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # the sha256 of each integration's main file on the tablet, or none: rMObsidian's menu entry, rMPaprika's app
         # and its sidebar entry
         said="homecloud-link clients"
@@ -2756,6 +2792,8 @@ HOOK
         echo "$said"
         ;;
     guard)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # whether masks of the units that reboot the tablet were left behind: none, cleared just now, or held by a run
         # still going
         if [ -f "$owner.cleared" ]; then
@@ -2780,6 +2818,8 @@ HOOK
         echo "homecloud-link facts battery=${b:-none} clock=$(date +%s) home-free=$(free_kb /home/root/) starts=$n clear-in=$c"
         ;;
     steady)
+        # read-only: handed to the link's agent while it is whole (dispatcher 86), answered here otherwise
+        agent_ok && hand_off "$@"
         # whether the interface runs without failing by itself, so the link may start it
         steady
         echo "homecloud-link steady"

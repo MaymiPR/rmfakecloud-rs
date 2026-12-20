@@ -5166,7 +5166,8 @@ impl VellumTablet {
         "#!/bin/sh\necho \"rmlink $*\" >> \"$(dirname \"$0\")/../../../../log\"\n".to_string()
             + extra
             + "\ncase \"$1\" in\n self-test) echo \"rmlink ok 0.1.0 $(sha256sum \"$0\" | cut -d' ' -f1)\" ;;\n\
-               facts) echo 'homecloud-link facts battery=76/1 clock=1800000000 home-free=2048000 starts=0 clear-in=0' ;;\nesac\n\
+               facts) echo 'homecloud-link facts battery=76/1 clock=1800000000 home-free=2048000 starts=0 clear-in=0' ;;\n\
+               *) echo \"rmlink said $*\" ;;\nesac\n\
                exit $(cat \"$(dirname \"$0\")/../../../../acode\" 2>/dev/null || echo 0)\n"
     }
 
@@ -5853,6 +5854,47 @@ fn facts_goes_to_the_agent_only_while_it_is_whole_and_to_the_shell_otherwise() {
     assert_eq!(t.run("facts more").0, Some(2), "only the one word");
     let pieces = t.run("pieces").1;
     assert!(pieces.ends_with(" agent=broken"), "{pieces}");
+}
+
+/// Slice 2 (dispatcher 86): every read-only action is handed to the link's agent while it is whole, with its words and
+/// its input, and answered by the dispatcher itself otherwise; the writing words of the same actions stay the
+/// dispatcher's. rmLink's harness proves each one says what the dispatcher's arm says.
+#[test]
+fn the_read_only_actions_go_to_the_agent_only_while_it_is_whole() {
+    if std::process::Command::new("sh").arg("-c").arg("exit 0").status().map(|s| !s.success()).unwrap_or(true) {
+        eprintln!("no sh here: skipped");
+        return;
+    }
+    const READS: &[&str] = &[
+        "token", "installed", "templates", "program", "tripletap-version", "system", "pieces", "configs", "clients",
+        "guard", "steady", "vellum-state", "vellum-log", "os-state", "files-list", "replaced-list", "conf-read",
+        "tailscale-setup state", "tailnet-ssh state", "keepawake status",
+    ];
+    let t = VellumTablet::new();
+    for action in READS {
+        let (_, said, log) = t.run(action);
+        assert!(!said.contains("rmlink said") && !log.contains("rmlink "), "{action} without the agent: {said} {log}");
+    }
+    t.agent("");
+    for action in READS {
+        let (code, said, log) = t.run(action);
+        assert_eq!((code, said.as_str()), (Some(0), format!("rmlink said {action}").as_str()), "{action}: {log}");
+        assert!(!t.at("run/homecloud-link.lock").exists(), "{action} takes no lock: {log}");
+    }
+    std::fs::write(t.at("acode"), "4").unwrap();
+    assert_eq!(t.run("conf-read").0, Some(4), "its exit code is the dispatcher's");
+    std::fs::remove_file(t.at("acode")).unwrap();
+    // the writing words and the other actions of the same arms stay the dispatcher's
+    for action in ["keepawake off", "tailnet-ssh off", "files-mkdir", "os-check"] {
+        let (_, said, log) = t.run(action);
+        assert!(!said.contains("rmlink said") && !log.contains("rmlink "), "{action}: {said} {log}");
+    }
+    // changed after its install: never run
+    std::fs::write(t.at("home/root/.homecloud/agent/rmlink"), "#!/bin/sh\necho changed\n").unwrap();
+    for action in READS {
+        let (_, said, log) = t.run(action);
+        assert!(!said.contains("changed") && !log.contains("rmlink "), "{action} with a changed agent: {said} {log}");
+    }
 }
 
 /// A run that ends while the agent works (a signal, a dropped link) ends the agent first, and only then lets go of
