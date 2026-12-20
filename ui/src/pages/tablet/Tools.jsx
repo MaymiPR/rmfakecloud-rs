@@ -133,6 +133,8 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
   const [browsing, setBrowsing] = useState(false);
   const [checking, setChecking] = useState(false);
   const [removeMods, setRemoveMods] = useState(false);
+  // the packages Vellum installed, read when its Uninstall is pressed: removing Vellum deletes their programs
+  const [vellumHas, setVellumHas] = useState(null);
   const picker = useRef(null);
   const [sleepFile, setSleepFile] = useState(null);
   const pressSleep = useRef(null);
@@ -350,14 +352,21 @@ function ToolsTab({ device, admin, link, busy, name, state, onLinks, onChanged, 
               <Row title="Vellum" sub={vellumRow.word === "Upgrade" ? vellumRow.desc : ""} meta={<Mark tone={vellumRow.tone}>{vellumRow.word}</Mark>}>
                 <Action spec={{
                   title: "Remove the mod installer?",
-                  does: removeMods ? "Vellum and every mod it installed go, xovi and AppLoad among them." : "Only Vellum goes. The mods stay and keep working.",
+                  does: removeMods
+                    ? `Vellum and every package it installed go, with their settings and data: ${vellumHas?.length ? vellumHas.join(", ") : "xovi and AppLoad among them"}.`
+                    : `Vellum's folder goes, and with it the program of every package it installed there${vellumHas?.length ? `: ${vellumHas.join(", ")}` : ""}. Those stop working; xovi and its extensions stay.`,
                   tablet: removeMods ? restarts(name) : "No restart.", restart: removeMods, danger: true, go: removeMods ? "Remove Vellum and its mods" : "Remove Vellum",
                   extra: <label className="tools-also"><Check checked={removeMods} onChange={setRemoveMods} label="Remove the mods too" /> Remove the mods too</label>,
                   run: tool(removeMods ? "vellum-uninstall-all" : "vellum-uninstall", removeMods ? "Vellum and its mods removed" : "Vellum removed", true),
                   // queued as the tick says when the dialog's button is pressed; the kit names it as confirmed
                   waitOn: { device: id, action: removeMods ? "vellum-uninstall-all" : "vellum-uninstall", args: {} },
                 }}>
-                  {(press) => <Button small variant="quiet" disabled={busy} onClick={() => { setRemoveMods(false); press(); }}>Uninstall</Button>}
+                  {(press) => <Button small variant="quiet" disabled={busy} onClick={() => {
+                    setRemoveMods(false);
+                    setVellumHas(null);
+                    apiService.modsTablet(id).then((t) => setVellumHas((t.rows || []).filter((m) => m.installed && m.source !== "homecloud").map((m) => m.title || m.name))).catch(() => {});
+                    press();
+                  }}>Uninstall</Button>}
                 </Action>
               </Row>
             )}

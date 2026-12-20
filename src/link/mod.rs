@@ -940,9 +940,9 @@ impl Action {
                 steps: vec![Step::Run {
                     command: if self == Action::VellumUninstallAll { "vellum self uninstall --all -y".into() } else { "vellum self uninstall -y".into() },
                     what: if self == Action::VellumUninstallAll {
-                        "Vellum and every package it installed are removed, xovi and the mods with them".into()
+                        "Vellum and every package it installed are removed with their settings and data, xovi and the mods with them".into()
                     } else {
-                        "Vellum is removed; the packages it installed stay on the tablet".into()
+                        "Vellum's folder is removed, and with it the program of every package that keeps one there (Tailscale among them); what packages put outside it, xovi and its extensions, stays, and their settings stay".into()
                     },
                 }],
             },
@@ -3073,6 +3073,16 @@ impl Links {
                         Action::VellumUninstall => "vellum-uninstall keep",
                         _ => "vellum-uninstall all",
                     };
+                    // Vellum's uninstall deletes its folder, and with it the programs of every package it installed:
+                    // never while one of them is what the tablet is reached by
+                    if action != Action::VellumReenable {
+                        let state = conn.run("vellum-state", b"").await?;
+                        if let Some(name) = vellum_route_package(&state.stdout) {
+                            return Err(LinkError::Refused(format!(
+                                "Vellum installed {name} on this tablet: removing Vellum deletes its program, so {name} stops, and a link or session that goes over it with it. Keep Vellum, or remove {name} on the tablet yourself first"
+                            )));
+                        }
+                    }
                     let out = conn.run_for(command, b"", VELLUM_WRITE).await?;
                     match out.code {
                         Some(0) => {
@@ -3525,6 +3535,15 @@ async fn keepawake_status(conn: &mut Conn, verb: &str) -> Result<keepawake::Stat
         (Some(0 | 3), Some(s)) => Ok(s),
         _ => Err(LinkError::Failed(format!("Keep awake did not say its state: {}", said_err(&out)))),
     }
+}
+
+/// The packages through which the tablet can be reached: removing Vellum would cut a link that goes over them.
+const VELLUM_ROUTE_PACKAGES: &[&str] = &["tailscale"];
+
+/// Of what `vellum-state` lists as installed, the first package the tablet may be reached through.
+pub(crate) fn vellum_route_package(said: &str) -> Option<&'static str> {
+    let installed: Vec<&str> = said.lines().filter_map(|l| l.strip_prefix("installed ")?.split_whitespace().next()).collect();
+    VELLUM_ROUTE_PACKAGES.iter().copied().find(|p| installed.contains(p))
 }
 
 /// What a dispatcher says when the Vellum unit's log has no last line, as one whose log Vellum's uninstall took away.

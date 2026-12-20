@@ -898,9 +898,17 @@ check(all(TOOLS_ROW(n).count() == 1 for n in ["System partition mods", "xovi-ext
 check(FOLDERS() == ["Link to this server", "Extras from this server", "On the tablet", "When something is off", "This tablet"], "the Tools tab's five folders, in order: %s" % FOLDERS())
 removed = []
 page.route("**/actions/vellum-uninstall*", lambda r: (removed.append(r.request.url.split("/actions/")[1]), r.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 0, "output": "removed"}))))
+# what removing Vellum takes with it, named from the packages it installed: their programs live in its folder
+vellum_tab = re.compile(r"/ui/api/mods/tablets/[^/?]+(\?.*)?$")
+page.route(vellum_tab, lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"rows": [
+    {"name": "tailscale", "installed": "1.104.5-r1"}, {"name": "xovi", "installed": "0.3.3-r3"}, {"name": "appload", "installed": ""},
+    {"name": "homecloud-converter", "title": "Convert", "installed": "1.0", "source": "homecloud"}]})))
 TOOLS_ROW("Vellum").get_by_role("button", name="Uninstall").click()
 sheet = page.locator("dialog[open]")
+sheet.get_by_text("tailscale, xovi").wait_for(timeout=15000)
 check(sheet.get_by_role("button", name="Remove Vellum", exact=True).count() == 1 and "No restart." in sheet.inner_text(), "the mods stay unless chosen, and then nothing restarts")
+check("the program of every package it installed there: tailscale, xovi. Those stop working" in sheet.inner_text() and "Only Vellum goes" not in sheet.inner_text(),
+      "removing Vellum says its packages' programs go with it, and names them: %s" % sheet.inner_text())
 sheet.get_by_role("checkbox", name="Remove the mods too").click()
 check(sheet.get_by_role("button", name="Remove Vellum and its mods").count() == 1 and "restarts its app once" in sheet.inner_text(), "with the mods, the button says they go too, and the line says the app restarts")
 sheet.get_by_role("button", name="Cancel").click()
@@ -913,6 +921,7 @@ page.locator("dialog[open]").get_by_label("Output").wait_for(timeout=10000)
 check(removed == ["vellum-uninstall-all?confirmed=vellum-uninstall-all"], "confirmed, the request names the action again: %s" % removed)
 page.locator("dialog[open]").get_by_role("button", name="Close").click()
 page.unroute("**/actions/vellum-uninstall*")
+page.unroute(vellum_tab)
 # the health check heads the Tools tab too; a fix there brings its own row into view and runs nothing
 healthy = []
 page.route("**/ui/api/tablets/*/health", lambda r: (healthy.append(r.request.method), r.fulfill(status=200, content_type="application/json", body=json.dumps({"checkedAt": "2026-12-18T10:00:00Z", "problems": [
