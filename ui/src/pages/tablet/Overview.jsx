@@ -32,7 +32,7 @@ export default function TabletPage({ device, admin, link, section, onLinks, onCh
     if (!link?.linked) return setLinking(true);
     toast.info("Linking again with this server's key");
     return apiService.relinkTablet(device.id)
-      .then((info) => { toast.success(`Linked, software ${info.version}`); onLinks(); })
+      .then((info) => { toast.success(`Linked, reMarkable OS ${info.version}`); onLinks(); })
       .catch((e) => {
         if (e.reach === "changed") toast.error(e.message);
         else { toast.error(e.message); setLinking(true); }
