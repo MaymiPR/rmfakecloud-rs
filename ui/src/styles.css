@@ -1019,7 +1019,7 @@ html.moving-rows * {
   max-width: 18rem;
   padding: 0.45rem 0.75rem;
   border: 1px solid var(--rule);
-  border-radius: var(--r-sm);
+  border-radius: 8px;
   background: var(--paper);
   color: var(--ink);
   font: 500 0.875rem/1.3 var(--sans);
@@ -1131,7 +1131,7 @@ html.moving-rows * {
   left: calc(15rem + (100vw - 15rem) / 2);
   transform: translateX(-50%);
   padding: 0.6rem 1rem;
-  border-radius: var(--r-sm);
+  border-radius: 10px;
   background: var(--ink);
   color: var(--paper);
   box-shadow: var(--sheet-shadow);
@@ -1222,7 +1222,7 @@ dialog.sheet {
   width: min(28rem, calc(100vw - 2rem));
   padding: 0;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: 10px;
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--sheet-shadow);
@@ -1266,7 +1266,7 @@ dialog.sheet .sheet-text {
   min-width: 11rem;
   padding: 0.25rem;
   border: 1px solid var(--rule);
-  border-radius: var(--r-sm);
+  border-radius: 8px;
   background: var(--paper);
   box-shadow: var(--sheet-shadow);
   text-align: left;
@@ -1286,7 +1286,7 @@ dialog.sheet .sheet-text {
   width: 100%;
   padding: 0.4rem 0.6rem;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: 4px;
   background: none;
   text-align: left;
   cursor: pointer;
@@ -1377,7 +1377,7 @@ dialog.sheet .sheet-text {
   max-width: min(22rem, calc(100vw - 1rem));
   padding: 0.35rem 0.55rem;
   border: 1px solid var(--rule);
-  border-radius: var(--r-sm);
+  border-radius: 6px;
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--sheet-shadow);
@@ -2733,7 +2733,7 @@ dialog.sheet.wide {
   margin-bottom: 0.5rem;
   padding: 0.25rem;
   border: 1px solid var(--rule);
-  border-radius: var(--r-sm);
+  border-radius: 8px;
 }
 
 /* a running backup job: its status and bar on full-width lines under the name, its buttons on the row below */
@@ -2889,7 +2889,7 @@ button.ob-nav.nav-state .state-st {
   margin-left: auto;
   padding: 1px 6px;
   border: 1px solid var(--c-line);
-  border-radius: var(--r-sm);
+  border-radius: 4px;
   color: var(--c-faint);
   font-family: inherit;
   font-size: 11px;
