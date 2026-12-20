@@ -396,7 +396,7 @@ page.evaluate("""async () => { const fd = new FormData(); fd.append('parent', 'r
     fd.append('file', new File(['%PDF-1.4 spare'], 'Archived spare.pdf', {type: 'application/pdf'}));
     await fetch('/ui/api/documents/upload', {method: 'POST', body: fd}); }""")
 spare = [e["id"] for e in page.request.get(base + "/ui/api/documents").json()["Entries"] if e["name"] == "Archived spare"][0]
-page.request.post(base + "/ui/api/documents/%s/archive" % spare)
+page.evaluate("id => fetch('/ui/api/documents/' + id + '/archive', {method: 'POST', headers: {'Content-Type': 'application/json'}})", spare)
 asked_api = []
 page.on("request", lambda r: asked_api.append((r.method, r.url.split("/ui/api/")[-1])) if "/ui/api/archive/" in r.url else None)
 page.reload()
