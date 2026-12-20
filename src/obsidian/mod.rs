@@ -327,6 +327,7 @@ impl Manager {
                 }
                 let e = guard.as_mut().unwrap();
                 carry_out_held(&r, &self.hub, e).await;
+                e.menu = r.menu.lock().unwrap().map(|(at, what)| (at, what.to_string()));
                 r.passing.store(true, Ordering::SeqCst);
                 let res = e.run_once().await;
                 r.passing.store(false, Ordering::SeqCst);
