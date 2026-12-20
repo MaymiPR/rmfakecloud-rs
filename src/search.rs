@@ -246,7 +246,8 @@ async fn parse_bounded(data: Vec<u8>) -> Option<rmapi::lines::Page> {
 
 /// Reads the account's documents again where they changed. Returns how many pages were sent for recognition.
 pub async fn index_user(st: &Storage, db: &Db, cfg: &Config, uid: &str, budget: &mut usize) -> Result<usize> {
-    let tree = st.cached_tree(uid)?;
+    // reading the library and the pages, and the database: off the async workers
+    let tree = crate::sync::off_worker(|| st.cached_tree(uid))?;
     let handwriting = handwriting_enabled(cfg);
     let lang = if cfg.hwr_lang_override.is_empty() { DEFAULT_LANG.to_string() } else { cfg.hwr_lang_override.clone() };
     let mut live = HashSet::new();
@@ -271,7 +272,7 @@ pub async fn index_user(st: &Storage, db: &Db, cfg: &Config, uid: &str, budget: 
             continue;
         }
         db.set_doc_indexed(uid, &id, &tried_mark)?;
-        let pages = pages_of(st, uid, doc)?;
+        let pages = crate::sync::off_worker(|| pages_of(st, uid, doc))?;
         let known = db.page_hashes(uid, &id)?;
         let mut complete = true;
         let mut keep = HashSet::new();

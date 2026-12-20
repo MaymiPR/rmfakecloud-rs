@@ -39,7 +39,7 @@ const BRANDS = {
       </>
     ),
   },
-  // the converter is this server's own program (tablet/convert), so it has this repository's icon
+  // the converter (rmConverter) is installed by this server from the release it pins, so it has this repository's icon
   rmfakecloud: {
     colour: "#2447B8",
     sign: (

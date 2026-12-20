@@ -12,7 +12,7 @@
   /* the row: a fixed grid. The state sits in one column at the right edge, the buttons just left of it,
      and both stay where they are when a row has no button or no state. */
   .r { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 112px; align-items: center; column-gap: var(--s-3); padding: var(--s-3) var(--s-4); min-height: var(--h-row); }
-  .r .ri { width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--c-raised); display: grid; place-items: center; color: var(--c-muted); }
+  .r .ri { width: 32px; height: 32px; border-radius: 8px; background: var(--c-raised); display: grid; place-items: center; color: var(--c-muted); }
   .r .t { font-weight: 500; }
   .r .s { color: var(--c-muted); font-size: var(--fs-sm); }
   .r .x { display: flex; gap: var(--s-2); justify-content: flex-end; }
@@ -108,7 +108,7 @@ const groupRows = (g) => g.rows.map((r) => row(r, g.icon)).join("");
 
 function o1(openId) {
   return G.slice(1).map((g) => `<section class="fold${g.id === openId ? " open" : ""}" data-g="${g.id}">
-    <button aria-expanded="${g.id === openId}"><span class="ri" style="width:32px;height:32px;border-radius:var(--r-sm);background:var(--c-raised);display:grid;place-items:center;color:var(--c-muted)">${ic(g.icon)}</span>
+    <button aria-expanded="${g.id === openId}"><span class="ri" style="width:32px;height:32px;border-radius:8px;background:var(--c-raised);display:grid;place-items:center;color:var(--c-muted)">${ic(g.icon)}</span>
       <span><span class="t">${g.name}</span><br><span class="s" style="color:var(--c-muted);font-size:var(--fs-sm)">${g.line}</span></span>${st(g.tone, g.tone === "warn" ? "Needs you" : "")}${ic("chev", "icon chev")}</button>
     <div class="body">${groupRows(g)}</div></section>`).join("");
 }

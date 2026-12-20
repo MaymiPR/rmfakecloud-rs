@@ -3,13 +3,14 @@
 # server: rmapi, the web ui in headless Chrome, and the MQTT signaling of screen share (end to end), runs the
 # server's integrations against real servers and its Obsidian vault code against Self-hosted LiveSync's own
 # (services), checks the Rust and web ui dependencies against the advisory databases and the licence list
-# (deny.toml), fuzzes the code that reads pages, PDFs, archives and Markdown from outside (fuzz/), and runs the tablet
-# link's tests with BusyBox as the shell, as on the tablet.
-# Trigger: push to main, pull requests, by hand, and once a week for the two dependency jobs and a longer fuzz run alone
-# (an advisory can be published without a change here). A push to main skips those three: the pull request ran them
+# (deny.toml), runs the tablet link's tests with BusyBox as the shell, as on the tablet, and builds each tool the image
+# holds for the tablet (tablet/*.pin) at its pinned commit to prove it gives the pinned bytes. The converter's code and
+# its fuzzing live in rmConverter.
+# Trigger: push to main, pull requests, by hand, and once a week for the two dependency jobs alone
+# (an advisory can be published without a change here). A push to main skips those two: the pull request ran them
 # on the same files, and the image is published from a green run on main, which a new advisory must not hold back. On main, documents and docs/ do not trigger it; on a pull
 # request the jobs skip themselves when only those change, so they can be required checks.
-# Runners: ubuntu-24.04, ten jobs. The services job pulls public images; it gets no secrets.
+# Runners: ubuntu-24.04, nine jobs. The services job pulls public images; it gets no secrets.
 # Does not: build or publish the image (release.yml does, after this workflow passed on main), or lint documents
 # (lint.yml does).
 name: CI
@@ -59,7 +60,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           code=true
-          # the weekly run is for the dependency and fuzz jobs, which ask for it themselves
+          # the weekly run is for the two dependency jobs, which ask for it themselves
           if [ "$EVENT" = schedule ]; then code=false; fi
           if [ -n "$PR" ]; then
             files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
@@ -112,45 +113,6 @@ jobs:
         run: |
           npm install --global pnpm@10.28.0
           cd ui && pnpm audit
-
-  fuzz:
-    name: Fuzz
-    needs: changes
-    if: github.event_name == 'schedule' || (github.event_name != 'push' && needs.changes.outputs.code == 'true')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      FUZZ: 0.13.2
-      SECONDS_EACH: ${{ github.event_name == 'schedule' && 600 || 60 }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          persist-credentials: false
-
-      # libFuzzer's instrumentation needs a nightly compiler
-      - name: Rust nightly
-        run: rustup toolchain install nightly --profile minimal
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
-        with:
-          path: ~/.cargo/bin/cargo-fuzz
-          key: cargo-fuzz-${{ env.FUZZ }}
-
-      # built from crates.io at a fixed version with its own lockfile; the cache above keeps the built program
-      - name: cargo-fuzz
-        run: command -v cargo-fuzz || cargo install --locked "cargo-fuzz@$FUZZ"
-
-      - name: Every target
-        run: scripts/fuzz.sh "$SECONDS_EACH"
-
-      # the input that failed, to reproduce it: cargo +nightly fuzz run <target> <file>
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
-        if: failure()
-        with:
-          name: fuzz-artifacts
-          path: fuzz/artifacts/
-          retention-days: 14
-          if-no-files-found: ignore
 
   busybox:
     name: Tablet link on BusyBox
@@ -246,46 +208,6 @@ jobs:
       - name: The client files the web ui offers can be fetched
         run: scripts/check_client_pins.sh
 
-  tablet:
-    name: Tablet program
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Rust stable for the tablet's processor
-        run: rustup toolchain install stable --profile minimal --target aarch64-unknown-linux-musl && rustup default stable
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-tablet-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-tablet-
-
-      # one static file with no library of the tablet's in it, linked by the linker Rust ships
-      - name: Build rm-convert
-        env:
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
-          RUSTFLAGS: -D warnings
-        run: |
-          cargo build --locked --release -p rm-convert --target aarch64-unknown-linux-musl
-          cp target/aarch64-unknown-linux-musl/release/rm-convert rm-convert
-          sha256sum rm-convert
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
-        with:
-          name: rm-convert-aarch64
-          path: rm-convert
-          if-no-files-found: error
-          retention-days: 14
-
   tools-at-pins:
     name: Tablet tools at their pins
     needs: changes
@@ -301,6 +223,13 @@ jobs:
       # its sums fails here, before an image is made
       - name: Every tablet/*.pin
         run: scripts/check_tablet_tools.sh
+
+      # the server compiles with rmConverter's library: the same commit as the converter it installs
+      - name: The rmconvert library is rmConverter's pinned commit
+        run: |
+          lib=$(sed -n 's/^rmconvert = .* rev = "\([0-9a-f]\{40\}\)".*/\1/p' Cargo.toml)
+          pin=$(sed -n 's/^# commit //p' tablet/rmconverter.pin)
+          [ -n "$lib" ] && [ "$lib" = "$pin" ] || { echo "::error::Cargo.toml's rmconvert is ${lib:-missing}, tablet/rmconverter.pin is $pin"; exit 1; }
 
   parity:
     name: Parity with the Go server

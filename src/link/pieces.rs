@@ -16,6 +16,7 @@ const HOMECLOUD_OLDER: &[&str] = &[
     "60186598114ae3003e4a16e5be5c72aba88f39e4fdb2fc78b57aa3b726394289",
     "d1ba04de566a751dc1a68cf2d2ed8df07b3f7f4061eba2e223c221c7f0d6236e",
     "66f8b58bdc0f2155dfe3ad5adb30ec6e75e9b377b3c6605d7e0fa0c8336cc699",
+    "28470f07730ab35a22ccaae928f4ba525a37708cedc1a2d86d25b7e248e0843e",
 ];
 /// rmObsidian's menu entries this server pinned before, by sha256, with their commit.
 const RMOBSIDIAN_OLDER: &[(&str, &str)] = &[
@@ -147,8 +148,8 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
     if let Some(sum) = get("rmobsidian") {
         out.insert("obsidian", by_sum(Some(sum), &[clients::RMOBSIDIAN_SHA256], short(clients::RMOBSIDIAN_REF), RMOBSIDIAN_OLDER));
     }
-    // rm-convert: the program's sum against the one in this server's image; any other is an update, since only
-    // this server's image ever installs it
+    // rmConverter: the program's sum against the pinned build's, either board's; any other is an update, since only
+    // this server installs it
     // rmKeepAwake, by its own status line's version: unavailable where it has no build (rM1, rM2) or this server has no
     // pinned release yet and it is not there; an update only to a newer pin; its repair as the line says it
     if let Some(said) = get("keepawake") {
@@ -182,19 +183,20 @@ pub fn states(installed: &BTreeMap<String, String>, dispatcher: u32) -> BTreeMap
         out.insert("tailscale", piece);
     }
     if let Some(sum) = get("converter") {
-        match (sum, super::converter::sum()) {
-            ("none", Some(ours)) => {
-                out.insert("converter", Piece::new("none", "", short(&ours)));
+        let pin = super::converter::version();
+        let ours = super::converter::program_sums();
+        match sum {
+            // a server run outside its image has nothing to offer a tablet without it
+            "none" if !super::converter::available() => {}
+            "none" => {
+                out.insert("converter", Piece::new("none", "", pin));
             }
-            (s, Some(ours)) if s == ours => {
-                out.insert("converter", Piece::new("current", short(&ours), short(&ours)));
+            s if ours.contains(&s) => {
+                out.insert("converter", Piece::new("current", pin, pin));
             }
-            (s, Some(ours)) => {
-                out.insert("converter", Piece::new("update", short(s), short(&ours)));
-            }
-            ("none", None) => {}
-            (s, None) => {
-                out.insert("converter", Piece::new("current", short(s), short(s)));
+            // another build, such as the one an older server's image held: an update to this server's
+            s => {
+                out.insert("converter", Piece::new("update", short(s), pin));
             }
         }
     }

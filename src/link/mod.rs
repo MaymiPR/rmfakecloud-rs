@@ -26,6 +26,7 @@ pub mod tailscale;
 pub mod pieces;
 pub mod rstools;
 pub mod timeline;
+pub mod plain;
 pub mod health;
 pub mod readiness;
 pub mod qrc;
@@ -854,9 +855,9 @@ impl Action {
             Action::InstallConverter => Plan {
                 action: self.name(),
                 steps: vec![
-                    Step::Write { path: converter::TABLET_PROGRAM.into(), what: "rm-convert, the converter, from this server's image".into() },
-                    Step::Write { path: converter::TABLET_HOOK.into(), what: "xovi's start hook, which runs it as a unit that is gone at the next boot".into() },
-                    Step::Write { path: converter::TABLET_PATCH.into(), what: "the Convert entry of a document's More menu".into() },
+                    Step::Write { path: converter::TABLET_PROGRAM.into(), what: format!("rm-convert, the converter, built into this server's image from rmConverter {} and checked against its pinned sha256", converter::version()) },
+                    Step::Write { path: converter::TABLET_HOOK.into(), what: "xovi's start hook from the same commit, which runs it as a unit that is gone at the next boot".into() },
+                    Step::Write { path: converter::TABLET_PATCH.into(), what: "the Convert entry of a document's More menu, from the same commit".into() },
                     Step::Restart { what: "the interface restarts through xovi's start, which starts the converter; refused while it fails by itself".into() },
                 ],
             },
@@ -1113,7 +1114,7 @@ impl std::fmt::Display for LinkError {
             Self::NotLinked => write!(f, "this tablet is not linked"),
             Self::Locked => write!(f, "the tablet is locked and refuses SSH: unlock it first, then try again"),
             Self::Outdated => write!(f, "the link on the tablet is older than this server: link it again"),
-            Self::Failing => write!(f, "The tablet's interface keeps failing on its own. Restart the tablet, then try again"),
+            Self::Failing => write!(f, "The reMarkable UI keeps failing on its own. Restart the tablet, then try again"),
             Self::Busy => write!(f, "another action runs on this tablet now: wait for it to finish"),
             Self::HeldBy(what) => write!(f, "{what} runs on this tablet now: wait for it to finish, then try again"),
             Self::Dropped => write!(f, "the tablet restarted during this step: it is checked again once it is back"),
@@ -3172,13 +3173,16 @@ impl Links {
                     Ok(serde_json::json!({ "autoupdate": word, "engine": read.get("engine").unwrap_or(&"unknown"), "backup": read.get("backup").unwrap_or(&""), "restarted": true, "mods": mods == "yes" || mods == "none" }))
                 }
                 Action::InstallConverter => {
+                    let names = converter::files(&info.board).ok_or_else(|| LinkError::Failed(format!("rmConverter has no build for this tablet ({}): check the link, then try again", info.board)))?;
+                    // every file read and checked against its pin before the first is written, so a missing or
+                    // changed one changes nothing on the tablet
+                    let got = names.iter().map(|n| converter::file(n)).collect::<Result<Vec<_>, _>>().map_err(LinkError::Refused)?;
                     steady(&mut conn).await?;
-                    let program = converter::program().ok_or_else(|| LinkError::Refused("this server's image has no rm-convert".into()))?;
-                    client_file(&mut conn, "rm-convert/rm-convert", &program).await?;
-                    client_file(&mut conn, "rm-convert/rm-convert.sh", converter::HOOK.as_bytes()).await?;
-                    client_file(&mut conn, "rm-convert/rm-convert-3.29.qmd", converter::PATCH.as_bytes()).await?;
-                    let mods = if input.later { true } else { restart(&mut conn, "rm-convert is installed").await? };
-                    Ok(serde_json::json!({ "converter": converter::sum().map(|s| s[..8].to_string()), "mods": mods, "restarted": !input.later }))
+                    for (name, data) in ["rm-convert/rm-convert", "rm-convert/rm-convert.sh", "rm-convert/rm-convert-3.29.qmd"].into_iter().zip(&got) {
+                        client_file(&mut conn, name, data).await?;
+                    }
+                    let mods = if input.later { true } else { restart(&mut conn, "rmConverter is installed").await? };
+                    Ok(serde_json::json!({ "converter": converter::version(), "mods": mods, "restarted": !input.later }))
                 }
                 Action::RemoveConverter => {
                     steady(&mut conn).await?;
@@ -3186,7 +3190,7 @@ impl Links {
                     if out.code != Some(0) || !out.stdout.starts_with("homecloud-link removed") {
                         return Err(LinkError::Failed(format!("the tablet did not remove rm-convert: {}", out.stderr.trim().trim_start_matches("homecloud-link: "))));
                     }
-                    let mods = restart(&mut conn, "rm-convert is removed").await?;
+                    let mods = restart(&mut conn, "rmConverter is removed").await?;
                     Ok(serde_json::json!({ "removed": true, "mods": mods }))
                 }
                 Action::RepairConfig => {

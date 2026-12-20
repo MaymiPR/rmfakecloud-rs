@@ -43,7 +43,13 @@ for pin in "$@"; do
     [ -n "$toolchain" ] || { echo "$tool: its scripts/build.sh names no Rust version"; exit 1; }
     rustup toolchain install "$toolchain" --profile minimal --target aarch64-unknown-linux-musl,armv7-unknown-linux-musleabihf
     (cd "$src" && env -u RUSTFLAGS RUSTUP_TOOLCHAIN="$toolchain" scripts/build.sh)
-    (cd "$src/dist" && grep -v '^#' "$pin" | sha256sum -c -)
+    (cd "$src/dist" && grep -v '^#' "$pin" | sha256sum -c -) || {
+        # the pins are an amd64 build machine's: Cargo puts the build machine's target triple into the hash of each
+        # build script, and from there into the crates above it, so another machine builds other bytes
+        [ "$(uname -m)" = x86_64 ] || echo "$tool: the pinned builds are an amd64 machine's, and this one is $(uname -m);" \
+            "build on amd64, or give the image build an amd64 build: --build-context tablet-tools=<folder> (release.yml)"
+        exit 1
+    }
     if [ -n "$into" ]; then
         mkdir -p "$into/$tool"
         grep -v '^#' "$pin" | while read -r _ file; do cp "$src/dist/$file" "$into/$tool/$file"; done

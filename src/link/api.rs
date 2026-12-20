@@ -293,7 +293,13 @@ fn failed(e: &LinkError) -> Response {
         LinkError::Busy | LinkError::HeldBy(_) | LinkError::Answers => StatusCode::CONFLICT,
         _ => StatusCode::BAD_REQUEST,
     };
-    (code, Json(json!({"error": e.to_string(), "reach": reach(e)}))).into_response()
+    // one plain sentence; what the tablet or the system said goes apart, for the page's Details fold
+    let (said, details) = super::plain::of(e);
+    let mut body = json!({"error": said, "reach": reach(e)});
+    if !details.is_empty() {
+        body["details"] = json!(details);
+    }
+    (code, Json(body)).into_response()
 }
 
 /// The key the administrator's account keeps its tablets' backups by (`Db::account_key`).
@@ -1395,8 +1401,8 @@ pub async fn run_action(app: &S, device: &str, action: &str, ask: &Ask) -> Resul
                 Action::Restart => "done: the interface restarted".to_string(),
                 Action::Pair => format!("done: {} patches, a pairing code and the cloud proxy", result["written"].as_array().map_or(0, Vec::len)),
                 Action::Reapply => "done: the cloud proxy".to_string(),
-                Action::InstallConverter => format!("done: rm-convert {}", result["converter"].as_str().unwrap_or("")),
-                Action::RemoveConverter => "done: rm-convert removed".to_string(),
+                Action::InstallConverter => format!("done: rmConverter {}", result["converter"].as_str().unwrap_or("")),
+                Action::RemoveConverter => "done: rmConverter removed".to_string(),
                 Action::InstallTripletap => format!("done: triple-tap {}", super::tripletap::VERSION),
                 Action::InstallObsidian => format!("done: rmObsidian's menu entry {}", result["obsidian"].as_str().unwrap_or("")),
                 Action::InstallPaprika => format!("done: rmPaprika {}", result["paprika"].as_str().unwrap_or("")),

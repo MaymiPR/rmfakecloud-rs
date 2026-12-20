@@ -250,9 +250,9 @@ check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Needs y
 check(page.locator(".ob-folders").get_by_role("button", name="Choose folders").nth(1).is_visible() and page.get_by_role("switch", name="Vault under Import files").is_visible(),
       "the folders that sync are chosen on the page itself, not in a closed group")
 heads = [t.split("\n") for t in page.locator(".k-foldg-head").all_inner_texts()]
-check([h[0] for h in heads] == ["reMarkable", "Obsidian Vault", "File management", "Advanced"]
-      and page.locator(".k-foldg-head[aria-expanded=true]").count() == 0 and heads[0][1:] == ["Medium"] and heads[2][1:] == ["Ask · Trash"],
-      "the rest is one list of groups, closed, each with one state word: %s" % heads)
+check([[w for w in h if w.strip()] for h in heads] == [["reMarkable notes"], ["Obsidian notes"], ["File management"], ["Advanced"]]
+      and page.locator(".k-foldg-head[aria-expanded=true]").count() == 0,
+      "the rest is one list of groups, closed, each head its name and its arrow and no other word: %s" % heads)
 ob_open("ob-notes")
 ob_open("ob-rules")
 check(page.locator(".k-foldg-head[aria-expanded=true]").count() == 1 and page.get_by_role("switch", name="Bring handwriting back").is_hidden(), "one group is open at a time")
@@ -437,7 +437,7 @@ check([h.strip() for h in page.locator(".cn-h2").all_inner_texts()] == ["Setting
 check(page.locator(".k-pagehead p").count() == 0, "the page has no lead sentence")
 app_row = page.locator(".pk-status .k-row", has_text="rmPaprika app")
 check("No linked tablet" in app_row.inner_text() and app_row.get_by_role("link", name="Devices").count() == 1, "with no linked tablet, the rmPaprika app row says so and links Devices")
-check(page.get_by_role("switch").count() == 0 and page.locator("input[name=paprikafolder]").count() == 0 and not re.search(r"\bpen\b|handwrit", page.locator(".page").inner_text()), "the page offers neither a document in the library nor anything about handwriting")
+check(page.get_by_role("switch").count() == 1 and page.get_by_role("switch", name="Pause everything").count() == 1 and page.locator("input[name=paprikafolder]").count() == 0 and not re.search(r"\bpen\b|handwrit", page.locator(".page").inner_text()), "the page offers neither a document in the library nor anything about handwriting")
 # a failed sync: one plain sentence, the server's own words folded under Details
 def failing(route):
     r = route.fetch()
@@ -481,9 +481,26 @@ page.reload()
 page.locator("#pk-often .k-foldg-head").click()
 page.wait_for_selector("button[name='While the app is closed']", timeout=30000)
 check("Never" in page.inner_text("button[name='While the app is closed']"), "the pace is kept")
+# Pause everything, as on the Obsidian page: the word is Paused and the recent activity says so (Sync now's refusal
+# while paused is in the server's tests)
+page.get_by_role("switch", name="Pause everything").click()
+page.wait_for_selector(".pk-status .k-row:has-text('Paused')", timeout=15000)
+check(True, "paused, the page says Paused")
+page.reload()
+page.wait_for_selector(".pk-status .k-row:has-text('Paused')", timeout=30000)
+check(page.get_by_role("switch", name="Pause everything").is_checked(), "the pause is kept")
+page.get_by_role("switch", name="Pause everything").click()
+page.wait_for_selector(".pk-status .k-row:has-text('Connected')", timeout=15000)
+page.locator("#pk-advanced .k-foldg-head").click()
+page.locator(".k-row", has_text="Recent activity").get_by_role("button", name="Show").click()
+activity = page.locator("dialog[open]").inner_text()
+check("Recent activity" in activity and "Read Paprika" in activity and "No longer paused" in activity and "cook@example.com" not in activity,
+      "Recent activity lists the last runs, each with its time and a sentence, and nothing of the account")
+page.locator("dialog[open]").get_by_role("button", name="Close").click()
+page.locator("#pk-advanced .k-foldg-head").click()
 # disconnecting is under Advanced, last; it asks first, and says the app on the tablet stops until it gets a new key
 page.locator("#pk-advanced .k-foldg-head").click()
-check(page.locator(".k-row", has_text="Heartbeat address").count() == 1, "the heartbeat is under Advanced, named as on the Obsidian page")
+check(page.locator("#pk-advanced .k-row .t").get_by_text("Heartbeat", exact=True).count() == 1, "the heartbeat is under Advanced, named as on the Obsidian page")
 page.get_by_role("button", name="Disconnect", exact=True).click()
 check("Install or Repair gives it a new key" in page.inner_text("dialog"), "disconnecting asks first and says the app stops until Install or Repair gives it a new key")
 page.locator("dialog").get_by_role("button", name="Cancel").click()

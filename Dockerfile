@@ -11,14 +11,26 @@ WORKDIR /src
 COPY ui .
 RUN pnpm install --frozen-lockfile && pnpm build
 
-# rmLink, the link's agent the tablet link installs: built at the commit tablet/rmlink.pin names, from its public
-# repository by that commit only, with its own pinned Rust and linker, and kept only when its builds have the pinned
-# sha256s (scripts/check_tablet_tools.sh, docs/remarkable/tablet-link.md). The builds are for the tablet, so this
-# stage runs once on the machine that builds, whatever platforms the image is for, and again only when the pin or the
-# script changes.
-FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS rmlink
-COPY scripts/check_tablet_tools.sh tablet/rmlink.pin /pin/
-RUN /pin/check_tablet_tools.sh --into /tools /pin/rmlink.pin
+# The tools the tablet link installs (tablet/*.pin: rmConverter and rmLink): each built at the commit its pin names, on the
+# build machine's own platform (its programs are for the tablet), by scripts/check_tablet_tools.sh, which CI runs too.
+# The pinned bytes are an amd64 build machine's: Cargo puts the build machine's name into the crates that have a build
+# script, so an arm64 machine builds other bytes. The release's arm64 job therefore passes in the amd64 job's build as
+# the context "tablet-tools" (docker build --build-context tablet-tools=<dir>, one folder per tool) in place of the
+# stage of that name, and every file is checked against its pin in tablet-tools-checked whichever way it came.
+FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS tablet-tools-build
+COPY scripts/check_tablet_tools.sh tablet/*.pin /pin/
+RUN /pin/check_tablet_tools.sh --into /tools /pin/*.pin
+
+FROM scratch AS tablet-tools
+COPY --from=tablet-tools-build /tools/ /
+
+FROM --platform=$BUILDPLATFORM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS tablet-tools-checked
+COPY tablet/*.pin /pins/
+COPY --from=tablet-tools / /tools/
+RUN for pin in /pins/*.pin; do \
+        tool=$(basename "$pin" .pin); \
+        (cd "/tools/$tool" && grep -v '^#' "$pin" | sha256sum -c) || { echo "$tool does not match tablet/$tool.pin"; exit 1; }; \
+    done
 
 FROM rust:1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8 AS builder
 # the commit, shown in the web ui next to the version
@@ -30,8 +42,6 @@ ENV RM_REVISION=$REVISION RM_CHANNEL=$CHANNEL RM_BUILT=$BUILT
 WORKDIR /src
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
-# the convert code the server shares with the tablet's own converter (tablet/convert, a member of the workspace)
-COPY crates ./crates
 # the reMarkable's setup script and patches, which the server serves (src/tablet.rs takes them in when it compiles)
 COPY tablet ./tablet
 # the web ui is embedded into the program at compile time
@@ -41,14 +51,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked && cp target/release/rmfakecloud /rmfakecloud
-# rm-convert, the converter that runs on the tablet itself: built for the tablet's processor as one static file,
-# linked by the linker Rust ships, so the image holds what the tablet link installs (docs/usage/convert.md)
-RUN rustup target add aarch64-unknown-linux-musl
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/src/target \
-    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build --release --locked -p rm-convert --target aarch64-unknown-linux-musl \
-    && cp target/aarch64-unknown-linux-musl/release/rm-convert /rm-convert
 # the data folder, owned by the server's user: a volume made from the image starts out writable by it
 RUN mkdir -m 0700 /data
 
@@ -60,9 +62,8 @@ COPY --from=builder --chown=65532:65532 /data /data
 VOLUME /data
 USER 65532:65532
 COPY --from=builder /rmfakecloud /rmfakecloud-rs
-# for the tablet, not run here
-COPY --from=builder /rm-convert /tablet/rm-convert
-# owned by root: the server's user cannot change them
-COPY --from=rmlink /tools/rmlink/ /tablet/rmlink/
+# for the tablet, not run here, owned by root; the server checks each file against the pin again before it sends it
+COPY --from=tablet-tools-checked /tools/rmconverter/ /tablet/rmconverter/
+COPY --from=tablet-tools-checked /tools/rmlink/ /tablet/rmlink/
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/rmfakecloud-rs", "health"]
 ENTRYPOINT ["/rmfakecloud-rs"]
