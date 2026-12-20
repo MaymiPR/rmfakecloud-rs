@@ -1,6 +1,6 @@
 // Obsidian: one page. On top how the sync is doing, the rmObsidian patches on each linked tablet and Pause
 // everything; then what needs you, then the folders that sync, shown open; everything else is four groups that open
-// one at a time, as a tablet's Tools has them: reMarkable, Obsidian Vault, File management and Advanced. The menu
+// one at a time, as a tablet's Tools has them, each head its name and arrow only: reMarkable notes, Obsidian notes, File management and Advanced. The menu
 // entries reach a tablet through the rmObsidian patches row only. Every change but Import files is written to the plugin's settings file in the vault, so the plugin and this
 // page agree. The old addresses of its sub-pages open it too, the Advanced one with Advanced open.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -31,8 +31,6 @@ const TEXT_SIZES = { small: "Small", medium: "Medium", large: "Large" };
 const ROOT_NAME = "Root";
 const nameOf = (note) => note.split("/").pop().replace(/\.md$/, "");
 const when = (seconds) => ago(new Date(seconds * 1000).toISOString());
-// the rule for a note changed in both places, and how things are removed, in a word each
-const CONFLICT_WORDS = { ask: "Ask", join: "Join", remarkable: "reMarkable wins", obsidian: "Vault wins" };
 const options = (all) => Object.entries(all).map(([value, label]) => ({ value, label }));
 
 // One note changed in both places: the two versions side by side, the lines that differ marked, and the three ways
@@ -300,7 +298,6 @@ export default function Obsidian() {
     },
   };
 
-  const notebooksOn = s ? [s.notebooks.writeBack, s.notebooks.pageImages, !!s.display?.remarkableNumbers].filter(Boolean).length : 0;
   const trashCount = st?.trash?.length || 0;
   const sw = (label, checked, onChange) => <Row title={label} keep><Switch label={label} checked={checked} onChange={onChange} /></Row>;
   const select = (label, value, all, onChange) => <Row title={label}><Select name={label} label={label} value={value} options={options(all)} onChange={onChange} /></Row>;
@@ -360,16 +357,16 @@ export default function Obsidian() {
 
         <Section>Settings</Section>
         <Folds open={shown} onOpen={setShown} items={[
-          { id: "ob-notes", icon: "tablet", title: "reMarkable", word: TEXT_SIZES[s.pdf.textSize] || s.pdf.textSize, children: (<>
+          { id: "ob-notes", icon: "tablet", title: "reMarkable notes", children: (<>
             {select("Text size", s.pdf.textSize, TEXT_SIZES, (v) => change({ pdf: { textSize: v } }))}
             {sw("Bring handwriting back", s.ink.bringBack, (v) => change({ ink: { bringBack: v } }))}
           </>) },
-          { id: "ob-notebooks", icon: "vault", title: "Obsidian Vault", word: `${notebooksOn} on`, children: (<>
+          { id: "ob-notebooks", icon: "vault", title: "Obsidian notes", children: (<>
             {sw("Vault edits change the reMarkable", s.notebooks.writeBack, (v) => change({ notebooks: { writeBack: v } }))}
             {sw("Page images for typed pages", s.notebooks.pageImages, (v) => change({ notebooks: { pageImages: v } }))}
             {sw("reMarkable list numbers", !!s.display?.remarkableNumbers, (v) => change({ display: { remarkableNumbers: v } }))}
           </>) },
-          { id: "ob-rules", icon: "archive", title: "File management", word: `${CONFLICT_WORDS[s.conflicts.mode] || s.conflicts.mode} · ${permanent ? "Delete" : "Trash"}`, children: (<>
+          { id: "ob-rules", icon: "archive", title: "File management", children: (<>
             {select("Changed in both places", s.conflicts.mode, CONFLICT_MODES, (v) => change({ conflicts: { mode: v } }))}
             {select("Synced copy deleted", s.deletions.copyDeleted, COPY_DELETED, (v) => change({ deletions: { copyDeleted: v } }))}
             {/* a choice, not a button: only Delete for good asks, since only it can not be undone */}
@@ -377,7 +374,7 @@ export default function Obsidian() {
               if (v === "permanent") { if (!permanent) setDialog({ forGood: true }); }
               else if (permanent) change({ deletions: { removal: "trash", agreed: false } });
             })}
-            <Row title="Keep handwriting">
+            <Row title="Keep handwriting" keep>
               <Switch label="Keep handwriting" checked={keepInk}
                 onChange={(v) => act({ type: "keepHandwriting", target: v ? "on" : "off" }).then(() => toast.success(v ? "A removed note's notebook moves to Archive" : "A removed note's notebook follows Removals")).catch((e) => toast.error(reason(e)))} />
             </Row>
@@ -397,7 +394,7 @@ export default function Obsidian() {
               )}
             </Row>
           </>) },
-          { id: "ob-advanced", icon: "gear", title: "Advanced", word: o.vault.encrypted ? "Encrypted" : null, children: (<>
+          { id: "ob-advanced", icon: "gear", title: "Advanced", children: (<>
             <Row title="Database" sub={`${o.vault.database} at ${o.vault.address}${o.vault.hiddenPaths ? ", file names hidden" : ""}`} meta={o.vault.encrypted ? <Status mood="ok">Encrypted</Status> : null} />
             <Row title="Heartbeat" sub={o.heartbeat || undefined} meta={o.heartbeat ? null : <Status>None</Status>}>
               <Button small variant="quiet" onClick={() => setDialog({ heartbeat: true })}>{o.heartbeat ? "Change" : "Set"}</Button>

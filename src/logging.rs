@@ -31,6 +31,17 @@ struct Logrus {
     json: bool,
 }
 
+tokio::task_local! {
+    /// The short id of the request being answered: every line logged while it is answered carries it (`req=`), so
+    /// the lines of one request can be told from those of another that ran at the same time.
+    pub static REQUEST: String;
+}
+
+/// A new request id: 8 hex digits.
+pub fn request_id() -> String {
+    format!("{:08x}", rand::random::<u32>())
+}
+
 #[derive(Default)]
 struct MessageVisitor {
     message: String,
@@ -68,11 +79,17 @@ where
         let time = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
         let level = level_name(event.metadata().level());
         let msg = format!("{}{}", v.message, v.extra);
+        let req = REQUEST.try_with(|r| r.clone()).ok();
         if self.json {
-            writeln!(w, "{}", serde_json::json!({"level": level, "msg": msg, "time": time.to_string()}))
+            let mut line = serde_json::json!({"level": level, "msg": msg, "time": time.to_string()});
+            if let Some(r) = req {
+                line["req"] = r.into();
+            }
+            writeln!(w, "{line}")
         } else {
             // serde_json quoting equals Go's %q for everything a log line contains
-            writeln!(w, "time=\"{time}\" level={level} msg={}", serde_json::Value::String(msg))
+            let req = req.map(|r| format!(" req={r}")).unwrap_or_default();
+            writeln!(w, "time=\"{time}\" level={level} msg={}{req}", serde_json::Value::String(msg))
         }
     }
 }
@@ -151,6 +168,43 @@ use tracing_subscriber::Layer;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line logged while a request is answered ends with its id; one logged outside a request has none.
+    #[test]
+    fn a_line_logged_for_a_request_carries_its_id() {
+        #[derive(Clone, Default)]
+        struct Buf(Arc<Mutex<Vec<u8>>>);
+        impl Write for Buf {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        use tracing_subscriber::layer::SubscriberExt;
+        for json in [false, true] {
+            let buf = Buf::default();
+            let out = buf.clone();
+            let sub = tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().event_format(Logrus { json }).with_writer(move || out.clone()));
+            tracing::subscriber::with_default(sub, || {
+                REQUEST.sync_scope("0a1b2c3d".to_string(), || tracing::info!("during a request"));
+                tracing::info!("outside any request");
+            });
+            let text = String::from_utf8(buf.0.lock().clone()).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            if json {
+                let first: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+                assert_eq!((first["msg"].as_str(), first["req"].as_str()), (Some("during a request"), Some("0a1b2c3d")));
+                assert!(serde_json::from_str::<serde_json::Value>(lines[1]).unwrap().get("req").is_none());
+            } else {
+                assert!(lines[0].ends_with(r#"msg="during a request" req=0a1b2c3d"#), "{text}");
+                assert!(lines[1].ends_with(r#"msg="outside any request""#), "{text}");
+            }
+        }
+        assert_eq!(request_id().len(), 8);
+    }
 
     #[test]
     fn audit_lines_show_at_warn() {

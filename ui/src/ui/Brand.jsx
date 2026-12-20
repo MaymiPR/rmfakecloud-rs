@@ -1,8 +1,8 @@
 // The owner's own projects' icons, the same drawings as in each project's repository (docs/branding/<name>-icon.svg in
 // MaymiPR/rmObsidian, MaymiPR/rmPaprika and this one; the power sign and three presses of xovi-tripletap-rs's
 // docs/branding banner; rmKeepAwake's docs/branding/rmkeepawake-icon.svg): a tablet with the project's sign on its colour.
-// Tailscale is not the owner's project: its row has a drawing of our own, a small network of dots, not Tailscale's mark. Each has its own background, so it reads the
-// same in light and dark. A kit row, fold or empty state takes one by its name as `icon`.
+// Tailscale is not the owner's project: its row has a drawing of our own, a small network of dots, not Tailscale's
+// mark. Each has its own background, so it reads the same in light and dark. A kit row, fold or empty state takes one by its name as `icon`.
 const TABLET = <rect x="19" y="7" width="58" height="82" rx="11" stroke="#FFFFFF" strokeWidth="5" />;
 
 const BRANDS = {
@@ -63,7 +63,7 @@ const BRANDS = {
       </>
     ),
   },
-  // the converter is this server's own program (tablet/convert), so it has this repository's icon
+  // the converter (rmConverter) is installed by this server from the release it pins, so it has this repository's icon
   rmfakecloud: {
     colour: "#2447B8",
     sign: (
