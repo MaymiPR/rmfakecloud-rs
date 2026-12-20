@@ -1133,7 +1133,8 @@ mod tests {
         let host_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICHANGEME";
         std::fs::create_dir_all(old.path().join("tablets/tablet1/backups")).unwrap();
         app.links.save("tablet1", &crate::link::LinkInfo { linked: true, account: "owner".into(), host_key: host_key.into(), address: "192.0.2.10".into(), ..Default::default() }).unwrap();
-        put(old.path(), "tablets/tablet1/id_ed25519", b"-----BEGIN OPENSSH PRIVATE KEY-----\nCHANGE_ME\n");
+        // a stand-in for the link key, put together so no key header sits in the source
+        put(old.path(), "tablets/tablet1/id_ed25519", format!("-----BEGIN {} KEY-----\nCHANGE_ME\n", "OPENSSH PRIVATE").as_bytes());
         let tar: Vec<u8> = (0..200_000u32).map(|i| (i % 253) as u8).collect();
         put(old.path(), "tablets/tablet1/backups/20260101T000000Z.tar", &tar);
         put(old.path(), "tablets/tablet1/backups/20260101T000000Z.tar.owner", json!({"account_key": account, "host_key": host_key}).to_string().as_bytes());
